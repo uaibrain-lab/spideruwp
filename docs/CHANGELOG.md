@@ -28,3 +28,7 @@
 - tests/test_audit_upstream.py: fixtures sintéticas cobrem fonte ausente, submódulos e distinção entre pré-requisito e build comprovado.
 - Corrigida a checagem para exigir CMakeLists.txt materializado em cada submódulo, não somente metadados .git.
 - Não houve build do jogo, execução do CI confirmada nem teste UWP/Series S nesta rodada.
+
+### Auditoria de GitHub Actions
+- Consultada API: runs anteriores concluíram como failure, porém o job não apresentou etapas nem logs disponíveis. Não atribuir falha ao código sem evidência; runner pode nem ter iniciado.
+- Run de referência: https://github.com/uaibrain-lab/spideruwp/actions/runs/44346915663
