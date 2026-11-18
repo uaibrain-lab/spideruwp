@@ -78,3 +78,8 @@ G6 Instalação: NÃO INICIADO
 - Corrigida inferência excessiva: um único arquivo WoSRecompLib/ppc/*.cpp não comprova completude de todo o código recompilado. O auditor agora mantém source_checkout_complete=false para OldestBen até existir manifesto e build reproduzível; guest_source_candidates_detected informa apenas detecção.
 - Atualizada fixture sintética para essa semântica. A consulta de runs de workflow associadas ao commit bd81035 retornou lista vazia (endpoint limitado a eventos pull_request), portanto NÃO comprova CI bem-sucedido nem ausência de execuções push.
 - Não houve execução local de testes, compilação, nem teste em hardware nesta rodada. G0 continua bloqueado. Próximo: manifestar fontes esperadas, testar ferramentas isoladas e confirmar CI pela interface Actions.
+
+## Rodada 5 — correção de sintaxe e teste contraditório (18/11/2026)
+- Revisão direta dos arquivos atuais no GitHub revelou sequências literais `\n` dentro de `scripts/audit_upstream.py` após comentários, produzindo erro de sintaxe Python e impedindo a importação do módulo. Substituídas por quebras de linha reais (commit f018a17).
+- `tests/test_audit_upstream.py` ainda exigia `source_checkout_complete=true` para um único `ppc/guest.cpp`, contradizendo o gate conservador da rodada 4. Corrigido para exigir `false` e `guest_source_candidates_detected=true` (commit 2045fad).
+- Correções publicadas; **execução real dos testes e CI ainda não confirmada**. Próximo passo: rodar `python -m unittest discover -s tests -v`, `python scripts/verify_repo.py`, inspecionar workflow e reproduzir build das ferramentas em ambiente apropriado. G0 não aprovado; nenhum runtime UWP ou gameplay testado.
