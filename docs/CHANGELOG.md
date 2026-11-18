@@ -38,3 +38,7 @@
 - Acrescentado `license_review_complete=false` explicitamente; metadados e arquivos presentes não demonstram licença ou build.
 - Expandido teste com fixtures sintéticas para ausência e presença de guest code.
 - Alterações enviadas somente a `uaibrain-lab/spideruwp`. Execução de testes/CI, build e hardware ainda não verificados.
+
+## 2026-11-18 — Rodada 4: falso positivo de completude de código guest
+- Auditor OldestBen agora informa guest_source_candidates_detected quando encontra ppc/*.cpp, mas não considera a árvore integralmente completa sem manifesto e build reproduzível.
+- Fixture sintética ajustada para impedir regressão. Testes não executados nesta rodada; CI e hardware não validados.
