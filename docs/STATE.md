@@ -60,3 +60,9 @@ G6 Instalação: NÃO INICIADO
 - Criados scripts/audit_upstream.py e tests/test_audit_upstream.py, auditoria de pré-requisitos offline e testes de fixtures sintéticas. O script não concede prova de build UWP/gameplay; somente avalia árvore local.
 - Ver docs/OLDESTBEN_BUILD_AUDIT.md. Código publicado no GitHub; **testes locais e resultado do GitHub Actions ainda não confirmados**.
 - **Próxima ação:** verificar execução do CI, corrigir falhas se existirem; tentar build somente de ferramentas com toolchain pinada em clone descartável; implementar prova host UWP sem código comercial. Nenhum teste Series S realizado.
+
+## Verificação de CI — rodada 2 (18/11/2026)
+- GitHub Actions consultado por API: workflow `Repository safety and unit tests` criado, mas execuções anteriores (ex. run 44346915663, commit 6356773) concluíram com `failure`.
+- O job `baseline` retornou `steps: null`/lista vazia e `logs_url: null`; download de logs respondeu 404 BlobNotFound. **Não há evidência de que os comandos Python chegaram a executar**. Causa exata ainda não identificada (possível indisponibilidade/limitação do runner ou configuração da conta; não afirmar que seja erro de teste).
+- A última execução da rodada (run 44346933236) estava `queued` na consulta. Conferir seu estado antes de alterar testes.
+- Link: https://github.com/uaibrain-lab/spideruwp/actions/runs/44346915663
