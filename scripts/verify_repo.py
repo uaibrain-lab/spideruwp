@@ -34,7 +34,8 @@ BLOCKED_DIRS = (
 def prohibited_reason(path: str) -> str | None:
     """Return a reason if a Git-tracked relative path is not permitted."""
     normalized = path.replace("\\", "/").removeprefix("./").lower()
-    if any(normalized.startswith(prefix) for prefix in BLOCKED_DIRS):
+    parts = PurePosixPath(normalized).parts
+    if any(part in {prefix.rstrip("/") for prefix in BLOCKED_DIRS} for part in parts[:-1]):
         return "pasta de artefatos/dados não versionável"
     if PurePosixPath(normalized).suffix in BLOCKED_SUFFIXES:
         return "extensão de jogo, segredo ou binário não versionável"
