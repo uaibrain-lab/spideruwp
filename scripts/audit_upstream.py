@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Offline, read-only source readiness audit for Web of Shadows recompilation bases.
+
+This does NOT build or execute an upstream project and never reads game data.
+Usage: python scripts/audit_upstream.py --kind oldestben --root PATH [--json]
+       python scripts/audit_upstream.py --kind mirror --root PATH [--json]
+Exit 0 means *metadata/build prerequisites present*, NOT game/UWP build proven.
+Exit 2 means missing prerequisites; exit 3 means invalid root.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+OLDESTBEN_REQUIRED = (
+    "CMakeLists.txt", "WoSRecomp/CMakeLists.txt",
+    "WoSRecompLib/CMakeLists.txt", ".gitmodules", "LICENSE.md",
+)
+MIRROR_REQUIRED = (
+    "CMakeLists.txt", "src/main.cpp", "src/wos_recomp_app.h",
+)
+SUBMODULES = (
+    "tools/XenonRecomp", "tools/XenosRecomp", "tools/extract-xiso",
+)
+
+
+def inspect(root: Path, kind: str) -> dict:
+    if kind not in ("oldestben", "mirror"):
+        raise ValueError("kind must be oldestben or mirror")
+    if not root.is_dir():
+        raise ValueError("root is not a directory")
+    required = OLDESTBEN_REQUIRED if kind == "oldestben" else MIRROR_REQUIRED
+    missing = [p for p in required if not (root / p).is_file()]
+    result = {
+        "kind": kind,
+        "required_missing": missing,
+        "source_checkout_complete": False,
+        "game_build_proven": False,
+        "uwp_build_proven": False,
+    }
+    if kind == "oldestben":
+        result["submodules_missing"] = [
+            p for p in SUBMODULES
+            if not (root / p / "CMakeLists.txt").is_file()
+            and not (root / p / ".git").exists()
+        ]
+        # The root CMakeLists only builds recompilation tools.
+        result["root_cmake_builds_game"] = False
+        result["generated_guest_code_present"] = bool(
+            list((root / "WoSRecompLib" / "ppc").glob("*.cpp"))
+        )
+        result["source_checkout_complete"] = not missing and not result["submodules_missing"]
+        result["next_action"] = (
+            "Build tools only from pinned submodules; standalone game host requires "
+            "generated guest code from user's own legally acquired game."
+        )
+    else:
+        result["generated_init_present"] = (
+            root / "generated" / "default" / "wos_recomp_init.h"
+        ).is_file()
+        result["source_checkout_complete"] = not missing and result["generated_init_present"]
+        result["next_action"] = (
+            "Verify license and independently rebuild all ReXGlue/guest code "
+            "before any UWP integration; never substitute the prebuilt Windows EXE."
+        )
+    result["prerequisites_present"] = result["source_checkout_complete"]
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kind", choices=("oldestben", "mirror"), required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        result = inspect(args.root, args.kind)
+    except ValueError as exc:
+        print(f"UPSTREAM_AUDIT_INVALID: {exc}", file=sys.stderr)
+        return 3
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(f"UPSTREAM_AUDIT_KIND={args.kind}")
+        for key, value in result.items():
+            print(f"{key}={value}")
+    return 0 if result["prerequisites_present"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
