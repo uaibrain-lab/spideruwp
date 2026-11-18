@@ -84,3 +84,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Executar unittest e preflight em checkout e confirmar CI por logs; não inferir sucesso da existência de testes.
 - [ ] Definir manifesto de integridade do runtime e licenças verificadas; reproduzir build isolado.
 - [ ] Provar host UWP x64 e D3D12 em hardware, medindo memória. **Nenhum gate promovido.**
+
+## Rodada 7 — segurança de caminhos versionados (18/11/2026)
+- [x] Impedir que arquivos em diretórios sensíveis aninhados escapem ao preflight por estarem fora da raiz.
+- [x] Adicionar testes de regressão para caminhos aninhados, barras Windows e nomes benignos.
+- [ ] Executar os testes e confirmar CI com logs; **nenhum teste foi executado nesta rodada**.
+- [ ] Continuar auditoria de fonte/licença e prova de build UWP/D3D12. G0 não aprovado.
