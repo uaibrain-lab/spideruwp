@@ -90,3 +90,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Adicionar testes de regressão para caminhos aninhados, barras Windows e nomes benignos.
 - [ ] Executar os testes e confirmar CI com logs; **nenhum teste foi executado nesta rodada**.
 - [ ] Continuar auditoria de fonte/licença e prova de build UWP/D3D12. G0 não aprovado.
+
+## Rodada 8 — links simbólicos (18/11/2026)
+- [x] Rejeitar symlinks nos pré-requisitos e código guest do auditor offline.
+- [x] Adicionar testes sintéticos de regressão.
+- [ ] Executar testes no checkout e verificar logs do CI.
+- [ ] Reproduzir tooling e licenças; validar UWP x64/D3D12 no Xbox. G0 não aprovado.
