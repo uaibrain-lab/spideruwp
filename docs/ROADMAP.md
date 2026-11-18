@@ -1,0 +1,47 @@
+# Roadmap técnico — Spider-Man: Web of Shadows UWP (18/11/2026)
+Status: PLANEJADO; nenhuma compilação ou execução de Web of Shadows em Xbox Series S foi verificada neste repositório.
+
+## G0 — Pesquisa da base realmente reconstruível (PRIORIDADE MÁXIMA)
+- [ ] Inspecionar https://github.com/lukerb52/WebOfShadowsRecomp (espelho do recompilador). Mapear arquivos de fonte presentes, binários, licenças, partes ausentes e métodos de build **sem executar binários não auditados**.
+- [ ] Verificar histórico/desaparecimento de toowasmir/WebOfShadowsRecomp: 404 no GitHub em 18/11/2026; não presumir código-fonte integral publicamente acessível.
+- [ ] Examinar https://github.com/OldestBen/WOSRECOMP (XenonRecomp/XenosRecomp) e explicar sua maturidade: runtime com imports e janela D3D11, não rendering do jogo.
+- [ ] Examinar https://github.com/kirbystealer/WebOfShadowsTools para formatos e engine Treyarch NGL; distinguir ferramentas de port.
+- [ ] Auditar origem, revisão exata, licenças e permissões de qualquer código candidato.
+- [ ] Mapear exigências de ReXGlue e D3D12/ROV; documentar bibliotecas Windows não compatíveis com UWP.
+**Gate:** escolher upstream cujo código reconstruível e legalmente reutilizável exista. Se fonte essencial estiver ausente, registrar BLOQUEADO; não substituir por simples launcher de binário Windows.
+
+## G1 — Compilação do baseline no Windows x64
+- [ ] Reproduzir build de uma base com fonte completa antes de portá-la para UWP.
+- [ ] Rodar teste mínimo sem arquivos comerciais para confirmar startup de runtime e logs.
+- [ ] Somente com arquivos próprios compatíveis (Title ID 41560815), verificar progressos de intro/menu/GP.
+**Gate:** build documentado com SHA exato, dependências e logs; sem base reconstruível não prosseguir.
+
+## G2 — Host Xbox UWP x64
+- [ ] Criar build AppContainer mínimo; revisar CRT/WinRT, APIs bloqueadas, threads, filesystem, controle e APPX.
+- [ ] Aplicar correções já conhecidas do WiiCompiled-Xbox-UWP (stdout, pipeline cache, DXC, memória) somente após confirmar pertinência.
+- [ ] Modo Game, memória real aferida em Series S; USB somente para assets read-only e saves no app data.
+**Gate:** runtime sobe no Xbox e produz logs, sem declarar execução do jogo.
+
+## G3 — D3D12 / Xenos em hardware real
+- [ ] Apresentação de frame de teste, Direct3D12 device recovery, shaders DXIL e PSO com cache limitado.
+- [ ] Validar exigência ROV da emulação Xenos e limites do driver do Series S.
+**Gate:** frames e métricas no Series S, não apenas demo de desktop.
+
+## G4 — Inicialização de Web of Shadows
+- [ ] Conectar recompilação legalmente obtida do XEX ao runtime; importações, mounts e conteúdos de disco.
+- [ ] Menu, FMVs, input, áudio, fluxo de assets e save.
+**Gate:** intro e menu reais funcionando no console.
+
+## G5 — Jogo funcional e desempenho
+- [ ] Swing de Manhattan, troca de trajes, combate, IA, colisão, missões, progressão e salvar/carregar.
+- [ ] Diagnóstico de uso de memória e GPU; escala 720p->1080p por medição, FPS consistente, controle e suspensão.
+**Gate:** sessão prolongada de jogo, sem bloqueios e com logs.
+
+## G6 — Instalador e documentação
+- [ ] Validar mídia legalmente obtida; nunca redistribuir XEX/assets/shaders.
+- [ ] Pipeline host de build e assinatura APPX; atualização preservando saves.
+- [ ] Relatório de requisitos, bugs, compatibilidade e evidências de teste.
+**Gate:** usuário consegue reproduzir instalação, sem serviços pagos.
+
+## Disciplina operacional horária
+Ler docs/STATE.md e docs/SOURCES.md; não misturar este projeto com GTA IV, GoW III ou Marvel's Spider-Man Remastered. Atualizar docs/STATE.md e docs/CHANGELOG.md após cada rodada com evidências e bloqueios. Não marcar nenhuma etapa como concluída por alegações de upstream sem reprodução local real.
