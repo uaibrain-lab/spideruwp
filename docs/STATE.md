@@ -1,0 +1,40 @@
+# STATE — Spider-Man: Web of Shadows UWP
+Última atualização: 2026-11-18
+Status geral: **PESQUISA E PREPARAÇÃO; NENHUM PORT UWP VALIDADO**. G0 iniciada, não concluída.
+
+## Achados concretos
+- Repositório privado `uaibrain-lab/spideruwp` existe em `main`; docs de bootstrap em andamento.
+- Recompilação Xbox 360 -> Windows x64 via ReXGlue atribuída a `toowasmir/WebOfShadowsRecomp`, com D3D12 e gameplay de PC descritos pelo autor/catálogos. Original não está acessível no GitHub (404 em 18/11).
+- Cópia `lukerb52/WebOfShadowsRecomp` está acessível e documenta x64, ReXGlue, 18.622+ funções, D3D12, AVX2+FMA3. A listagem de raiz mostra executáveis e componentes binários; não confirma árvore completa de build do engine. Evitar executar/importar binários externos sem revisão.
+- `OldestBen/WOSRECOMP` acessível; README informa janela D3D11, 85 imports, carregamento parcial de assets, mas sem apresentar jogo.
+- `kirbystealer/WebOfShadowsTools` traz engenharia de formatos/engine Treyarch NGL.
+- `BBCPrince/UWP-Spider-Launcher` é voltado a um jogo Spider-Man de geração posterior; **não** demonstrou Web of Shadows.
+- `WiiCompiled-Xbox-UWP` demonstra técnicas transferíveis para um jogo de arquitetura semelhante, não valida este.
+- Para a abordagem ReXGlue, o jogo exige recursos da versão Xbox 360 (Title ID 41560815) externos ao repositório; a versão PC usa D3D9 e binário legado, não é substituto plug-and-play.
+
+## Gates
+G0 Pesquisa/fonte completa/legality: EM ANDAMENTO
+G1 Build baseline x64 PC: NÃO INICIADO
+G2 Host Xbox UWP: NÃO INICIADO
+G3 Render D3D12: NÃO INICIADO
+G4 Bootstrap do jogo: NÃO INICIADO
+G5 Gameplay/desempenho: NÃO INICIADO
+G6 Instalação: NÃO INICIADO
+
+## Bloqueadores
+- Maior risco atual: ausência de fonte integral disponível para a recompilação de PC mais avançada.
+- O código x64/Windows não tem teste UWP; importações, D3D12, ROV, shader APIs e memória exigem auditoria.
+- Nenhuma ISO nem jogo proprietário foi importado; correto para a fase atual.
+- Não foi feito build nem teste em Xbox desta base.
+
+## Próximo trabalho autônomo
+1. Mapear arquivos concretos `src/`, `patches/`, libs/binaries e licenças em `lukerb52/WebOfShadowsRecomp`; registrar lista de arquivos de build faltantes.
+2. Mapear build real e gaps do `OldestBen/WOSRECOMP`; escolher uma fonte reconstruível.
+3. Analisar interfaces ReXGlue, D3D12 e padrões UWP documentados no WiiCompiled; preparar um host mínimo sem código de jogo.
+4. Documentar evidências e bloquear decisões sem prova; atualizar docs/CHANGELOG.md após mudanças.
+
+## Regras de handoff
+- Consultar este STATE, o ROADMAP, SOURCES e últimos commits antes de cada mudança.
+- Cada conclusão precisa de comando/teste/artefato verificável; não atribuir resultados de Windows ao Series S.
+- Trabalho exclusivo em `uaibrain-lab/spideruwp`; NÃO modificar gtauwp.
+- Não redistribuir mídia, executáveis comerciais, chaves, saves, SDK proprietários ou material protegido derivado.
