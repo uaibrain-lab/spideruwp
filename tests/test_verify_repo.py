@@ -11,6 +11,21 @@ spec.loader.exec_module(module)
 
 
 class PreflightPathsTests(unittest.TestCase):
+    def test_git_index_modes_and_spaces(self):
+        oid = "a" * 40
+        self.assertEqual(
+            module.parse_index_entry(f"120000 {oid} 0\\tassets/linked file"),
+            ("120000", "assets/linked file"),
+        )
+        self.assertEqual(
+            module.parse_index_entry(f"100644 {oid} 0\\tsrc/main.cpp"),
+            ("100644", "src/main.cpp"),
+        )
+        for invalid in ("invalid", f"120000 {oid} 0", f"100644 short 0\\tfile"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    module.parse_index_entry(invalid)
+
     def test_rejeita_midia_e_binarios_comerciais(self):
         for candidate in (
             "game/default.xex", "game.iso", "private/saves.dat",
