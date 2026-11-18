@@ -96,3 +96,9 @@ G6 Instalação: NÃO INICIADO
 - Corrigido `scripts/verify_repo.py` para examinar componentes de diretórios em qualquer profundidade, inclusive caminhos Windows normalizados; acrescentados testes para caminhos aninhados e nomes benignos semelhantes.
 - Commits 497e7e8 e dda0f1f. **Testes não executados nesta rodada; correção ainda depende de validação do CI.**
 - G0 bloqueado; nenhuma prova de build de runtime, D3D12 UWP ou gameplay em hardware. Próximo: executar testes reais e obter logs do CI, auditar licenças e fonte reconstruível.
+
+## Rodada 8 — auditoria de symlinks (18/11/2026)
+- Corrigido scripts/audit_upstream.py para recusar symlinks em arquivos e diretórios de pré-requisitos e candidatos PPC, inclusive conteúdo externo ao checkout.
+- Testes sintéticos adicionados para CMake e guest.cpp; commits 413e1cd e 0e3811a.
+- Publicado no GitHub; testes locais/CI NÃO executados nem comprovados nesta rodada. Sem prova de build, licença ou gameplay.
+- Próximo: executar unittest e preflight, investigar CI, auditar licenças/submódulos e provar host UWP x64/D3D12 em hardware.
