@@ -90,3 +90,9 @@ G6 Instalação: NÃO INICIADO
 - Atualizado teste sintético para exigir explicitamente `source_checkout_complete=false` com arquivos candidatos presentes.
 - Alterações publicadas no GitHub; testes Python/CI, build x64, UWP/D3D12 e hardware **não foram executados nesta rodada**. G0 segue bloqueado.
 - Próximo: executar testes em checkout local, conferir logs reais de CI, definir manifesto de completude e verificar fontes/licenças upstream.
+
+## Rodada 7 — caminhos aninhados no preflight (18/11/2026)
+- Revisado o código atual do GitHub. O verificador de arquivos bloqueava diretórios sensíveis apenas na raiz: `vendor/game/`, `third_party/generated/` e `src/cache/` podiam escapar à checagem quando os arquivos tinham extensões não bloqueadas.
+- Corrigido `scripts/verify_repo.py` para examinar componentes de diretórios em qualquer profundidade, inclusive caminhos Windows normalizados; acrescentados testes para caminhos aninhados e nomes benignos semelhantes.
+- Commits 497e7e8 e dda0f1f. **Testes não executados nesta rodada; correção ainda depende de validação do CI.**
+- G0 bloqueado; nenhuma prova de build de runtime, D3D12 UWP ou gameplay em hardware. Próximo: executar testes reais e obter logs do CI, auditar licenças e fonte reconstruível.
