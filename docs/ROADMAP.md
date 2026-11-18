@@ -65,3 +65,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Verificar licenças de dependências transitivas antes de reutilizar código.
 - [ ] Produzir e testar host AppContainer x64 + D3D12 em SDK público e console real, com métricas de memória.
 **G0/G1 continuam bloqueados** por falta de fonte guest integral/licenças e prova de build.
+
+## Rodada 4 — completude de guest source (18/11/2026)
+- [x] Impedir que um único arquivo ppc/*.cpp marque o runtime OldestBen como completo; detecção parcial separada de completude.
+- [ ] Definir manifesto verificável de arquivos guest gerados (origem legal, contagens, hashes não comerciais) antes de permitir source_checkout_complete=true.
+- [ ] Executar unittest e verificar CI por logs de jobs efetivamente iniciados; consulta de runs associadas ao commit mais recente não foi conclusiva.
+- [ ] Provar toolchain e host UWP/D3D12 em ambiente adequado; nenhuma prova de jogo ou Series S ainda.
