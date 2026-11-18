@@ -48,3 +48,12 @@ Ler docs/STATE.md e docs/SOURCES.md; não misturar este projeto com GTA IV, GoW 
 
 ## Evidência da rodada 1
 Ver docs/UPSTREAM_AUDIT.md para inventário de arquivos e conclusões. G0 **não aprovado**: falta fonte completa/licença do mirror principal e reprodução de build. Workflow de baseline adicionado; execução pendente de confirmação.
+
+## Evidência da rodada 2 — CMake e auditoria de pré-requisitos (18/11/2026)
+- [x] Auditar CMake de topo e projetos standalone OldestBen: o topo **só compila ferramentas**; o host standalone exige código PPC gerado e não pode ser construído de checkout limpo. Ver docs/OLDESTBEN_BUILD_AUDIT.md.
+- [x] Identificar gitlinks de submódulos XenonRecomp, XenosRecomp e extract-xiso, incluindo SHAs da árvore pública.
+- [x] Criar scripts/audit_upstream.py e testes com fixtures sintéticas, sem ler jogo nem executar binários.
+- [ ] Executar os testes de CI e verificar o resultado do workflow; **a execução ainda não foi comprovada nesta rodada**.
+- [ ] Compilar as ferramentas OldestBen em clone descartável com Clang 18+ e patches fixados, guardar logs e hashes.
+- [ ] Construir host UWP x64 mínimo e medir D3D12/ROV no Xbox real.
+G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reproduzido, licença completa nem port do jogo.
