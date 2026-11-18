@@ -53,7 +53,10 @@ def inspect(root: Path, kind: str) -> dict:
             list((root / "WoSRecompLib" / "ppc").glob("*.cpp"))
         )
         result["tooling_checkout_complete"] = not missing and not result["submodules_missing"]
-        # A single generated .cpp is not evidence of a complete guest translation.\n        # Completeness requires an independently specified manifest and reproducible build.\n        result["source_checkout_complete"] = False\n        result["guest_source_candidates_detected"] = result["generated_guest_code_present"]
+        # A single generated .cpp is not evidence of a complete guest translation.
+        # Completeness requires an independently specified manifest and reproducible build.
+        result["source_checkout_complete"] = False
+        result["guest_source_candidates_detected"] = result["generated_guest_code_present"]
         result["next_action"] = (
             "Build tools only from pinned submodules; standalone game host requires "
             "generated guest code from user's own legally acquired game."
