@@ -52,3 +52,8 @@
 - `audit_upstream.py` agora informa `mirror_file_candidates_present` sem afirmar fonte integral, mesmo com CMake e header gerado; `source_checkout_complete=false` até prova independente.
 - Teste sintético correspondente reforçado; arquivos publicados somente em spideruwp.
 - Testes locais, CI, build e Series S não verificados nesta rodada; G0 permanece bloqueado.
+
+## 2026-11-18 — Rodada 7: preflight em diretórios aninhados
+- Corrigido `scripts/verify_repo.py` para bloquear diretórios sensíveis em qualquer profundidade do caminho versionado, não somente na raiz.
+- Acrescentados testes de regressão para `vendor/game/`, `third_party/generated/`, `src/cache/` e caminhos Windows; nomes benignos permanecem permitidos.
+- Commits de código 497e7e8 e testes dda0f1f; testes ainda não executados, CI e Xbox não validados.
