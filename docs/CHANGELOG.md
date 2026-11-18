@@ -42,3 +42,8 @@
 ## 2026-11-18 — Rodada 4: falso positivo de completude de código guest
 - Auditor OldestBen agora informa guest_source_candidates_detected quando encontra ppc/*.cpp, mas não considera a árvore integralmente completa sem manifesto e build reproduzível.
 - Fixture sintética ajustada para impedir regressão. Testes não executados nesta rodada; CI e hardware não validados.
+
+## 2026-11-18 — Rodada 5: correção de sintaxe e regressão de teste
+- Removidas sequências literais `\n` acidentalmente inseridas no código Python do auditor, que causavam erro de sintaxe.
+- Atualizado teste OldestBen para exigir `source_checkout_complete=false` mesmo com um arquivo PPC candidato; o indicador de candidatos permanece verdadeiro.
+- Commits f018a17 e 2045fad publicados somente em spideruwp. Sem confirmação de execução dos testes, CI ou hardware nesta rodada.
