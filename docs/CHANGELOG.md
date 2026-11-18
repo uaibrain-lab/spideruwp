@@ -57,3 +57,8 @@
 - Corrigido `scripts/verify_repo.py` para bloquear diretórios sensíveis em qualquer profundidade do caminho versionado, não somente na raiz.
 - Acrescentados testes de regressão para `vendor/game/`, `third_party/generated/`, `src/cache/` e caminhos Windows; nomes benignos permanecem permitidos.
 - Commits de código 497e7e8 e testes dda0f1f; testes ainda não executados, CI e Xbox não validados.
+
+## 2026-11-18 — Rodada 8: symlinks
+- Auditor offline agora recusa pré-requisitos e arquivos PPC vinculados simbolicamente, evitando falsos positivos de fonte.
+- Acrescentados testes para CMake e guest.cpp com symlinks.
+- Commits 413e1cd e 0e3811a; sem execução de testes/CI confirmada, build ou hardware nesta rodada.
