@@ -71,3 +71,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Definir manifesto verificável de arquivos guest gerados (origem legal, contagens, hashes não comerciais) antes de permitir source_checkout_complete=true.
 - [ ] Executar unittest e verificar CI por logs de jobs efetivamente iniciados; consulta de runs associadas ao commit mais recente não foi conclusiva.
 - [ ] Provar toolchain e host UWP/D3D12 em ambiente adequado; nenhuma prova de jogo ou Series S ainda.
+
+## Rodada 5 — desbloqueio dos testes Python (18/11/2026)
+- [x] Corrigir sequências literais `\n` que tornavam `scripts/audit_upstream.py` sintaticamente inválido.
+- [x] Corrigir asserção obsoleta no teste sintético que confundia um arquivo guest com fonte integral.
+- [ ] Confirmar execução do unittest/CI e corrigir eventuais falhas adicionais com logs.
+- [ ] Prosseguir com verificação de fontes/licenças e build isolado do tooling; **não avançar gates de runtime sem evidência**.
