@@ -2,10 +2,10 @@
 Status: PLANEJADO; nenhuma compilação ou execução de Web of Shadows em Xbox Series S foi verificada neste repositório.
 
 ## G0 — Pesquisa da base realmente reconstruível (PRIORIDADE MÁXIMA)
-- [ ] Inspecionar https://github.com/lukerb52/WebOfShadowsRecomp (espelho do recompilador). Mapear arquivos de fonte presentes, binários, licenças, partes ausentes e métodos de build **sem executar binários não auditados**.
+- [x] Inspecionar estaticamente a árvore pública de https://github.com/lukerb52/WebOfShadowsRecomp (espelho do recompilador). Mapear arquivos de fonte presentes, binários, licenças, partes ausentes e métodos de build **sem executar binários não auditados**.
 - [ ] Verificar histórico/desaparecimento de toowasmir/WebOfShadowsRecomp: 404 no GitHub em 18/11/2026; não presumir código-fonte integral publicamente acessível.
-- [ ] Examinar https://github.com/OldestBen/WOSRECOMP (XenonRecomp/XenosRecomp) e explicar sua maturidade: runtime com imports e janela D3D11, não rendering do jogo.
-- [ ] Examinar https://github.com/kirbystealer/WebOfShadowsTools para formatos e engine Treyarch NGL; distinguir ferramentas de port.
+- [x] Examinar README, LICENSE, .gitmodules e raiz de https://github.com/OldestBen/WOSRECOMP (XenonRecomp/XenosRecomp) e explicar sua maturidade: runtime com imports e janela D3D11, não rendering do jogo.
+- [x] Examinar README e raiz de https://github.com/kirbystealer/WebOfShadowsTools para formatos e engine Treyarch NGL; distinguir ferramentas de port.
 - [ ] Auditar origem, revisão exata, licenças e permissões de qualquer código candidato.
 - [ ] Mapear exigências de ReXGlue e D3D12/ROV; documentar bibliotecas Windows não compatíveis com UWP.
 **Gate:** escolher upstream cujo código reconstruível e legalmente reutilizável exista. Se fonte essencial estiver ausente, registrar BLOQUEADO; não substituir por simples launcher de binário Windows.
@@ -45,3 +45,6 @@ Status: PLANEJADO; nenhuma compilação ou execução de Web of Shadows em Xbox 
 
 ## Disciplina operacional horária
 Ler docs/STATE.md e docs/SOURCES.md; não misturar este projeto com GTA IV, GoW III ou Marvel's Spider-Man Remastered. Atualizar docs/STATE.md e docs/CHANGELOG.md após cada rodada com evidências e bloqueios. Não marcar nenhuma etapa como concluída por alegações de upstream sem reprodução local real.
+
+## Evidência da rodada 1
+Ver docs/UPSTREAM_AUDIT.md para inventário de arquivos e conclusões. G0 **não aprovado**: falta fonte completa/licença do mirror principal e reprodução de build. Workflow de baseline adicionado; execução pendente de confirmação.
