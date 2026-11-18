@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -45,7 +44,6 @@ def inspect(root: Path, kind: str) -> dict:
         result["submodules_missing"] = [
             p for p in SUBMODULES
             if not (root / p / "CMakeLists.txt").is_file()
-            and not (root / p / ".git").exists()
         ]
         # The root CMakeLists only builds recompilation tools.
         result["root_cmake_builds_game"] = False
