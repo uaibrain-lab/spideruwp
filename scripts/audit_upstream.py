@@ -4,7 +4,7 @@
 This does NOT build or execute an upstream project and never reads game data.
 Usage: python scripts/audit_upstream.py --kind oldestben --root PATH [--json]
        python scripts/audit_upstream.py --kind mirror --root PATH [--json]
-Exit 0 means *tooling prerequisites present* (OldestBen) or source metadata present (mirror), NOT game/UWP build proven.
+Exit 0 means *tooling prerequisites present* (OldestBen) or candidate files present (mirror), NOT complete source or game/UWP build proven.
 Exit 2 means missing prerequisites; exit 3 means invalid root.
 """
 from __future__ import annotations
@@ -65,12 +65,14 @@ def inspect(root: Path, kind: str) -> dict:
         result["generated_init_present"] = (
             root / "generated" / "default" / "wos_recomp_init.h"
         ).is_file()
-        result["source_checkout_complete"] = not missing and result["generated_init_present"]
+        result["mirror_file_candidates_present"] = not missing and result["generated_init_present"]
+        # File existence cannot prove a complete generated translation or build.
+        result["source_checkout_complete"] = False
         result["next_action"] = (
             "Verify license and independently rebuild all ReXGlue/guest code "
             "before any UWP integration; never substitute the prebuilt Windows EXE."
         )
-    result["prerequisites_present"] = (result["tooling_checkout_complete"] if kind == "oldestben" else result["source_checkout_complete"])
+    result["prerequisites_present"] = (result["tooling_checkout_complete"] if kind == "oldestben" else result["mirror_file_candidates_present"])
     return result
 
 
