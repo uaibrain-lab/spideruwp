@@ -66,3 +66,9 @@ G6 Instalação: NÃO INICIADO
 - O job `baseline` retornou `steps: null`/lista vazia e `logs_url: null`; download de logs respondeu 404 BlobNotFound. **Não há evidência de que os comandos Python chegaram a executar**. Causa exata ainda não identificada (possível indisponibilidade/limitação do runner ou configuração da conta; não afirmar que seja erro de teste).
 - A última execução da rodada (run 44346933236) estava `queued` na consulta. Conferir seu estado antes de alterar testes.
 - Link: https://github.com/uaibrain-lab/spideruwp/actions/runs/44346915663
+
+## Rodada 3 — semântica dos gates de auditoria (18/11/2026)
+- Corrigido `scripts/audit_upstream.py`: um checkout OldestBen com submódulos e CMake, mas sem `WoSRecompLib/ppc/*.cpp`, agora reporta `tooling_checkout_complete=true` e `source_checkout_complete=false`. `prerequisites_present` no modo OldestBen significa **somente tooling**, não runtime. Campo `license_review_complete=false` impede interpretação de autorização legal automática.
+- Teste sintético ampliado para cobrir a distinção e a presença de código guest sem confundir com build comprovado.
+- Evidência: commit de alteração publicado no GitHub; **não houve execução local de testes, compilação, execução de jogo ou hardware nesta rodada**. CI permanece sem diagnóstico conclusivo; não marcar G0/G1 como aprovados.
+- Próximo: executar `python -m unittest discover -s tests -v` e `python scripts/verify_repo.py` em checkout; obter logs reais do runner e validar host UWP mínimo no Windows com SDK público.
