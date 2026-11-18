@@ -37,6 +37,9 @@ class AuditUpstreamTests(unittest.TestCase):
             touch(root, "generated/default/wos_recomp_init.h")
             result = audit.inspect(root, "mirror")
             self.assertTrue(result["prerequisites_present"])
+            self.assertTrue(result["mirror_file_candidates_present"])
+            self.assertFalse(result["source_checkout_complete"])
+            self.assertFalse(result["license_review_complete"])
             self.assertFalse(result["game_build_proven"])
 
     def test_oldestben_requires_submodules_and_guest_code_is_separate(self):
