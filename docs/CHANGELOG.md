@@ -62,3 +62,8 @@
 - Auditor offline agora recusa pré-requisitos e arquivos PPC vinculados simbolicamente, evitando falsos positivos de fonte.
 - Acrescentados testes para CMake e guest.cpp com symlinks.
 - Commits 413e1cd e 0e3811a; sem execução de testes/CI confirmada, build ou hardware nesta rodada.
+
+## 2026-11-18 — Rodada 9: symlinks versionados
+- Preflight consulta modos do índice Git e rejeita links simbólicos versionados com nomes aparentemente permitidos.
+- Parser testável e testes sintéticos adicionados (commits 479629e, d88d829, ee36425).
+- Execução de testes e CI não confirmada; sem build UWP ou gameplay.
