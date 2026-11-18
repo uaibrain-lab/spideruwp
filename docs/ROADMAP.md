@@ -57,3 +57,11 @@ Ver docs/UPSTREAM_AUDIT.md para inventário de arquivos e conclusões. G0 **não
 - [ ] Compilar as ferramentas OldestBen em clone descartável com Clang 18+ e patches fixados, guardar logs e hashes.
 - [ ] Construir host UWP x64 mínimo e medir D3D12/ROV no Xbox real.
 G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reproduzido, licença completa nem port do jogo.
+
+## Rodada 3 — gate de tooling separado de runtime (18/11/2026)
+- [x] Corrigir o falso positivo de completude no auditor OldestBen: submódulos presentes autorizam somente checagem de tooling; código PPC gerado continua exigido para indicar árvore de runtime aparentemente completa.
+- [x] Ampliar fixture sintética para ambos os estados e preservar `game_build_proven=false`.
+- [ ] Executar testes em checkout real e recuperar logs CI; não considerar teste escrito como teste executado.
+- [ ] Verificar licenças de dependências transitivas antes de reutilizar código.
+- [ ] Produzir e testar host AppContainer x64 + D3D12 em SDK público e console real, com métricas de memória.
+**G0/G1 continuam bloqueados** por falta de fonte guest integral/licenças e prova de build.
