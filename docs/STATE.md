@@ -102,3 +102,9 @@ G6 Instalação: NÃO INICIADO
 - Testes sintéticos adicionados para CMake e guest.cpp; commits 413e1cd e 0e3811a.
 - Publicado no GitHub; testes locais/CI NÃO executados nem comprovados nesta rodada. Sem prova de build, licença ou gameplay.
 - Próximo: executar unittest e preflight, investigar CI, auditar licenças/submódulos e provar host UWP x64/D3D12 em hardware.
+
+## Rodada 9 — índice Git e symlinks (18/11/2026)
+- Revisados README, ROADMAP, STATE, SOURCES, CHANGELOG, scripts e testes na main.
+- Lacuna corrigida: o preflight analisava apenas nomes versionados, sem detectar symlinks (modo Git 120000) com nomes benignos. Agora usa git ls-files --stage -z e rejeita symlinks versionados.
+- Parser isolado e testes para modos, nomes com espaços e entradas inválidas. Commits 479629e, d88d829 e ee36425.
+- Testes locais e CI NÃO executados/confirmados nesta rodada; próximo: executar testes em checkout e investigar logs de runner. G0 bloqueado, sem build UWP ou teste Xbox.
