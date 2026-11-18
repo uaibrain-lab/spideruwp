@@ -38,3 +38,9 @@ G6 Instalação: NÃO INICIADO
 - Cada conclusão precisa de comando/teste/artefato verificável; não atribuir resultados de Windows ao Series S.
 - Trabalho exclusivo em `uaibrain-lab/spideruwp`; NÃO modificar gtauwp.
 - Não redistribuir mídia, executáveis comerciais, chaves, saves, SDK proprietários ou material protegido derivado.
+
+## Bootstrap de código de segurança (18/11/2026)
+- scripts/verify_repo.py: verificador local sem dependências; verifica presença de documentos e nomes versionados proibidos.
+- tests/test_verify_repo.py: testes unitários sobre identificação de caminhos sensíveis.
+- Código e testes **publicados e conferidos no GitHub**, mas execução dos testes ainda **NÃO verificada** nesta rodada; primeira tarefa da próxima execução: executar python -m unittest discover -s tests -v e python scripts/verify_repo.py num checkout local, registrar resultado.
+- Ainda **não existe binário jogável, compilação UWP ou teste do jogo** neste repositório.
