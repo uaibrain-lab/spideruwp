@@ -47,3 +47,8 @@
 - Removidas sequências literais `\n` acidentalmente inseridas no código Python do auditor, que causavam erro de sintaxe.
 - Atualizado teste OldestBen para exigir `source_checkout_complete=false` mesmo com um arquivo PPC candidato; o indicador de candidatos permanece verdadeiro.
 - Commits f018a17 e 2045fad publicados somente em spideruwp. Sem confirmação de execução dos testes, CI ou hardware nesta rodada.
+
+## 2026-11-18 — Rodada 6: auditoria do mirror sem falso positivo
+- `audit_upstream.py` agora informa `mirror_file_candidates_present` sem afirmar fonte integral, mesmo com CMake e header gerado; `source_checkout_complete=false` até prova independente.
+- Teste sintético correspondente reforçado; arquivos publicados somente em spideruwp.
+- Testes locais, CI, build e Series S não verificados nesta rodada; G0 permanece bloqueado.
