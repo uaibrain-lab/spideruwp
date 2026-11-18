@@ -59,7 +59,8 @@ class AuditUpstreamTests(unittest.TestCase):
             self.assertFalse(result["generated_guest_code_present"])
             touch(root, "WoSRecompLib/ppc/guest.cpp")
             result = audit.inspect(root, "oldestben")
-            self.assertTrue(result["source_checkout_complete"])
+            self.assertFalse(result["source_checkout_complete"])
+            self.assertTrue(result["guest_source_candidates_detected"])
             self.assertFalse(result["game_build_proven"])
 
     def test_missing_root_is_invalid(self):
