@@ -32,3 +32,9 @@
 ### Auditoria de GitHub Actions
 - Consultada API: runs anteriores concluíram como failure, porém o job não apresentou etapas nem logs disponíveis. Não atribuir falha ao código sem evidência; runner pode nem ter iniciado.
 - Run de referência: https://github.com/uaibrain-lab/spideruwp/actions/runs/44346915663
+
+## 2026-11-18 — Rodada 3: precisão de evidências do auditor
+- Separado `tooling_checkout_complete` de `source_checkout_complete` no modo OldestBen; sem `ppc/*.cpp`, a árvore de runtime não é completa, mesmo com ferramentas presentes.
+- Acrescentado `license_review_complete=false` explicitamente; metadados e arquivos presentes não demonstram licença ou build.
+- Expandido teste com fixtures sintéticas para ausência e presença de guest code.
+- Alterações enviadas somente a `uaibrain-lab/spideruwp`. Execução de testes/CI, build e hardware ainda não verificados.
