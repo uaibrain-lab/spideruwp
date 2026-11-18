@@ -72,3 +72,9 @@ G6 Instalação: NÃO INICIADO
 - Teste sintético ampliado para cobrir a distinção e a presença de código guest sem confundir com build comprovado.
 - Evidência: commit de alteração publicado no GitHub; **não houve execução local de testes, compilação, execução de jogo ou hardware nesta rodada**. CI permanece sem diagnóstico conclusivo; não marcar G0/G1 como aprovados.
 - Próximo: executar `python -m unittest discover -s tests -v` e `python scripts/verify_repo.py` em checkout; obter logs reais do runner e validar host UWP mínimo no Windows com SDK público.
+
+## Rodada 4 — gate conservador e checagem do commit (18/11/2026)
+- Inspecionados README, ROADMAP, STATE, SOURCES, CHANGELOG, auditor e testes na branch main; último commit antes da rodada: bd8103529d45ec6a3563167c7e75ba346e3c3eb9.
+- Corrigida inferência excessiva: um único arquivo WoSRecompLib/ppc/*.cpp não comprova completude de todo o código recompilado. O auditor agora mantém source_checkout_complete=false para OldestBen até existir manifesto e build reproduzível; guest_source_candidates_detected informa apenas detecção.
+- Atualizada fixture sintética para essa semântica. A consulta de runs de workflow associadas ao commit bd81035 retornou lista vazia (endpoint limitado a eventos pull_request), portanto NÃO comprova CI bem-sucedido nem ausência de execuções push.
+- Não houve execução local de testes, compilação, nem teste em hardware nesta rodada. G0 continua bloqueado. Próximo: manifestar fontes esperadas, testar ferramentas isoladas e confirmar CI pela interface Actions.
