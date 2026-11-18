@@ -4,7 +4,7 @@
 This does NOT build or execute an upstream project and never reads game data.
 Usage: python scripts/audit_upstream.py --kind oldestben --root PATH [--json]
        python scripts/audit_upstream.py --kind mirror --root PATH [--json]
-Exit 0 means *metadata/build prerequisites present*, NOT game/UWP build proven.
+Exit 0 means *tooling prerequisites present* (OldestBen) or source metadata present (mirror), NOT game/UWP build proven.
 Exit 2 means missing prerequisites; exit 3 means invalid root.
 """
 from __future__ import annotations
@@ -37,6 +37,8 @@ def inspect(root: Path, kind: str) -> dict:
         "kind": kind,
         "required_missing": missing,
         "source_checkout_complete": False,
+        "tooling_checkout_complete": False,
+        "license_review_complete": False,
         "game_build_proven": False,
         "uwp_build_proven": False,
     }
@@ -50,7 +52,8 @@ def inspect(root: Path, kind: str) -> dict:
         result["generated_guest_code_present"] = bool(
             list((root / "WoSRecompLib" / "ppc").glob("*.cpp"))
         )
-        result["source_checkout_complete"] = not missing and not result["submodules_missing"]
+        result["tooling_checkout_complete"] = not missing and not result["submodules_missing"]
+        result["source_checkout_complete"] = (result["tooling_checkout_complete"] and result["generated_guest_code_present"])
         result["next_action"] = (
             "Build tools only from pinned submodules; standalone game host requires "
             "generated guest code from user's own legally acquired game."
@@ -64,7 +67,7 @@ def inspect(root: Path, kind: str) -> dict:
             "Verify license and independently rebuild all ReXGlue/guest code "
             "before any UWP integration; never substitute the prebuilt Windows EXE."
         )
-    result["prerequisites_present"] = result["source_checkout_complete"]
+    result["prerequisites_present"] = (result["tooling_checkout_complete"] if kind == "oldestben" else result["source_checkout_complete"])
     return result
 
 
