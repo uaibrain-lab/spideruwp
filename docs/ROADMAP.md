@@ -77,3 +77,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Corrigir asserção obsoleta no teste sintético que confundia um arquivo guest com fonte integral.
 - [ ] Confirmar execução do unittest/CI e corrigir eventuais falhas adicionais com logs.
 - [ ] Prosseguir com verificação de fontes/licenças e build isolado do tooling; **não avançar gates de runtime sem evidência**.
+
+## Rodada 6 — eliminar falso positivo no mirror (18/11/2026)
+- [x] Separar presença de candidatos (`mirror_file_candidates_present`) de completude de fonte (`source_checkout_complete=false`) mesmo quando CMake e header gerado estão presentes.
+- [x] Ajustar teste sintético para proibir aprovação de fonte por simples presença de arquivos.
+- [ ] Executar unittest e preflight em checkout e confirmar CI por logs; não inferir sucesso da existência de testes.
+- [ ] Definir manifesto de integridade do runtime e licenças verificadas; reproduzir build isolado.
+- [ ] Provar host UWP x64 e D3D12 em hardware, medindo memória. **Nenhum gate promovido.**
