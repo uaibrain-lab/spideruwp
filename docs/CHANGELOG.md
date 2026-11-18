@@ -21,3 +21,10 @@
 - Corrigido bug do preflight: game_data/ agora é diretório bloqueado (teste existente cobria esse caso).
 - Criado .github/workflows/baseline.yml para rodar unit tests e preflight automaticamente no GitHub Actions.
 - Nenhum teste de jogo, compilação UWP ou execução no Series S; CI ainda não confirmado.
+
+## 2026-11-18 — Rodada 2: requisitos reais de build e auditoria offline
+- docs/OLDESTBEN_BUILD_AUDIT.md: auditados os três CMake, dependências, gitlinks, stack, Win32/D3D11 e pré-requisitos de código gerado.
+- scripts/audit_upstream.py: diagnóstico read-only de checkout OldestBen/mirror, com JSON e códigos de saída.
+- tests/test_audit_upstream.py: fixtures sintéticas cobrem fonte ausente, submódulos e distinção entre pré-requisito e build comprovado.
+- Corrigida a checagem para exigir CMakeLists.txt materializado em cada submódulo, não somente metadados .git.
+- Não houve build do jogo, execução do CI confirmada nem teste UWP/Series S nesta rodada.
