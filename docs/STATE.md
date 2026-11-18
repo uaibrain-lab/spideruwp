@@ -83,3 +83,10 @@ G6 Instalação: NÃO INICIADO
 - Revisão direta dos arquivos atuais no GitHub revelou sequências literais `\n` dentro de `scripts/audit_upstream.py` após comentários, produzindo erro de sintaxe Python e impedindo a importação do módulo. Substituídas por quebras de linha reais (commit f018a17).
 - `tests/test_audit_upstream.py` ainda exigia `source_checkout_complete=true` para um único `ppc/guest.cpp`, contradizendo o gate conservador da rodada 4. Corrigido para exigir `false` e `guest_source_candidates_detected=true` (commit 2045fad).
 - Correções publicadas; **execução real dos testes e CI ainda não confirmada**. Próximo passo: rodar `python -m unittest discover -s tests -v`, `python scripts/verify_repo.py`, inspecionar workflow e reproduzir build das ferramentas em ambiente apropriado. G0 não aprovado; nenhum runtime UWP ou gameplay testado.
+
+## Rodada 6 — semântica conservadora do mirror (18/11/2026)
+- Inspecionados novamente README, ROADMAP, STATE, SOURCES, CHANGELOG, auditor, testes e workflow na branch main.
+- `scripts/audit_upstream.py` agora distingue `mirror_file_candidates_present` de `source_checkout_complete`. Mesmo que CMake, headers e `generated/default/wos_recomp_init.h` existam, a completude continua `false` sem manifesto, licenças e build reproduzível. O código de saída zero no mirror significa apenas presença de candidatos, não build.
+- Atualizado teste sintético para exigir explicitamente `source_checkout_complete=false` com arquivos candidatos presentes.
+- Alterações publicadas no GitHub; testes Python/CI, build x64, UWP/D3D12 e hardware **não foram executados nesta rodada**. G0 segue bloqueado.
+- Próximo: executar testes em checkout local, conferir logs reais de CI, definir manifesto de completude e verificar fontes/licenças upstream.
