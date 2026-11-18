@@ -51,7 +51,7 @@ def main() -> int:
 
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            ["git", "-C", str(root), "ls-files", "--stage", "-z"],
             check=True,
             capture_output=True,
         )
@@ -61,7 +61,15 @@ def main() -> int:
         for raw in result.stdout.split(b"\0"):
             if not raw:
                 continue
-            path = raw.decode("utf-8", errors="replace")
+            entry = raw.decode("utf-8", errors="replace")
+            try:
+                metadata, path = entry.split("\\t", 1)
+                mode, _object_id, _stage = metadata.split(" ", 2)
+            except ValueError:
+                errors.append(f"Entrada git ls-files inválida: {entry!r}")
+                continue
+            if mode == "120000":
+                errors.append(f"Link simbólico versionado não permitido: {path}")
             reason = prohibited_reason(path)
             if reason:
                 errors.append(f"{reason}: {path}")
