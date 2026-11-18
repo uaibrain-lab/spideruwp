@@ -26,13 +26,33 @@ SUBMODULES = (
 )
 
 
+def safe_file(root: Path, relative: str) -> bool:
+    """Reject symlinked prerequisites, including symlinked parent directories."""
+    candidate = root / relative
+    try:
+        if not candidate.is_file():
+            return False
+        base = root.resolve(strict=True)
+        resolved = candidate.resolve(strict=True)
+        if not resolved.is_relative_to(base):
+            return False
+        current = candidate
+        while current != root:
+            if current.is_symlink():
+                return False
+            current = current.parent
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def inspect(root: Path, kind: str) -> dict:
     if kind not in ("oldestben", "mirror"):
         raise ValueError("kind must be oldestben or mirror")
     if not root.is_dir():
         raise ValueError("root is not a directory")
     required = OLDESTBEN_REQUIRED if kind == "oldestben" else MIRROR_REQUIRED
-    missing = [p for p in required if not (root / p).is_file()]
+    missing = [p for p in required if not safe_file(root, p)]
     result = {
         "kind": kind,
         "required_missing": missing,
@@ -45,12 +65,12 @@ def inspect(root: Path, kind: str) -> dict:
     if kind == "oldestben":
         result["submodules_missing"] = [
             p for p in SUBMODULES
-            if not (root / p / "CMakeLists.txt").is_file()
+            if not safe_file(root, p + "/CMakeLists.txt")
         ]
         # The root CMakeLists only builds recompilation tools.
         result["root_cmake_builds_game"] = False
         result["generated_guest_code_present"] = bool(
-            list((root / "WoSRecompLib" / "ppc").glob("*.cpp"))
+            [p for p in (root / "WoSRecompLib" / "ppc").glob("*.cpp") if safe_file(root, str(p.relative_to(root)))]
         )
         result["tooling_checkout_complete"] = not missing and not result["submodules_missing"]
         # A single generated .cpp is not evidence of a complete guest translation.
@@ -62,9 +82,7 @@ def inspect(root: Path, kind: str) -> dict:
             "generated guest code from user's own legally acquired game."
         )
     else:
-        result["generated_init_present"] = (
-            root / "generated" / "default" / "wos_recomp_init.h"
-        ).is_file()
+        result["generated_init_present"] = safe_file(root, "generated/default/wos_recomp_init.h")
         result["mirror_file_candidates_present"] = not missing and result["generated_init_present"]
         # File existence cannot prove a complete generated translation or build.
         result["source_checkout_complete"] = False
