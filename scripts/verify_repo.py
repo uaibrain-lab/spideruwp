@@ -26,7 +26,7 @@ BLOCKED_SUFFIXES = frozenset(
      ".zip", ".7z", ".rar", ".dmp"}
 )
 BLOCKED_DIRS = (
-    "game/", "games/", "private/", "roms/", "dumps/", "generated/",
+    "game/", "game_data/", "games/", "private/", "roms/", "dumps/", "generated/",
     "saves/", "shader_cache/", "cache/", "dist/", "out/", "build/",
 )
 
