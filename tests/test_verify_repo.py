@@ -20,6 +20,20 @@ class PreflightPathsTests(unittest.TestCase):
             with self.subTest(candidate=candidate):
                 self.assertIsNotNone(module.prohibited_reason(candidate))
 
+    def test_rejeita_diretorios_sensiveis_aninhados(self):
+        for candidate in (
+            "vendor/game/default.xex", "third_party/generated/guest.cpp",
+            "assets/private/config.txt", "src/cache/metadata.json",
+            "third_party/build/host.cpp", "nested\\\\saves\\\\slot.txt",
+        ):
+            with self.subTest(candidate=candidate):
+                self.assertIsNotNone(module.prohibited_reason(candidate))
+
+    def test_permite_pastas_com_nomes_semelhantes(self):
+        for candidate in ("src/gameplay.cpp", "docs/build_notes.md", "src/cache_manager.cpp"):
+            with self.subTest(candidate=candidate):
+                self.assertIsNone(module.prohibited_reason(candidate))
+
     def test_permite_codigo_e_documentos(self):
         for candidate in (
             "README.md", "docs/STATE.md", "src/uwp_host.cpp",
