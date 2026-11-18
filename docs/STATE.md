@@ -52,3 +52,11 @@ G6 Instalação: NÃO INICIADO
 - Criado workflow .github/workflows/baseline.yml para unittest e verificação de arquivos, sem serviços pagos. **Status de execução do workflow não confirmado nesta rodada**.
 - Nenhum código proprietário, DLL ou executável de terceiros foi copiado para spideruwp.
 - Próxima ação: conferir resultado do workflow e analisar CMakeLists, submódulos e dependências do OldestBen, depois construir um host UWP x64 mínimo sem o jogo.
+
+## Rodada 2 — auditoria CMake e tooling offline (18/11/2026)
+- Analisados arquivos reais OldestBen: CMakeLists.txt raiz só constrói XenonRecomp/XenosRecomp; WoSRecomp/CMakeLists.txt é standalone e exige WoSRecompLib; WoSRecompLib/CMakeLists.txt retorna sem target quando ppc/*.cpp não existe. **Um build das ferramentas NÃO é build do jogo.**
+- O host OldestBen vincula d3d11/dxgi/dbghelp em Windows e reserva stack de 256 MiB. Necessita portabilidade AppContainer e medição; D3D12/ROV não implementado nessa base.
+- Git tree auditada: a222acf1420bff13cfb122bf531200364a5bb6c9; gitlinks XenonRecomp ddd128bcca99fe8bfbb99bea583c972351fa6ace, XenosRecomp 990d03b28a27b50277ee5d8d942e1c5f873869d1, extract-xiso b72e5b60d598ec6df80534cda19cdcd4361aa18c.
+- Criados scripts/audit_upstream.py e tests/test_audit_upstream.py, auditoria de pré-requisitos offline e testes de fixtures sintéticas. O script não concede prova de build UWP/gameplay; somente avalia árvore local.
+- Ver docs/OLDESTBEN_BUILD_AUDIT.md. Código publicado no GitHub; **testes locais e resultado do GitHub Actions ainda não confirmados**.
+- **Próxima ação:** verificar execução do CI, corrigir falhas se existirem; tentar build somente de ferramentas com toolchain pinada em clone descartável; implementar prova host UWP sem código comercial. Nenhum teste Series S realizado.
