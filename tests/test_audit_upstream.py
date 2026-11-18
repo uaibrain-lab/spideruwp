@@ -52,8 +52,15 @@ class AuditUpstreamTests(unittest.TestCase):
                 touch(root, name + "/CMakeLists.txt")
             result = audit.inspect(root, "oldestben")
             self.assertTrue(result["prerequisites_present"])
+            self.assertTrue(result["tooling_checkout_complete"])
+            self.assertFalse(result["source_checkout_complete"])
+            self.assertFalse(result["license_review_complete"])
             self.assertFalse(result["game_build_proven"])
             self.assertFalse(result["generated_guest_code_present"])
+            touch(root, "WoSRecompLib/ppc/guest.cpp")
+            result = audit.inspect(root, "oldestben")
+            self.assertTrue(result["source_checkout_complete"])
+            self.assertFalse(result["game_build_proven"])
 
     def test_missing_root_is_invalid(self):
         with tempfile.TemporaryDirectory() as directory:
