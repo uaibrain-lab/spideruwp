@@ -96,3 +96,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Adicionar testes sintéticos de regressão.
 - [ ] Executar testes no checkout e verificar logs do CI.
 - [ ] Reproduzir tooling e licenças; validar UWP x64/D3D12 no Xbox. G0 não aprovado.
+
+## Rodada 9 — preflight do índice Git (18/11/2026)
+- [x] Rejeitar symlinks versionados pelo modo Git 120000, independentemente de extensão.
+- [x] Cobrir parser do índice Git com testes sintéticos.
+- [ ] Executar testes reais e recuperar logs de CI.
+- [ ] Provar fonte integral/licenças/build, host UWP x64 e D3D12 em hardware; G0 não aprovado.
