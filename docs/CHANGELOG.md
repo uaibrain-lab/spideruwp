@@ -14,3 +14,10 @@
 - Adicionado scripts/verify_repo.py para conferir documentos obrigatórios e bloquear caminhos proibidos versionados.
 - Adicionado tests/test_verify_repo.py para casos permitidos e proibidos.
 - Arquivos verificados pela API do GitHub. Testes ainda não executados em checkout local.
+
+## 2026-11-18 — Rodada 1: pesquisa aprofundada e verificação automática
+- docs/UPSTREAM_AUDIT.md: inventário dos módulos concretos de lukerb52 e evidência de dependência ausente generated/default/wos_recomp_init.h.
+- Comparado OldestBen (CMake, submódulos e MIT limitado ao scaffold) e WebOfShadowsTools (PCPACK/PCAPK; não é engine).
+- Corrigido bug do preflight: game_data/ agora é diretório bloqueado (teste existente cobria esse caso).
+- Criado .github/workflows/baseline.yml para rodar unit tests e preflight automaticamente no GitHub Actions.
+- Nenhum teste de jogo, compilação UWP ou execução no Series S; CI ainda não confirmado.
