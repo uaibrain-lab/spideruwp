@@ -36,3 +36,6 @@ Pesquisa em 18/11/2026. Priorizar fonte original e reprodutibilidade de build, n
 3. Que partes do D3D12/ROV de ReXGlue dependem de APIs não-UWP?
 4. Como fornecer jogos e gerar código localmente sem redistribuir materiais protegidos?
 5. O consumo de memória / GPU cabe no Series S UWP em modo Game?
+
+## Auditoria detalhada — 18/11/2026
+Consultar [UPSTREAM_AUDIT.md](UPSTREAM_AUDIT.md): lista de arquivos de lukerb52, include ausente do código gerado, dependências desktop, licença não localizada, licença MIT limitada do OldestBen e notas de formatos PCPACK/PCAPK.
