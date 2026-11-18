@@ -66,6 +66,36 @@ class AuditUpstreamTests(unittest.TestCase):
             self.assertTrue(result["guest_source_candidates_detected"])
             self.assertFalse(result["game_build_proven"])
 
+    def test_symlinked_prerequisites_are_not_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "checkout"
+            root.mkdir()
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            touch(outside, "CMakeLists.txt")
+            try:
+                (root / "CMakeLists.txt").symlink_to(outside / "CMakeLists.txt")
+                (root / "src").symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable on this platform")
+            self.assertFalse(audit.safe_file(root, "CMakeLists.txt"))
+            self.assertFalse(audit.safe_file(root, "src/CMakeLists.txt"))
+            self.assertIn("CMakeLists.txt", audit.inspect(root, "oldestben")["required_missing"])
+
+    def test_symlinked_guest_code_is_not_source_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "checkout"
+            root.mkdir()
+            outside = Path(directory) / "guest.cpp"
+            outside.write_text("fixture", encoding="utf-8")
+            guest = root / "WoSRecompLib" / "ppc" / "guest.cpp"
+            guest.parent.mkdir(parents=True)
+            try:
+                guest.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable on this platform")
+            self.assertFalse(audit.inspect(root, "oldestben")["guest_source_candidates_detected"])
+
     def test_missing_root_is_invalid(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
