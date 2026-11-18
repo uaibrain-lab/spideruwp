@@ -44,3 +44,11 @@ G6 Instalação: NÃO INICIADO
 - tests/test_verify_repo.py: testes unitários sobre identificação de caminhos sensíveis.
 - Código e testes **publicados e conferidos no GitHub**, mas execução dos testes ainda **NÃO verificada** nesta rodada; primeira tarefa da próxima execução: executar python -m unittest discover -s tests -v e python scripts/verify_repo.py num checkout local, registrar resultado.
 - Ainda **não existe binário jogável, compilação UWP ou teste do jogo** neste repositório.
+
+## Rodada 1 — auditoria estática e CI (18/11/2026)
+- Criado docs/UPSTREAM_AUDIT.md: listagem concreta de src/, hooks/, stubs/, patches/ e bin/ do espelho lukerb52; main.cpp requer generated/default/wos_recomp_init.h, ausente da árvore publicada; não há CMakeLists.txt na raiz nem LICENSE explícita na listagem. **Rebuild do espelho NÃO demonstrado.**
+- OldestBen/WOSRECOMP possui CMakeLists.txt, .gitmodules e LICENSE.md MIT para scaffold; ainda sem gameplay/rendering e sem build local reproduzido. **Candidato para próximos testes de build sem jogo.**
+- Corrigido scripts/verify_repo.py: bloquear game_data/ (um caso já esperado nos testes). Commit 09dc1c0.
+- Criado workflow .github/workflows/baseline.yml para unittest e verificação de arquivos, sem serviços pagos. **Status de execução do workflow não confirmado nesta rodada**.
+- Nenhum código proprietário, DLL ou executável de terceiros foi copiado para spideruwp.
+- Próxima ação: conferir resultado do workflow e analisar CMakeLists, submódulos e dependências do OldestBen, depois construir um host UWP x64 mínimo sem o jogo.
