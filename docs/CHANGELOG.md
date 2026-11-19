@@ -97,3 +97,8 @@
 - Adicionadas regressões copy_in/copy_out; commits fabae1e e 8281464.
 - Teste mínimo C++17 equivalente compilado/executado em Linux x64 com GCC/UBSan: OFFSET_OVERFLOW_TEST_OK; CTest completo ainda não executado.
 - Sem integração ReXGlue, build UWP, D3D12 ou teste de gameplay em hardware.
+
+## 2026-11-19 — Rodada 16: proteção contra sentinela antecipada
+- `RecompDispatch::register_mappings` rejeita tabelas com entradas após `{0,nullptr}`, evitando descarte silencioso de funções PPC.
+- Teste de regressão adicionado; implementação equivalente testada isoladamente com GCC C++17/UBSan (`DISPATCH_SENTINEL_TEST_OK`). Suíte completa não executada.
+- Nenhum código recompilado de Web of Shadows, UWP ou gameplay testado.
