@@ -15,7 +15,8 @@ static int fail(const char* step, HRESULT hr) {
     std::printf("%s_FAILED 0x%08lx\n", step, static_cast<unsigned long>(hr));
     return EXIT_FAILURE;
 }
-// Callable from a future UWP AppContainer entrypoint without requiring a console main.\nint wos_d3d12_execution_smoke() {
+// Callable from a UWP AppContainer entrypoint without a console main.
+int wos_d3d12_execution_smoke() {
     ComPtr<IDXGIFactory6> factory;
     HRESULT hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&factory));
     if (FAILED(hr)) return fail("DXGI_FACTORY", hr);
@@ -197,7 +198,8 @@ static int fail(const char* step, HRESULT hr) {
     D3D12_RANGE noWrites{0, 0};
     readback->Unmap(0, &noWrites);
     if (!valid) {
-        std::printf("D3D12_GPU_READBACK_MISMATCH removed_reason=0x%08lx\\n",\n                    static_cast<unsigned long>(device->GetDeviceRemovedReason()));
+        std::printf("D3D12_GPU_READBACK_MISMATCH removed_reason=0x%08lx\n",
+                    static_cast<unsigned long>(device->GetDeviceRemovedReason()));
         return EXIT_FAILURE;
     }
     D3D12_RANGE textureRange{0, static_cast<SIZE_T>(textureBytes)};
@@ -219,7 +221,8 @@ static int fail(const char* step, HRESULT hr) {
     }
     textureReadback->Unmap(0, &noWrites);
     if (!redPixels) {
-        std::printf("D3D12_OFFSCREEN_PIXEL_MISMATCH removed_reason=0x%08lx\\n",\n                    static_cast<unsigned long>(device->GetDeviceRemovedReason()));
+        std::printf("D3D12_OFFSCREEN_PIXEL_MISMATCH removed_reason=0x%08lx\n",
+                    static_cast<unsigned long>(device->GetDeviceRemovedReason()));
         return EXIT_FAILURE;
     }
     std::puts("D3D12_OFFSCREEN_CLEAR_OK");
