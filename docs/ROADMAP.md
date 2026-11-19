@@ -248,3 +248,12 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Confirmar compilação MSVC WindowsStore x64 e link do host no CI; corrigir falhas usando logs reais.
 - [ ] Empacotar APPX e validar instalação/diagnóstico no Xbox Series S.
 - [ ] Reconstruir fonte integral de Web of Shadows legalmente utilizável e conectar runtime real; teste D3D12 sintético não prova gameplay.
+
+
+## Rodada 34 — evidência de XEX real e primeiro perfil de importações (19/11/2026)
+- [x] Inspecionar localmente `default.xex` **fornecido pelo usuário** e confirmar XEX2, Title ID `41560815`, Media ID `638BF87A`, imagem/stack, entry point, compressão/criptografia e bibliotecas requeridas. **Nenhum byte do jogo foi enviado ao GitHub.**
+- [x] Identificar 439 importações Xbox 360 (319 xboxkrnl.exe, 120 xam.xex), sem confundir bibliotecas estáticas como D3D9/D3DX9 com APIs Windows Desktop.
+- [x] Implementar `scripts/inspect_xex.py` e 8 testes sintéticos; testes executados localmente e inspeção do arquivo real confirmada.
+- [ ] Reproduzir a extração e análise legítima do código PowerPC dessa revisão do XEX usando XenonRecomp ou ReXGlue: verificar dependências, configuração de endereços, regiões de memória e se a versão/Media ID é suportada. Não executar conteúdo protegido em serviço externo nem versioná-lo.
+- [ ] Provar **geração de C++ e build** do código guest, com licenças verificadas e logs; uma análise de cabeçalho não aprova G0/G1.
+- [ ] Compilar WindowsStore x64, gerar APPX e testar no Series S; ROV/VRAM/D3D12 e gameplay continuam sem prova em hardware.
