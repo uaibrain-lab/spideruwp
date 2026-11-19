@@ -127,3 +127,8 @@
 - Commit 33d18ac adiciona três combinações de build/CTest host-only ao workflow existente: Linux Debug, Linux Release e Windows Release (MSVC).
 - Os testes C++ de memória guest e dispatch passam a ser executados automaticamente quando os runners funcionarem; **nenhum resultado de job foi confirmado nesta rodada**.
 - G0/G1 não avançaram: sem código guest integral e licença/build reproduzível; sem execução UWP/D3D12/Series S. Nenhuma alteração em gtauwp.
+
+## 2026-11-19 — Rodada 22: probe D3D12/ROV
+- Novo `runtime/d3d12_rov_probe.cpp` usa DXGI/D3D12 do SDK público para testar criação de device de hardware e ROV.
+- Alvo CMake opcional `WOS_BUILD_D3D12_PROBE=ON`; não interfere nos testes host Linux.
+- Não compilado nem executado; nenhuma evidência UWP, Xbox, renderização de Web of Shadows ou gameplay. G0–G3 não aprovados.
