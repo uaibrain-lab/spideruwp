@@ -181,3 +181,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Tratar HRESULT de enumeração DXGI diferente de `DXGI_ERROR_NOT_FOUND` como erro explícito; limpar adapter a cada tentativa.
 - [ ] Compilar/executar o probe em Windows x64 e no host UWP Xbox, registrar adapter, suporte ROV e memória; nenhuma evidência de hardware até aqui.
 - [ ] Reproduzir build de runtime ReXGlue e confirmar fontes integrais/licenças do jogo antes de elevar G0/G1.
+
+## Rodada 24 — build de probe Windows no CI (19/11/2026)
+- [x] Configurar job Windows isolado para compilar o probe D3D12/ROV com SDK público, sem executá-lo em runner sem GPU representativa.
+- [ ] Verificar execução e logs do job; a presença do workflow não comprova compilação.
+- [ ] Validar device, ROV e orçamento de memória no host UWP x64 e Xbox Series S reais.
+- [ ] Reproduzir runtime ReXGlue e verificar fontes guest completas/licenças antes de G0/G1.
