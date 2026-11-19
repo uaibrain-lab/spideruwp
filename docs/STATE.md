@@ -247,3 +247,10 @@ G6 Instalação: NÃO INICIADO
 - Commits de implementação/correção: `5c7e193`, `46f3cdb`, `ff8f8d8`, `f33158a`. Foi corrigida imediatamente a codificação de escapes de C++ introduzida na primeira edição; código final revisado textualmente pela API GitHub.
 - **Validação:** publicação no GitHub confirmada; NÃO houve compilação MSVC/UWP, execução em GPU/Series S ou leitura de logs de hardware. DXGI LOCAL não representa quota estática UWP. O teste de GPU ainda não é renderer do jogo. G0–G3 não aprovados.
 - **Próximo:** confirmar compilação WindowsStore e compatibilidade `OutputDebugStringA`/DXGI em AppContainer, instalar pacote assinado no Series S, coletar ROV, budget, readback e pixels. ReXGlue/fonte guest integral seguem bloqueios para Web of Shadows.
+
+## Rodada 33 — espera de fence compatível com AppContainer (19/11/2026)
+- Releitura de README, STATE, ROADMAP, SOURCES, CMake, workflow e host UWP na main.
+- Alterado runtime/d3d12_execution_smoke.cpp para usar WaitForSingleObjectEx com timeout explícito de 10 s em vez de WaitForSingleObject, e acrescentado GetDeviceRemovedReason no diagnóstico de timeout/falha de espera. Commit ed723d0.
+- Busca GitHub de WebOfShadowsRecomp, WOSRECOMP, ReXGlue, WebOfShadowsTools e WiiCompiled-Xbox-UWP realizada; busca de nomes não demonstra integridade, licença ou build reproduzível. Nenhuma nova fonte integral comprovada.
+- Publicação confirmada; **não** há compilação WindowsStore, logs de CI, execução D3D12 em GPU nem teste Series S confirmados nesta rodada. G0–G3 não promovidos.
+- Próximo: obter log real do job WindowsStore, corrigir erro de compilação se existir, empacotar host UWP e executar no Xbox; continuar auditoria de licença e fonte completa do ReXGlue/guest.
