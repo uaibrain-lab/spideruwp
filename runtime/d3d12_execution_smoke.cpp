@@ -22,7 +22,10 @@ static void diagnostic(const char* format, ...) {
     va_end(args);
     if (count < 0) return;
     message[sizeof(message) - 1] = '\0';
-    if (stdout) std::fputs(message, stdout);
+    // The AppContainer host reports through the debugger, not a console stream.
+#ifndef WOS_D3D12_NO_DESKTOP_MAIN
+    std::fputs(message, stdout);
+#endif
     OutputDebugStringA(message);
 }
 static int fail(const char* step, HRESULT hr) {
@@ -201,7 +204,7 @@ int wos_d3d12_execution_smoke() {
     hr = queue->Signal(fence.Get(), 1);
     if (FAILED(hr)) return fail("SIGNAL", hr);
     if (fence->GetCompletedValue() < 1) {
-        HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        HANDLE event = CreateEventExW(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE);
         if (!event) return fail("CREATE_EVENT", HRESULT_FROM_WIN32(GetLastError()));
         hr = fence->SetEventOnCompletion(1, event);
         if (FAILED(hr)) {
