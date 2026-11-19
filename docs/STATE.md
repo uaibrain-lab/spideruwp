@@ -185,3 +185,9 @@ G6 Instalação: NÃO INICIADO
 - **Ainda não compilado nem executado em Windows ou Xbox**. Probe Win32 não comprova UWP; para gate G3, portar a invocação a um host AppContainer e medir em Series S real.
 - CI: consulta de runs associadas ao commit 33d18ac retornou vazia (endpoint filtrado a PRs); run histórico 44346915663 continua com job failure sem steps/logs. Nenhum teste CI foi declarado aprovado.
 - Container sem resolução DNS de github.com: `git ls-remote` falhou. G0/G1/G2/G3 não aprovados. Não foram importados assets, SDK proprietário ou binários de terceiros.
+
+## Rodada 23 — tratamento de erro DXGI (19/11/2026)
+- Corrigido `runtime/d3d12_rov_probe.cpp`: `EnumAdapters1` agora diferencia fim normal (`DXGI_ERROR_NOT_FOUND`) de outros erros HRESULT, retornando falha explícita `DXGI_ENUM_FAILED` e reiniciando o `ComPtr` antes de cada iteração.
+- Commit de código: `97c9184`. A correção evita continuar a enumeração com um erro DXGI não terminal; **a compilação e execução do probe ainda não foram verificadas**.
+- Reconsultados metadados GitHub de `lukerb52/WebOfShadowsRecomp`, `OldestBen/WOSRECOMP`, `rexglue/rexglue-sdk`, `kirbystealer/WebOfShadowsTools` e `itzjuan612/WiiCompiled-Xbox-UWP`: repositórios encontrados, sem nova prova de fonte integral licenciada/build reproduzível do jogo.
+- Próximo: compilar o probe com SDK público Windows e validar em UWP/AppContainer real; integrar runtime ReXGlue de verdade somente após revisão de fonte/licença. G0–G3 continuam bloqueados.
