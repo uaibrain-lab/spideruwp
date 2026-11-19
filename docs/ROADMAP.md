@@ -114,3 +114,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Compilar e executar testes C++17 com ASan/UBSan no Linux x64 (GUEST_MEMORY_TEST_OK).
 - [ ] Conectar ao modelo real de endereçamento/segmentos do runtime escolhido; não alocar uma segunda cópia de RAM guest.
 - [ ] Reproduzir compilação e inicialização do runtime de Web of Shadows; G0/G1 seguem bloqueados por fontes e licenças incompletas.
+
+## Rodada 12 — dispatch PPC x64 (18/11/2026)
+- [x] Implementar harness nativo com assinatura ReXGlue PPCContext&/uint8_t*, mapeamento por endereço guest e chamada de função sintética que modifica memória big-endian.
+- [ ] Compilar/executar o harness em Linux x64 e Windows x64; ainda não comprovado.
+- [ ] Substituir o harness pela integração com FunctionDispatcher real do ReXGlue SDK, validando ponteiro de base e layout de memória; evitar duas tabelas no runtime final.
+- [ ] Obter código gerado completo e licenciável de Web of Shadows; G0/G1 não aprovados.
