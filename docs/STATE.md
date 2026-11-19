@@ -154,3 +154,9 @@ G6 Instalação: NÃO INICIADO
 - Correção confirmada por nova leitura do arquivo no GitHub, mas compilação CMake/CTest ainda não executada nesta rodada; não declarar testes aprovados.
 - G0/G1 permanecem bloqueados: sem fonte integral/licenciada e build reproduzível do runtime Web of Shadows. Sem UWP/D3D12/Series S comprovados.
 - Próximo: executar CMake/CTest completo e integrar SDK ReXGlue verdadeiro, evitando ampliar o dispatcher sintético.
+
+## 2026-11-19 — Rodada 18: endereço PPC zero reservado
+- `runtime/recomp_dispatch.hpp` rejeita função com endereço guest zero, tanto no registro unitário quanto em lotes atômicos; zero permanece reservado à sentinela `{0,nullptr}`.
+- Testes de regressão acrescentados para ambos os caminhos e ausência de publicação parcial.
+- Commits 58d9480 e 63b5d03 publicados apenas em spideruwp. Código ainda não compilado nesta rodada; nenhuma prova de runtime ReXGlue real, Web of Shadows, UWP ou Xbox.
+- Próxima ação prioritária: executar CMake/CTest integral em checkout com compilador e integrar SDK ReXGlue real; não ampliar o harness sintético sem necessidade.
