@@ -186,3 +186,8 @@
 - Substituída espera de fence por WaitForSingleObjectEx com timeout de 10 s, e adicionado GetDeviceRemovedReason ao log de falha de espera.
 - Reconsultadas as famílias de repositórios upstream; nenhum build integral do jogo foi demonstrado.
 - Alteração publicada no spideruwp; build WindowsStore, CI e execução no Xbox ainda não confirmados.
+
+## 2026-11-19 — UWP event creation / diagnostics
+- Substituído `CreateEventW` por `CreateEventExW` no teste de fence D3D12, usando direitos mínimos de espera e sinalização.
+- Compilação do host UWP não acessa `stdout`; diagnósticos continuam em `OutputDebugStringA`.
+- Commit `2f29193`; alteração não compilada nem executada em WindowsStore/Series S nesta rodada. Nenhum arquivo comercial incluído.
