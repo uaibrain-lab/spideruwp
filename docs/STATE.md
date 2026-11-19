@@ -125,3 +125,8 @@ G6 Instalação: NÃO INICIADO
 - A documentação oficial ReXGlue confirma assinatura e mapeamento PPCFuncMappings: https://github.com/rexglue/rexglue-sdk/wiki/Generated-Code-Structure e https://github.com/rexglue/rexglue-sdk/wiki/Kernel-State-%26-Objects.
 - Arquivos publicados; execução local/CI deste novo teste NÃO confirmada. Não há código de Web of Shadows no harness nem compatibilidade com o mapeamento de 4 GiB do SDK comprovada.
 - Próximo: compilar harness e integrar diretamente ao SDK ReXGlue com fonte legítima, sem duplicar o dispatcher de produção.
+
+## Rodada 13 — instalação atômica do dispatch (19/11/2026)
+- Corrigido runtime/recomp_dispatch.hpp: lotes de mapeamento PPC são validados integralmente antes de serem publicados. Endereços duplicados, desalinhados ou funções nulas não deixam tabelas parcialmente registradas.
+- Testes de regressão adicionados em runtime/recomp_dispatch_test.cpp para lote com duplicata tardia, função nula, duplicata interna e lote válido seguido de execução.
+- Código publicado; **compilação e execução destes testes ainda não verificadas** nesta rodada. Nenhuma fonte guest Web of Shadows, build UWP, D3D12 ou teste Xbox foi demonstrado. Próxima prioridade: executar o teste C++ e integrar dispatcher real do ReXGlue, não expandir harness sintético.
