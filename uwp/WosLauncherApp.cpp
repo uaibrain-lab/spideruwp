@@ -1,0 +1,235 @@
+// Independent experimental UWP XAML launcher. No game or Jadyx source included.
+// The shell can choose only folders inside its own ApplicationData directory;
+// the conventional UWP FolderPicker is unsupported on Xbox.
+// Build/test status: unverified on WindowsStore and Xbox.
+#include <windows.h>
+#include <windows.applicationmodel.activation.h>
+#include <windows.storage.h>
+#include <windows.storage.accesscache.h>
+#include <windows.ui.xaml.h>
+#include <windows.ui.xaml.controls.h>
+#include <windows.ui.xaml.media.h>
+#include <ppltasks.h>
+#include <string>
+
+using namespace Platform;
+using namespace Windows::ApplicationModel::Activation;
+using namespace Windows::Storage;
+using namespace Windows::Storage::AccessCache;
+using namespace Windows::Foundation::Collections;
+using namespace Windows::UI::Xaml;
+using namespace Windows::UI::Xaml::Controls;
+using namespace Windows::UI::Xaml::Input;
+using namespace concurrency;
+
+extern int wos_d3d12_execution_smoke();
+
+namespace {
+const wchar_t* kGameFolderToken = L"spideruwp.game-folder.v1";
+const wchar_t* kDefaultDirectory = L"WebOfShadows";
+
+ref class LauncherApp sealed : Application {
+internal:
+    LauncherApp() {}
+
+protected:
+    virtual void OnLaunched(LaunchActivatedEventArgs^) override {
+        root_ = ApplicationData::Current->LocalFolder;
+
+        auto screen = ref new StackPanel();
+        screen->Margin = Thickness(32, 24, 32, 24);
+
+        auto title = Label(L"SPIDER UWP", 36);
+        screen->Children->Append(title);
+        screen->Children->Append(Label(L"Web of Shadows (Xbox 360) — experimental", 18));
+
+        selected_ = Label(L"Pasta do jogo: nao selecionada", 16);
+        screen->Children->Append(selected_);
+
+        play_ = ButtonFor(L"Iniciar jogo", ref new RoutedEventHandler(
+            this, &LauncherApp::OnPlay));
+        play_->IsEnabled = false; // Never pretend a real game runtime is available.
+        screen->Children->Append(play_);
+        screen->Children->Append(Label(
+            L"Inicializacao desabilitada ate a integracao real do runtime PPC/ReXGlue.", 14));
+
+        screen->Children->Append(ButtonFor(L"Criar / abrir pasta do jogo", ref new RoutedEventHandler(
+            this, &LauncherApp::OnCreateFolder)));
+        screen->Children->Append(ButtonFor(L"Gerenciador de arquivos", ref new RoutedEventHandler(
+            this, &LauncherApp::OnFiles)));
+        screen->Children->Append(ButtonFor(L"Usar pasta atual para o jogo", ref new RoutedEventHandler(
+            this, &LauncherApp::OnSelectCurrent)));
+        screen->Children->Append(ButtonFor(L"Voltar a raiz do aplicativo", ref new RoutedEventHandler(
+            this, &LauncherApp::OnFiles)));
+
+        screen->Children->Append(Label(
+            L"Transferencia pela rede: planejada (portal LAN com pareamento); ainda indisponivel.", 14));
+
+        gpu_ = ButtonFor(L"Testar D3D12 / memoria GPU", ref new RoutedEventHandler(
+            this, &LauncherApp::OnGpuProbe));
+        screen->Children->Append(gpu_);
+
+        location_ = Label(L"Arquivos: carregando...", 15);
+        screen->Children->Append(location_);
+        listing_ = ref new StackPanel();
+        screen->Children->Append(listing_);
+
+        status_ = Label(L"Nenhum jogo incluido no aplicativo.", 15);
+        screen->Children->Append(status_);
+
+        auto scroll = ref new ScrollViewer();
+        scroll->Content = screen;
+        Window::Current->Content = scroll;
+        Window::Current->Activate();
+        play_->Focus(FocusState::Programmatic);
+
+        Navigate(root_);
+        auto access = StorageApplicationPermissions::FutureAccessList;
+        if (access->ContainsItem(ref new String(kGameFolderToken))) {
+            create_task(access->GetFolderAsync(ref new String(kGameFolderToken))).then(
+                [this](task<StorageFolder^> task) {
+                    try {
+                        auto folder = task.get();
+                        if (folder) {
+                            selected_folder_ = folder;
+                            selected_->Text = L"Pasta do jogo: " + folder->Path;
+                        }
+                    } catch (Exception^) {
+                        // A stale/removed folder must not be mistaken for a valid game install.
+                        StorageApplicationPermissions::FutureAccessList->Remove(
+                            ref new String(kGameFolderToken));
+                        selected_->Text = L"Pasta anterior nao esta mais disponivel.";
+                    }
+                }, task_continuation_context::use_current());
+        }
+    }
+
+private:
+    StorageFolder^ root_;
+    StorageFolder^ current_;
+    StorageFolder^ selected_folder_;
+    StackPanel^ listing_;
+    TextBlock^ selected_;
+    TextBlock^ location_;
+    TextBlock^ status_;
+    Button^ play_;
+    Button^ gpu_;
+
+    static TextBlock^ Label(String^ value, double size) {
+        auto label = ref new TextBlock();
+        label->Text = value;
+        label->FontSize = size;
+        label->TextWrapping = TextWrapping::Wrap;
+        label->Margin = Thickness(0, 4, 0, 8);
+        return label;
+    }
+
+    static Button^ ButtonFor(String^ value, RoutedEventHandler^ handler) {
+        auto button = ref new Button();
+        button->Content = value;
+        button->Margin = Thickness(0, 4, 0, 4);
+        button->Click += handler;
+        return button;
+    }
+
+    void Navigate(StorageFolder^ folder) {
+        current_ = folder;
+        listing_->Children->Clear();
+        location_->Text = L"Gerenciador: " + folder->Path;
+        create_task(folder->GetFoldersAsync()).then(
+            [this, folder](task<IVectorView<StorageFolder^>^> pending) {
+                try {
+                    auto folders = pending.get();
+                    if (folder != current_) return; // Ignore stale asynchronous result.
+                    for (auto item : folders) {
+                        auto button = ButtonFor(L"[Pasta] " + item->Name,
+                            ref new RoutedEventHandler([this, item](Object^, RoutedEventArgs^) {
+                                Navigate(item);
+                            }));
+                        listing_->Children->Append(button);
+                    }
+                } catch (Exception^) {
+                    if (folder == current_)
+                        status_->Text = L"Falha ao enumerar pastas autorizadas.";
+                }
+            }, task_continuation_context::use_current());
+
+        create_task(folder->GetFilesAsync()).then(
+            [this, folder](task<IVectorView<StorageFile^>^> pending) {
+                try {
+                    auto files = pending.get();
+                    if (folder != current_) return;
+                    for (auto item : files) {
+                        listing_->Children->Append(Label(L"[Arquivo] " + item->Name, 15));
+                    }
+                } catch (Exception^) {
+                    if (folder == current_)
+                        status_->Text = L"Falha ao enumerar arquivos autorizados.";
+                }
+            }, task_continuation_context::use_current());
+    }
+
+    void OnCreateFolder(Object^, RoutedEventArgs^) {
+        status_->Text = L"Criando ou abrindo pasta privada...";
+        create_task(root_->CreateFolderAsync(
+            ref new String(kDefaultDirectory), CreationCollisionOption::OpenIfExists)).then(
+            [this](task<StorageFolder^> pending) {
+                try {
+                    auto folder = pending.get();
+                    Navigate(folder);
+                    status_->Text = L"Pasta pronta. Selecione 'Usar pasta atual'.";
+                } catch (Exception^) {
+                    status_->Text = L"Nao foi possivel criar a pasta.";
+                }
+            }, task_continuation_context::use_current());
+    }
+
+    void OnFiles(Object^, RoutedEventArgs^) {
+        Navigate(root_);
+    }
+
+    void OnSelectCurrent(Object^, RoutedEventArgs^) {
+        if (!current_) return;
+        try {
+            StorageApplicationPermissions::FutureAccessList->AddOrReplace(
+                ref new String(kGameFolderToken), current_);
+            selected_folder_ = current_;
+            selected_->Text = L"Pasta do jogo: " + current_->Path;
+            status_->Text = L"Local salvo. O jogo ainda nao pode ser iniciado.";
+        } catch (Exception^) {
+            status_->Text = L"Falha ao salvar a permissao da pasta.";
+        }
+    }
+
+    void OnPlay(Object^, RoutedEventArgs^) {
+        // Disabled: do not treat diagnostic code as a game boot.
+        status_->Text = L"Runtime real do jogo ainda nao integrado.";
+    }
+
+    void OnGpuProbe(Object^, RoutedEventArgs^) {
+        gpu_->IsEnabled = false;
+        status_->Text = L"Executando diagnostico D3D12 (sem o jogo)...";
+        create_task([]() { return wos_d3d12_execution_smoke(); }).then(
+            [this](task<int> pending) {
+                try {
+                    const int code = pending.get();
+                    status_->Text = code == 0
+                        ? L"Diagnostico D3D12 OK (nao comprova jogo)."
+                        : L"Diagnostico D3D12 falhou. Verifique OutputDebugString.";
+                } catch (Exception^) {
+                    status_->Text = L"Erro no diagnostico D3D12.";
+                }
+                gpu_->IsEnabled = true;
+            }, task_continuation_context::use_current());
+    }
+};
+}
+
+[Platform::MTAThread]
+int main(Platform::Array<Platform::String^>^) {
+    Application::Start(ref new ApplicationInitializationCallback(
+        [](ApplicationInitializationCallbackParams^) {
+            ref new LauncherApp();
+        }));
+    return 0;
+}
