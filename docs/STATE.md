@@ -147,3 +147,10 @@ G6 Instalação: NÃO INICIADO
 - Regressão adicionada em `runtime/recomp_dispatch_test.cpp`; prova isolada equivalente compilada e executada com GCC C++17, `-Wall -Wextra -Werror -fsanitize=undefined`: `DISPATCH_SENTINEL_TEST_OK`.
 - **Não foi executada a suíte CMake/CTest completa**: checkout privado não estava acessível por rede no ambiente de compilação. O teste isolado não prova a integração com ReXGlue.
 - Bloqueio principal inalterado: falta fonte integral de Web of Shadows com licença e build reproduzível; sem UWP, D3D12 ou gameplay no Xbox.
+
+## Rodada 17 — correção do teste C++ no repositório (19/11/2026)
+- Leitura direta de README, ROADMAP, STATE, SOURCES, CMake e fontes C++ na branch main.
+- Identificado defeito concreto em `runtime/recomp_dispatch_test.cpp`: sequências literais `\\n` inseridas no meio do código C++, tornando o teste inválido para compilação. Corrigido em commits 7502a22 e 3ee0747.
+- Correção confirmada por nova leitura do arquivo no GitHub, mas compilação CMake/CTest ainda não executada nesta rodada; não declarar testes aprovados.
+- G0/G1 permanecem bloqueados: sem fonte integral/licenciada e build reproduzível do runtime Web of Shadows. Sem UWP/D3D12/Series S comprovados.
+- Próximo: executar CMake/CTest completo e integrar SDK ReXGlue verdadeiro, evitando ampliar o dispatcher sintético.
