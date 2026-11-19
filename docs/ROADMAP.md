@@ -102,3 +102,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Cobrir parser do índice Git com testes sintéticos.
 - [ ] Executar testes reais e recuperar logs de CI.
 - [ ] Provar fonte integral/licenças/build, host UWP x64 e D3D12 em hardware; G0 não aprovado.
+
+## Rodada 10 — desenvolvimento prático de runtime (18/11/2026)
+- [x] Implementar e executar teste nativo de memória guest PowerPC big-endian, com ASan/UBSan e checagem de bounds, em Linux x64.
+- [ ] Integrar adaptador de memória a interfaces reais de recompilação, sem duplicar memória do backend escolhido.
+- [ ] Compilar e inicializar entrypoint de runtime real, com dependências legítimas, antes de novos scaffolds UWP.
+- Nenhuma promoção de gate G0/G1: o componente isolado não executa Web of Shadows.
