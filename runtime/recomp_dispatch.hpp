@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace wos {
 // ReXGlue-compatible native function signature: void(PPCContext&, uint8_t*).
@@ -25,13 +26,25 @@ public:
         std::uint32_t guest_address;
         Function function;
     };
+    // Validate the entire batch before publishing any mapping. A malformed
+    // generated table must not leave a half-installed dispatch table.
     void register_mappings(const Mapping* mappings, std::size_t count) {
         if (!mappings && count) throw std::invalid_argument("null mappings");
-        for (std::size_t i = 0; i < count; ++i) {
-            if (mappings[i].guest_address == 0 && mappings[i].function == nullptr)
-                return;
-            register_function(mappings[i].guest_address, mappings[i].function);
+        std::unordered_set<std::uint32_t> pending;
+        std::size_t valid_count = 0;
+        for (; valid_count < count; ++valid_count) {
+            const auto& entry = mappings[valid_count];
+            if (entry.guest_address == 0 && entry.function == nullptr) break;
+            if ((entry.guest_address & 3u) || !entry.function ||
+                functions_.count(entry.guest_address) ||
+                !pending.insert(entry.guest_address).second)
+                throw std::invalid_argument("invalid or duplicate PPC mapping batch");
         }
+        auto next = functions_;
+        next.reserve(next.size() + valid_count);
+        for (std::size_t i = 0; i < valid_count; ++i)
+            next.emplace(mappings[i].guest_address, mappings[i].function);
+        functions_.swap(next);
     }
     bool contains(std::uint32_t address) const noexcept {
         return functions_.find(address) != functions_.end();
