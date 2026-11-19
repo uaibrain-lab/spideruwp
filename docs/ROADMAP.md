@@ -236,3 +236,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Compilar em MSVC WindowsStore e confirmar que as APIs usadas são permitidas; código publicado não comprova build.
 - [ ] Empacotar, instalar e executar em Xbox Series S; guardar logs reais de ROV, budget, readback e offscreen clear.
 - [ ] Compilar ReXGlue real e integrar fonte guest reconstruível com licença verificada antes de alegar execução do jogo.
+
+## Rodada 33 — fence UWP e diagnóstico de falha
+- [x] Usar espera de fence com timeout via WaitForSingleObjectEx e registrar motivo de remoção do dispositivo em caso de falha.
+- [ ] Comprovar compilação WindowsStore x64 e gerar pacote UWP instalável.
+- [ ] Executar o smoke D3D12 no Series S e registrar ROV, memória, readback e clear offscreen.
+- [ ] Obter runtime ReXGlue e guest source integrais, licenciados e com build reproduzível; sem isso o jogo permanece bloqueado.
