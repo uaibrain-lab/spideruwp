@@ -22,7 +22,7 @@ static void diagnostic(const char* format, ...) {
     va_end(args);
     if (count < 0) return;
     message[sizeof(message) - 1] = '\0';
-    std::fputs(message, stdout);
+    if (stdout) std::fputs(message, stdout);
     OutputDebugStringA(message);
 }
 static int fail(const char* step, HRESULT hr) {
