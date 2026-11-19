@@ -242,3 +242,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Comprovar compilação WindowsStore x64 e gerar pacote UWP instalável.
 - [ ] Executar o smoke D3D12 no Series S e registrar ROV, memória, readback e clear offscreen.
 - [ ] Obter runtime ReXGlue e guest source integrais, licenciados e com build reproduzível; sem isso o jogo permanece bloqueado.
+
+## Correção AppContainer — 19/11/2026
+- [x] Substituir criação de evento Win32 desktop por `CreateEventExW` e eliminar acesso a `stdout` no caminho compilado para UWP.
+- [ ] Confirmar compilação MSVC WindowsStore x64 e link do host no CI; corrigir falhas usando logs reais.
+- [ ] Empacotar APPX e validar instalação/diagnóstico no Xbox Series S.
+- [ ] Reconstruir fonte integral de Web of Shadows legalmente utilizável e conectar runtime real; teste D3D12 sintético não prova gameplay.
