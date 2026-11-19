@@ -257,3 +257,13 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Reproduzir a extração e análise legítima do código PowerPC dessa revisão do XEX usando XenonRecomp ou ReXGlue: verificar dependências, configuração de endereços, regiões de memória e se a versão/Media ID é suportada. Não executar conteúdo protegido em serviço externo nem versioná-lo.
 - [ ] Provar **geração de C++ e build** do código guest, com licenças verificadas e logs; uma análise de cabeçalho não aprova G0/G1.
 - [ ] Compilar WindowsStore x64, gerar APPX e testar no Series S; ROV/VRAM/D3D12 e gameplay continuam sem prova em hardware.
+
+
+## Rodada 35 — launcher visível e transferência local obrigatória (19/11/2026)
+- [x] Adicionar `docs/FRONTEND.md` como requisito permanente de UX: jogar, escolher local, gerenciar arquivos, portal LAN e configurações; inspirado conceitualmente no GoW III UWP e no Jadyx.
+- [x] Verificar na documentação Microsoft que `FolderPicker` não é suportado em Xbox UWP; navegar inicialmente apenas `ApplicationData.LocalFolder` e usar `FutureAccessList` para persistir seleção.
+- [x] Publicar `uwp/WosLauncherApp.cpp` com tela XAML independente, navegador de pastas/arquivos privados, seleção persistente, botão de diagnóstico D3D12 e **Iniciar jogo desabilitado até runtime real**. Novo target CMake opt-in e job de compilação WindowsStore x64.
+- [ ] **Compilar** MSVC WindowsStore x64 e corrigir erros observados, gerar manifesto/pacote APPX e testar navegação de controle, seleção e persistência em Series S. Código e job criados **não são prova de compilação**.
+- [ ] Implementar servidor HTTP LAN próprio no UWP, sem cópia de código GPL do Jadyx, com pairing, upload de arquivos grandes por streaming, checksums, quotas, limites de memória, path safety, cancelamento, e testes reais de rede.
+- [ ] Implementar cópia/movimentação/remoção com confirmação e suporte a fontes de mídia realmente acessíveis em Xbox UWP. Não presumir `FolderPicker`, acesso a `D:\` ou USB.
+- [ ] Conectar botão **Iniciar jogo** ao carregador real PPC/ReXGlue, somente após validações; sem fonte recompilável e testes de hardware G0–G5 permanecem bloqueados.
