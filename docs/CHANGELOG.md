@@ -82,3 +82,8 @@
 ## 2026-11-18 — Rodada 12
 - Novo runtime/recomp_dispatch.hpp e teste: mapeamento e execução de função C++ com ABI de assinatura equivalente ao ReXGlue, memória guest big-endian compartilhada.
 - Publicado no GitHub; testes não executados nesta rodada, nenhuma execução do jogo/UWP comprovada.
+
+## 2026-11-19 — Rodada 13: instalação atômica de funções PPC
+- RecompDispatch agora valida um lote inteiro antes de registrar funções; uma entrada inválida não deixa mappings anteriores instalados parcialmente.
+- Testes de regressão para duplicatas, ponteiro nulo e lote válido com execução sintética.
+- Commits de código publicados em spideruwp; testes ainda não executados, sem integração ReXGlue real ou gameplay.
