@@ -137,3 +137,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Executar teste C++17 reduzido com GCC/UBSan: OFFSET_OVERFLOW_TEST_OK.
 - [ ] Executar a suíte completa via CMake/CTest em checkout real e validar regressões em Windows x64.
 - [ ] Prioridade: compilar SDK ReXGlue real e identificar um runtime Web of Shadows integral/licenciado antes de qualquer alegação de integração do jogo. G0/G1 bloqueados.
+
+## Rodada 16 — correção executável do dispatch (19/11/2026)
+- [x] Rejeitar sentinela não terminal em tabela de funções PPC; impedir perda silenciosa de funções e publicação parcial.
+- [x] Executar teste isolado equivalente C++17/UBSan em Linux x64 (`DISPATCH_SENTINEL_TEST_OK`).
+- [ ] Executar CMake/CTest completo em checkout real; integrar dispatcher do SDK ReXGlue, sem manter implementação paralela na produção.
+- [ ] Obter fonte integral e licença verificável de Web of Shadows; validar build x64 antes de UWP/D3D12.
