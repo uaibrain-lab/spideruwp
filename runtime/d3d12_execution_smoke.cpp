@@ -21,12 +21,12 @@ static void diagnostic(const char* format, ...) {
     const int count = vsnprintf(message, sizeof(message), format, args);
     va_end(args);
     if (count < 0) return;
-    message[sizeof(message) - 1] = '\\0';
+    message[sizeof(message) - 1] = '\0';
     std::fputs(message, stdout);
     OutputDebugStringA(message);
 }
 static int fail(const char* step, HRESULT hr) {
-    diagnostic("%s_FAILED 0x%08lx\\n", step, static_cast<unsigned long>(hr));
+    diagnostic("%s_FAILED 0x%08lx\n", step, static_cast<unsigned long>(hr));
     return EXIT_FAILURE;
 }
 // Callable from a UWP AppContainer entrypoint without a console main.
@@ -58,21 +58,21 @@ int wos_d3d12_execution_smoke() {
     D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
     hr = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options));
     if (FAILED(hr)) return fail("D3D12_OPTIONS", hr);
-    diagnostic("D3D12_ROV_SUPPORTED=%s\\n", options.ROVsSupported ? "YES" : "NO");
+    diagnostic("D3D12_ROV_SUPPORTED=%s\n", options.ROVsSupported ? "YES" : "NO");
     ComPtr<IDXGIAdapter3> budgetAdapter;
     hr = adapter.As(&budgetAdapter);
     if (SUCCEEDED(hr)) {
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
         hr = budgetAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info);
         if (SUCCEEDED(hr)) {
-            diagnostic("DXGI_LOCAL_BUDGET bytes=%llu usage=%llu\\n",
+            diagnostic("DXGI_LOCAL_BUDGET bytes=%llu usage=%llu\n",
                 static_cast<unsigned long long>(info.Budget),
                 static_cast<unsigned long long>(info.CurrentUsage));
         } else {
-            diagnostic("DXGI_BUDGET_UNAVAILABLE 0x%08lx\\n", static_cast<unsigned long>(hr));
+            diagnostic("DXGI_BUDGET_UNAVAILABLE 0x%08lx\n", static_cast<unsigned long>(hr));
         }
     } else {
-        diagnostic("DXGI_ADAPTER3_UNAVAILABLE 0x%08lx\\n", static_cast<unsigned long>(hr));
+        diagnostic("DXGI_ADAPTER3_UNAVAILABLE 0x%08lx\n", static_cast<unsigned long>(hr));
     }
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -260,8 +260,8 @@ int wos_d3d12_execution_smoke() {
                     static_cast<unsigned long>(device->GetDeviceRemovedReason()));
         return EXIT_FAILURE;
     }
-    diagnostic("D3D12_OFFSCREEN_CLEAR_OK\\n");
-    diagnostic("D3D12_GPU_READBACK_OK\\n");
+    diagnostic("D3D12_OFFSCREEN_CLEAR_OK\n");
+    diagnostic("D3D12_GPU_READBACK_OK\n");
     return EXIT_SUCCESS;
 }
 
