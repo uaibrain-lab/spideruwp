@@ -15,7 +15,7 @@ public:
     using Function = void (*)(PPCContext&, std::uint8_t*);
 
     void register_function(std::uint32_t guest_address, Function function) {
-        if ((guest_address & 3u) != 0 || !function)
+        if (guest_address == 0 || (guest_address & 3u) != 0 || !function)
             throw std::invalid_argument("invalid PPC function mapping");
         if (!functions_.emplace(guest_address, function).second)
             throw std::invalid_argument("duplicate PPC function mapping");
@@ -43,7 +43,7 @@ public:
             if (saw_sentinel)
                 throw std::invalid_argument("mapping after PPC sentinel");
             ++valid_count;
-            if ((entry.guest_address & 3u) || !entry.function ||
+            if (entry.guest_address == 0 || (entry.guest_address & 3u) || !entry.function ||
                 functions_.count(entry.guest_address) ||
                 !pending.insert(entry.guest_address).second)
                 throw std::invalid_argument("invalid or duplicate PPC mapping batch");
