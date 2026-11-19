@@ -155,3 +155,8 @@
 - Adicionado runtime/d3d12_execution_smoke.cpp com device de hardware, command queue, command list, ExecuteCommandLists, Signal e fence wait com timeout de 10 s.
 - Adicionado alvo CMake opt-in WOS_BUILD_D3D12_EXECUTION_SMOKE.
 - Código publicado; sem compilação ou execução comprovada em Windows/UWP/Xbox. Não é renderização nem gameplay.
+
+## 2026-11-19 — Rodada 28: GPU readback
+- O smoke D3D12 agora testa transferência real de dados pela GPU entre heaps UPLOAD, DEFAULT e READBACK, incluindo barrier e validação de 256 bytes após fence.
+- Workflow Windows compila o novo alvo junto ao probe ROV. Commits ad7f2f0 e 48200d2.
+- Fonte publicada; build e execução não confirmados. Nenhum teste Xbox, renderização ou gameplay.
