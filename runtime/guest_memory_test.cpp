@@ -1,5 +1,8 @@
 #include "guest_memory.hpp"
 #include <cassert>
+#ifdef NDEBUG
+#error Runtime regression tests require assertions enabled
+#endif
 #include <cstdint>
 #include <iostream>
 #include <limits>
