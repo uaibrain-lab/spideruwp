@@ -158,3 +158,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Impedir testes C++ com assert() silenciosamente desabilitado por NDEBUG em Release (CMake e guards de compilação).
 - [ ] Executar CMake/CTest em Debug e Release com GCC/Clang/MSVC, registrar logs; acesso ao clone privado via container bloqueado por DNS nesta rodada.
 - [ ] Conectar runtime ReXGlue real, demonstrar fonte íntegra/licenças/build x64, depois UWP x64 e D3D12 em hardware. Nenhum gate promovido.
+
+## Rodada 20 — integridade de sentinelas (19/11/2026)
+- Corrigido harness de despacho para rejeitar duas sentinelas `{0, nullptr}` no mesmo lote, sem instalar parcialmente as funções anteriores.
+- Acrescentado teste de regressão para sentinela duplicada; alteração publicada, mas compilação/CTest **não executados** nesta rodada (clone do GitHub indisponível por DNS no container).
+- Pesquisa: mirrors conhecidos continuam sem prova nova de fonte integral licenciada e build reproduzível; nenhuma integração real ReXGlue, UWP x64, D3D12 ou hardware comprovada.
+- Próximo trabalho prioritário: obter checkout compilável, executar CMake/CTest Debug+Release, reproduzir build de runtime ReXGlue e testar AppContainer no Xbox com evidências. G0/G1 bloqueados.
