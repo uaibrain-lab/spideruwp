@@ -53,8 +53,9 @@ protected:
         screen->Children->Append(Label(
             L"Inicializacao desabilitada ate a integracao real do runtime PPC/ReXGlue.", 14));
 
-        screen->Children->Append(ButtonFor(L"Criar / abrir pasta do jogo", ref new RoutedEventHandler(
-            this, &LauncherApp::OnCreateFolder)));
+        folder_button_ = ButtonFor(L"Criar / abrir pasta do jogo", ref new RoutedEventHandler(
+            this, &LauncherApp::OnCreateFolder));
+        screen->Children->Append(folder_button_);
         screen->Children->Append(ButtonFor(L"Gerenciador de arquivos", ref new RoutedEventHandler(
             this, &LauncherApp::OnFiles)));
         screen->Children->Append(ButtonFor(L"Usar pasta atual para o jogo", ref new RoutedEventHandler(
@@ -81,7 +82,7 @@ protected:
         scroll->Content = screen;
         Window::Current->Content = scroll;
         Window::Current->Activate();
-        play_->Focus(FocusState::Programmatic);
+        folder_button_->Focus(FocusState::Programmatic);
 
         Navigate(root_);
         auto access = StorageApplicationPermissions::FutureAccessList;
@@ -92,7 +93,7 @@ protected:
                         auto folder = task.get();
                         if (folder) {
                             selected_folder_ = folder;
-                            selected_->Text = L"Pasta do jogo: " + folder->Path;
+                            selected_->Text = (ref new String(L"Pasta do jogo: ")) + folder->Path;
                         }
                     } catch (Exception^) {
                         // A stale/removed folder must not be mistaken for a valid game install.
@@ -114,6 +115,7 @@ private:
     TextBlock^ status_;
     Button^ play_;
     Button^ gpu_;
+    Button^ folder_button_;
 
     static TextBlock^ Label(String^ value, double size) {
         auto label = ref new TextBlock();
@@ -135,14 +137,14 @@ private:
     void Navigate(StorageFolder^ folder) {
         current_ = folder;
         listing_->Children->Clear();
-        location_->Text = L"Gerenciador: " + folder->Path;
+        location_->Text = (ref new String(L"Gerenciador: ")) + folder->Path;
         create_task(folder->GetFoldersAsync()).then(
             [this, folder](task<IVectorView<StorageFolder^>^> pending) {
                 try {
                     auto folders = pending.get();
                     if (folder != current_) return; // Ignore stale asynchronous result.
                     for (auto item : folders) {
-                        auto button = ButtonFor(L"[Pasta] " + item->Name,
+                        auto button = ButtonFor((ref new String(L"[Pasta] ")) + item->Name,
                             ref new RoutedEventHandler([this, item](Object^, RoutedEventArgs^) {
                                 Navigate(item);
                             }));
@@ -160,7 +162,7 @@ private:
                     auto files = pending.get();
                     if (folder != current_) return;
                     for (auto item : files) {
-                        listing_->Children->Append(Label(L"[Arquivo] " + item->Name, 15));
+                        listing_->Children->Append(Label((ref new String(L"[Arquivo] ")) + item->Name, 15));
                     }
                 } catch (Exception^) {
                     if (folder == current_)
@@ -194,7 +196,7 @@ private:
             StorageApplicationPermissions::FutureAccessList->AddOrReplace(
                 ref new String(kGameFolderToken), current_);
             selected_folder_ = current_;
-            selected_->Text = L"Pasta do jogo: " + current_->Path;
+            selected_->Text = (ref new String(L"Pasta do jogo: ")) + current_->Path;
             status_->Text = L"Local salvo. O jogo ainda nao pode ser iniciado.";
         } catch (Exception^) {
             status_->Text = L"Falha ao salvar a permissao da pasta.";
