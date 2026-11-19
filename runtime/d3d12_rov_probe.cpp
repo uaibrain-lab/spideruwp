@@ -19,7 +19,14 @@ int main() {
     }
     ComPtr<IDXGIAdapter1> adapter;
     ComPtr<ID3D12Device> device;
-    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+    for (UINT i = 0; ; ++i) {
+        adapter.Reset();
+        hr = factory->EnumAdapters1(i, &adapter);
+        if (hr == DXGI_ERROR_NOT_FOUND) break;
+        if (FAILED(hr)) {
+            std::printf("DXGI_ENUM_FAILED 0x%08lx\n", static_cast<unsigned long>(hr));
+            return EXIT_FAILURE;
+        }
         DXGI_ADAPTER_DESC1 desc{};
         if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
             adapter.Reset();
