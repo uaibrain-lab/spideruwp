@@ -131,3 +131,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Criar CMake C++17 multiplataforma com alvos de testes de memória e dispatch e CTest.
 - [ ] Executar `cmake -S . -B build -DBUILD_TESTING=ON`, `cmake --build build` e `ctest --test-dir build --output-on-failure` em ambiente real, guardar logs.
 - [ ] Integrar ao ReXGlue verdadeiro e obter fontes integrais de Web of Shadows; nenhum gate de jogo/UWP promovido.
+
+## Rodada 15 — bounds sem overflow (19/11/2026)
+- [x] Corrigir cálculo de limite da memória guest para comprimento SIZE_MAX sem overflow e acrescentar regressões.
+- [x] Executar teste C++17 reduzido com GCC/UBSan: OFFSET_OVERFLOW_TEST_OK.
+- [ ] Executar a suíte completa via CMake/CTest em checkout real e validar regressões em Windows x64.
+- [ ] Prioridade: compilar SDK ReXGlue real e identificar um runtime Web of Shadows integral/licenciado antes de qualquer alegação de integração do jogo. G0/G1 bloqueados.
