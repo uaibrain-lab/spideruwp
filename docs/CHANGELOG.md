@@ -132,3 +132,8 @@
 - Novo `runtime/d3d12_rov_probe.cpp` usa DXGI/D3D12 do SDK público para testar criação de device de hardware e ROV.
 - Alvo CMake opcional `WOS_BUILD_D3D12_PROBE=ON`; não interfere nos testes host Linux.
 - Não compilado nem executado; nenhuma evidência UWP, Xbox, renderização de Web of Shadows ou gameplay. G0–G3 não aprovados.
+
+## 2026-11-19 — Rodada 23: enumeração DXGI segura
+- Corrigido loop do probe D3D12 para interromper com `DXGI_ENUM_FAILED` diante de falha HRESULT inesperada de `EnumAdapters1`, em vez de continuar indefinidamente; `ComPtr` do adaptador é limpo antes de cada consulta.
+- Commit `97c9184`; código publicado somente em spideruwp. Build e execução do probe ainda não comprovados, sem teste UWP ou Series S.
+- Rechecados metadados de cinco projetos upstream; nenhuma evidência nova de rebuild integral/licenciado do jogo.
