@@ -102,3 +102,7 @@
 - `RecompDispatch::register_mappings` rejeita tabelas com entradas após `{0,nullptr}`, evitando descarte silencioso de funções PPC.
 - Teste de regressão adicionado; implementação equivalente testada isoladamente com GCC C++17/UBSan (`DISPATCH_SENTINEL_TEST_OK`). Suíte completa não executada.
 - Nenhum código recompilado de Web of Shadows, UWP ou gameplay testado.
+
+## 2026-11-19 — Rodada 17: correção de sintaxe no teste de dispatch
+- Removidas sequências literais `\\n` que haviam corrompido o código de `runtime/recomp_dispatch_test.cpp` na regressão de sentinela.
+- Commits 7502a22 e 3ee0747; compilação/CTest ainda não executados, sem promoção dos gates de runtime ou Xbox.
