@@ -67,3 +67,8 @@
 - Preflight consulta modos do índice Git e rejeita links simbólicos versionados com nomes aparentemente permitidos.
 - Parser testável e testes sintéticos adicionados (commits 479629e, d88d829, ee36425).
 - Execução de testes e CI não confirmada; sem build UWP ou gameplay.
+
+## 2026-11-18 — runtime guest memory
+- Added a standalone C++17 PowerPC big-endian guest memory primitive and executable regression test.
+- Verified locally with g++ -Wall -Wextra -Werror and AddressSanitizer/UndefinedBehaviorSanitizer: GUEST_MEMORY_TEST_OK.
+- No game code, commercial assets, UWP build, or Xbox gameplay was involved.
