@@ -36,6 +36,8 @@ public:
         for (std::size_t i = 0; i < count; ++i) {
             const auto& entry = mappings[i];
             if (entry.guest_address == 0 && entry.function == nullptr) {
+                if (saw_sentinel)
+                    throw std::invalid_argument("duplicate PPC sentinel");
                 saw_sentinel = true;
                 continue;
             }
