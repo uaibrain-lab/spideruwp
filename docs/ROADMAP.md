@@ -192,3 +192,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Instrumentar probe D3D12 com identificação de adaptador e QueryVideoMemoryInfo (budget/usage LOCAL), sem assumir quota Xbox.
 - [ ] Comprovar compilação Windows pelo CI e executar probe em AppContainer UWP no Xbox Series S com logs reais.
 - [ ] Demonstrar build integral/licenciado de Web of Shadows/ReXGlue e inicialização real; nenhum gate promovido.
+
+## Rodada 26 — correção da legibilidade de logs (19/11/2026)
+- [x] Corrigir cinco terminadores `\\n` literais na telemetria DXGI para que os registros sejam separados por linhas reais.
+- [ ] Verificar execução do CI Windows e obter logs de compilação; não marcar como aprovado sem execução.
+- [ ] Validar host UWP x64, D3D12/ROV e orçamento de memória em Xbox Series S real.
+- [ ] Reproduzir build do runtime verdadeiro e verificar fonte integral e licenças antes de promover G0/G1.
