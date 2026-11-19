@@ -39,3 +39,10 @@ Pesquisa em 18/11/2026. Priorizar fonte original e reprodutibilidade de build, n
 
 ## Auditoria detalhada — 18/11/2026
 Consultar [UPSTREAM_AUDIT.md](UPSTREAM_AUDIT.md): lista de arquivos de lukerb52, include ausente do código gerado, dependências desktop, licença não localizada, licença MIT limitada do OldestBen e notas de formatos PCPACK/PCAPK.
+
+
+## Referências do formato XEX2 e evidência local (19/11/2026)
+- Definição de cabeçalhos e constantes: https://github.com/hedge-dev/XenonRecomp/blob/main/XenonUtils/xex.h ; documentação independente: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
+- Material de ferramentas do OldestBen em branch experimental: https://github.com/OldestBen/WOSRECOMP/blob/claude/spiderman-web-shadows-recompile-ad7kn5/docs/01-getting-started.md ; descreve `xex_info`, XenonAnalyse e XenonRecomp, mas **não** é prova de recompilação completa nem da versão de mídia recebida.
+- Com base exclusivamente no cabeçalho da cópia legítima fornecida pelo usuário nesta conversa: Title ID `41560815`, Media ID `638BF87A`, SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`, 439 imports. Apenas metadados/texto/hash no Git, sem payload.
+- ReXGlue SDK: https://github.com/rexglue/rexglue-sdk . Deve ser integrado com build e licença verificados, não confundido com o dispatcher sintético existente.
