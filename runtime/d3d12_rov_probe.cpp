@@ -45,10 +45,10 @@ int main() {
     DXGI_ADAPTER_DESC1 selected{};
     hr = adapter->GetDesc1(&selected);
     if (FAILED(hr)) {
-        std::printf("DXGI_DESC_FAILED 0x%08lx\\n", static_cast<unsigned long>(hr));
+        std::printf("DXGI_DESC_FAILED 0x%08lx\n", static_cast<unsigned long>(hr));
         return EXIT_FAILURE;
     }
-    std::printf("ADAPTER vendor=0x%04x device=0x%04x dedicated_video_bytes=%llu shared_system_bytes=%llu\\n",
+    std::printf("ADAPTER vendor=0x%04x device=0x%04x dedicated_video_bytes=%llu shared_system_bytes=%llu\n",
                 selected.VendorId, selected.DeviceId,
                 static_cast<unsigned long long>(selected.DedicatedVideoMemory),
                 static_cast<unsigned long long>(selected.SharedSystemMemory));
@@ -58,15 +58,15 @@ int main() {
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
         hr = budgetAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info);
         if (SUCCEEDED(hr)) {
-            std::printf("DXGI_LOCAL_BUDGET bytes=%llu usage=%llu available_reservation=%llu\\n",
+            std::printf("DXGI_LOCAL_BUDGET bytes=%llu usage=%llu available_reservation=%llu\n",
                         static_cast<unsigned long long>(info.Budget),
                         static_cast<unsigned long long>(info.CurrentUsage),
                         static_cast<unsigned long long>(info.AvailableForReservation));
         } else {
-            std::printf("DXGI_BUDGET_UNAVAILABLE 0x%08lx\\n", static_cast<unsigned long>(hr));
+            std::printf("DXGI_BUDGET_UNAVAILABLE 0x%08lx\n", static_cast<unsigned long>(hr));
         }
     } else {
-        std::printf("DXGI_ADAPTER3_UNAVAILABLE 0x%08lx\\n", static_cast<unsigned long>(hr));
+        std::printf("DXGI_ADAPTER3_UNAVAILABLE 0x%08lx\n", static_cast<unsigned long>(hr));
     }
     D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
     hr = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options));
