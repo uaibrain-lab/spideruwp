@@ -2,11 +2,13 @@
 // Uses the public Windows SDK C++/CX toolchain (/ZW); no game data.
 // A build does not establish that Xbox Series S permits D3D12/ROV.
 #include <windows.applicationmodel.core.h>
+#include <windows.applicationmodel.activation.h>
 #include <windows.ui.core.h>
 #include <windows.foundation.h>
 #include <windows.h>
 #include <cstdio>
 using namespace Windows::ApplicationModel::Core;
+using namespace Windows::ApplicationModel::Activation;
 using namespace Windows::UI::Core;
 using namespace Windows::Foundation;
 
