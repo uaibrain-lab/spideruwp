@@ -160,3 +160,9 @@ G6 Instalação: NÃO INICIADO
 - Testes de regressão acrescentados para ambos os caminhos e ausência de publicação parcial.
 - Commits 58d9480 e 63b5d03 publicados apenas em spideruwp. Código ainda não compilado nesta rodada; nenhuma prova de runtime ReXGlue real, Web of Shadows, UWP ou Xbox.
 - Próxima ação prioritária: executar CMake/CTest integral em checkout com compilador e integrar SDK ReXGlue real; não ampliar o harness sintético sem necessidade.
+
+## Rodada 19 — 2026-11-19: confiabilidade dos testes Release
+- CMake agora passa /UNDEBUG (MSVC) ou -UNDEBUG (GCC/Clang) aos executáveis de teste; os dois testes rejeitam compilação com NDEBUG definido. Antes, builds Release desabilitavam todos os assert(), tornando falsos positivos possíveis.
+- Commits de código b9b5eb2, 5a74819 e b43dbf3 publicados em spideruwp.
+- Clone privado via container falhou por DNS (github.com não resolvido); compilação CMake/CTest integral NÃO executada, nem validada em MSVC. Não confundir publicação com teste aprovado.
+- Próxima prioridade: executar CMake/CTest Debug e Release em checkout real; depois integrar ReXGlue real e validar fonte/licença/build. G0/G1 ainda bloqueados; nenhuma prova UWP, D3D12 ou gameplay.
