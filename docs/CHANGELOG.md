@@ -87,3 +87,7 @@
 - RecompDispatch agora valida um lote inteiro antes de registrar funções; uma entrada inválida não deixa mappings anteriores instalados parcialmente.
 - Testes de regressão para duplicatas, ponteiro nulo e lote válido com execução sintética.
 - Commits de código publicados em spideruwp; testes ainda não executados, sem integração ReXGlue real ou gameplay.
+
+## 2026-11-19 — Rodada 14: targets CMake executáveis
+- Criado CMakeLists.txt raiz para compilar os dois testes C++17 de runtime e executá-los via CTest em toolchains GCC/Clang/MSVC, sem dependências comerciais.
+- Commit ec5ab3d; testes não executados nesta rodada. Não é build do jogo nem validação UWP/Xbox.
