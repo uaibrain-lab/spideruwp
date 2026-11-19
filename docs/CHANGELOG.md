@@ -91,3 +91,9 @@
 ## 2026-11-19 — Rodada 14: targets CMake executáveis
 - Criado CMakeLists.txt raiz para compilar os dois testes C++17 de runtime e executá-los via CTest em toolchains GCC/Clang/MSVC, sem dependências comerciais.
 - Commit ec5ab3d; testes não executados nesta rodada. Não é build do jogo nem validação UWP/Xbox.
+
+## 2026-11-19 — Rodada 15: bounds de memória guest
+- Corrigido overflow no cálculo de limites para transferências com tamanho SIZE_MAX em GuestMemory::offset.
+- Adicionadas regressões copy_in/copy_out; commits fabae1e e 8281464.
+- Teste mínimo C++17 equivalente compilado/executado em Linux x64 com GCC/UBSan: OFFSET_OVERFLOW_TEST_OK; CTest completo ainda não executado.
+- Sem integração ReXGlue, build UWP, D3D12 ou teste de gameplay em hardware.
