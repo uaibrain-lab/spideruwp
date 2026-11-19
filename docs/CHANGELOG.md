@@ -150,3 +150,8 @@
 ## 2026-11-19 — Rodada 26: correção dos logs DXGI
 - Corrigidas cinco strings de diagnóstico de GPU/orçamento que imprimiam `\\n` literalmente em vez de quebrar a linha (`fcfc14f`).
 - Código publicado; sem compilação Windows, logs de CI ou execução em UWP/Xbox comprovados nesta rodada. Nenhuma promoção de gates.
+
+## 2026-11-19 — Rodada 27: submissão real D3D12
+- Adicionado runtime/d3d12_execution_smoke.cpp com device de hardware, command queue, command list, ExecuteCommandLists, Signal e fence wait com timeout de 10 s.
+- Adicionado alvo CMake opt-in WOS_BUILD_D3D12_EXECUTION_SMOKE.
+- Código publicado; sem compilação ou execução comprovada em Windows/UWP/Xbox. Não é renderização nem gameplay.
