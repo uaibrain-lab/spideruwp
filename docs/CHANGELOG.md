@@ -111,3 +111,8 @@
 - Corrigido registro de funções PPC no endereço zero em `runtime/recomp_dispatch.hpp`, evitando ambiguidade com a sentinela da tabela gerada.
 - Acrescentadas regressões para registro unitário e lote atômico em `runtime/recomp_dispatch_test.cpp`.
 - Publicado em spideruwp; compilação/CTest e integração com runtime real não verificadas nesta rodada.
+
+## 2026-11-19 — Rodada 19: regressões executáveis em Release
+- Corrigido CMake para impedir que NDEBUG desative assert() nos testes de memória e dispatcher em builds Release; adicionados guards de compilação nos dois testes.
+- Commits b9b5eb2, 5a74819, b43dbf3; somente spideruwp.
+- Não foi possível clonar repositório privado no container (falha DNS de github.com); CMake/CTest e MSVC não executados. Nenhum runtime Web of Shadows, UWP, D3D12 ou Xbox testado.
