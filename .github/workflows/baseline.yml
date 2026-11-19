@@ -49,3 +49,17 @@ jobs:
         run: cmake --build build --config ${{ matrix.config }} --parallel 2
       - name: Run CTest (no game assets)
         run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
+
+  d3d12-probe-build:
+    name: Windows SDK D3D12 probe compile (no execution)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure native Windows probe
+        run: cmake -S . -B build-d3d12 -DBUILD_TESTING=OFF -DWOS_BUILD_D3D12_PROBE=ON
+      - name: Compile native Windows probe
+        run: cmake --build build-d3d12 --config Release --parallel 2
+      # Deliberately do not run: hosted runner GPU/ROV is not representative of Xbox UWP.
