@@ -77,3 +77,18 @@ jobs:
       - name: Compile UWP x64 host
         run: cmake --build build-uwp --config Release --target wos_uwp_probe --parallel 2
       # A hosted Windows build is not a deployment or a Series S capability test.
+
+
+  uwp-launcher-compile:
+    name: Windows SDK UWP XAML launcher x64 compile (no deployment)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure independent UWP XAML launcher
+        run: cmake -S . -B build-launcher -G "Visual Studio 17 2022" -A x64 -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0 -DWOS_BUILD_UWP_LAUNCHER=ON -DBUILD_TESTING=OFF
+      - name: Compile UWP XAML launcher x64
+        run: cmake --build build-launcher --config Release --target wos_uwp_launcher --parallel 2
+      # Compiling with the public SDK does not demonstrate Xbox deployment or game boot.
