@@ -108,3 +108,8 @@ G6 Instalação: NÃO INICIADO
 - Lacuna corrigida: o preflight analisava apenas nomes versionados, sem detectar symlinks (modo Git 120000) com nomes benignos. Agora usa git ls-files --stage -z e rejeita symlinks versionados.
 - Parser isolado e testes para modos, nomes com espaços e entradas inválidas. Commits 479629e, d88d829 e ee36425.
 - Testes locais e CI NÃO executados/confirmados nesta rodada; próximo: executar testes em checkout e investigar logs de runner. G0 bloqueado, sem build UWP ou teste Xbox.
+
+## Rodada 10 — primeiro componente de runtime compilado (18/11/2026)
+- Adicionados runtime/guest_memory.hpp e runtime/guest_memory_test.cpp: memória guest PowerPC big-endian com leituras/escritas 8/16/32/64 bits, cópia de bytes e checagem de limites de endereço de 32 bits.
+- **Teste executado de verdade em Linux x64:** g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer guest_memory_test.cpp -o guest_memory_test && ./guest_memory_test; saída GUEST_MEMORY_TEST_OK.
+- Isso é um componente de suporte testado, NÃO código recompilado do jogo, NÃO emulação MMU completa e NÃO prova de UWP ou Xbox. Próximo passo: adaptar a interface a uma árvore real de recompilação e executar o entrypoint sem dados comerciais.
