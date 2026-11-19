@@ -223,3 +223,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Compilar o target com Visual Studio + Windows SDK público e corrigir erros de C++/CX, link e compatibilidade AppContainer.
 - [ ] Gerar manifesto/pacote UWP assinável, instalar em Series S Developer Mode, executar e guardar logs de GPU/ROV/memória.
 - [ ] Integrar ReXGlue verdadeiro com fonte licenciada e recompilação íntegra de Web of Shadows; G0/G1 permanecem bloqueados.
+
+## Rodada 31 — correção de build e verificação WindowsStore
+- [x] Remover tokens de escape inseridos fora de strings no smoke D3D12 que quebravam a sintaxe C++.
+- [x] Criar job de compilação UWP x64 WindowsStore com MSVC/Windows SDK público, além do job D3D12 desktop.
+- [ ] Obter logs e resultado dos dois jobs Windows; corrigir falhas comprovadas e gerar pacote APPX/MSIX instalável.
+- [ ] Executar em Series S Developer Mode e registrar resultados de GPU/readback, ROV e orçamento de memória.
+- [ ] Reproduzir fonte guest integral e runtime ReXGlue licenciado; nenhuma aprovação de gate do jogo.
