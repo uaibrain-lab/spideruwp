@@ -69,6 +69,16 @@ int main() {
     try { dispatch.register_mappings(premature_sentinel, 3); } 
     catch (const std::invalid_argument&) { rejected = true; } 
     assert(rejected && !dispatch.contains(0x82004000u) && !dispatch.contains(0x82005000u));
+    // Address zero is reserved for the generated-table sentinel, never callable.
+    rejected = false;
+    try { dispatch.register_function(0u, increment); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected && !dispatch.contains(0u));
+    const Mapping zero_callable[] = {{0x82006000u, increment}, {0u, increment}};
+    rejected = false;
+    try { dispatch.register_mappings(zero_callable, 2); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected && !dispatch.contains(0x82006000u) && dispatch.size() == 1);
     const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
     dispatch.register_mappings(good_batch, 2);
     assert(dispatch.size() == 2 && dispatch.contains(0x82002000u));
