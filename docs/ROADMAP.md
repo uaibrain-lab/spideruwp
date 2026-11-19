@@ -204,3 +204,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Compilar o alvo wos_d3d12_execution_smoke com MSVC e executar em hardware Windows.
 - [ ] Produzir e verificar um frame offscreen real e integrar o teste ao AppContainer UWP x64; somente teste no Series S comprova capacidade do console.
 - [ ] Integrar código recompilado real com ReXGlue; ausência de fonte completa ainda bloqueia inicialização do jogo.
+
+## Rodada 28 — cópia e leitura GPU
+- [x] Gravar upload buffer, copiar pela GPU ao heap DEFAULT e readback, com resource barrier, fence e verificação byte a byte.
+- [x] Adicionar compilação do teste de readback ao job Windows SDK.
+- [ ] Obter logs reais do job Windows e executar o teste numa GPU D3D12; não confundir compilação com execução.
+- [ ] Implementar render target offscreen e host UWP x64, testar no Xbox; integrar ReXGlue somente com fonte íntegra/licença validada.
