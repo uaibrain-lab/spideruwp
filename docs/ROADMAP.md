@@ -126,3 +126,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Casos de regressão de duplicatas e funções nulas adicionados.
 - [ ] Compilar e executar os testes C++17; validar com dispatcher e PPCContext reais do ReXGlue SDK.
 - [ ] Obter runtime completo reconstruível de Web of Shadows. G0/G1 permanecem bloqueados.
+
+## Rodada 14 — build verificável de componentes (19/11/2026)
+- [x] Criar CMake C++17 multiplataforma com alvos de testes de memória e dispatch e CTest.
+- [ ] Executar `cmake -S . -B build -DBUILD_TESTING=ON`, `cmake --build build` e `ctest --test-dir build --output-on-failure` em ambiente real, guardar logs.
+- [ ] Integrar ao ReXGlue verdadeiro e obter fontes integrais de Web of Shadows; nenhum gate de jogo/UWP promovido.
