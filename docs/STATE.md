@@ -141,3 +141,9 @@ G6 Instalação: NÃO INICIADO
 - Adicionados testes de regressão para copy_in/copy_out com SIZE_MAX. Commits fabae1e e 8281464.
 - Teste C++17 reduzido reproduzindo a mesma condição de limite foi compilado e executado em Linux x64 com GCC, -Wall -Wextra -Werror e UBSan: OFFSET_OVERFLOW_TEST_OK. **A suíte integral do repositório e o CTest ainda não foram executados nesta rodada**.
 - Próximo passo técnico prioritário: build e integração do dispatcher verdadeiro do ReXGlue com uma base de fonte integral e licenciada; não ampliar indefinidamente harness sintético. Nenhum teste UWP/D3D12/Xbox ou execução do jogo.
+
+## Rodada 16 — sentinela do dispatcher (19/11/2026)
+- Corrigido `runtime/recomp_dispatch.hpp`: sentinela PPC `{0,nullptr}` no meio de um lote não descarta silenciosamente entradas posteriores; agora falha sem instalar mapeamentos parciais.
+- Regressão adicionada em `runtime/recomp_dispatch_test.cpp`; prova isolada equivalente compilada e executada com GCC C++17, `-Wall -Wextra -Werror -fsanitize=undefined`: `DISPATCH_SENTINEL_TEST_OK`.
+- **Não foi executada a suíte CMake/CTest completa**: checkout privado não estava acessível por rede no ambiente de compilação. O teste isolado não prova a integração com ReXGlue.
+- Bloqueio principal inalterado: falta fonte integral de Web of Shadows com licença e build reproduzível; sem UWP, D3D12 ou gameplay no Xbox.
