@@ -94,6 +94,67 @@ int main() {
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     list->ResourceBarrier(1, &barrier);
     list->CopyBufferRegion(readback.Get(), 0, gpu.Get(), 0, kBytes);
+    // Offscreen render target: clear to opaque red and copy the texture to a
+    // CPU-readable buffer. This exercises a graphics render-target operation,
+    // not merely buffer copies. No swap chain or game assets are involved.
+    constexpr UINT kWidth = 16;
+    constexpr UINT kHeight = 16;
+    D3D12_RESOURCE_DESC textureDesc{};
+    textureDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    textureDesc.Width = kWidth;
+    textureDesc.Height = kHeight;
+    textureDesc.DepthOrArraySize = 1;
+    textureDesc.MipLevels = 1;
+    textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    textureDesc.SampleDesc.Count = 1;
+    textureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    textureDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE clearValue{};
+    clearValue.Format = textureDesc.Format;
+    clearValue.Color[0] = 1.0f;
+    clearValue.Color[3] = 1.0f;
+    ComPtr<ID3D12Resource> texture;
+    hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE,
+        &textureDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clearValue,
+        IID_PPV_ARGS(&texture));
+    if (FAILED(hr)) return fail("RENDER_TARGET_RESOURCE", hr);
+    D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
+    rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    rtvDesc.NumDescriptors = 1;
+    ComPtr<ID3D12DescriptorHeap> rtvHeap;
+    hr = device->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&rtvHeap));
+    if (FAILED(hr)) return fail("RTV_HEAP", hr);
+    auto rtv = rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    device->CreateRenderTargetView(texture.Get(), nullptr, rtv);
+    const FLOAT red[] = {1.f, 0.f, 0.f, 1.f};
+    list->ClearRenderTargetView(rtv, red, 0, nullptr);
+    D3D12_RESOURCE_BARRIER textureBarrier{};
+    textureBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    textureBarrier.Transition.pResource = texture.Get();
+    textureBarrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    textureBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    textureBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    list->ResourceBarrier(1, &textureBarrier);
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT64 textureBytes = 0;
+    device->GetCopyableFootprints(&textureDesc, 0, 1, 0, &footprint,
+                                  nullptr, nullptr, &textureBytes);
+    D3D12_RESOURCE_DESC textureReadbackDesc = bufferDesc;
+    textureReadbackDesc.Width = textureBytes;
+    ComPtr<ID3D12Resource> textureReadback;
+    hr = device->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE,
+        &textureReadbackDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+        IID_PPV_ARGS(&textureReadback));
+    if (FAILED(hr)) return fail("TEXTURE_READBACK_RESOURCE", hr);
+    D3D12_TEXTURE_COPY_LOCATION textureSource{};
+    textureSource.pResource = texture.Get();
+    textureSource.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    textureSource.SubresourceIndex = 0;
+    D3D12_TEXTURE_COPY_LOCATION textureDest{};
+    textureDest.pResource = textureReadback.Get();
+    textureDest.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    textureDest.PlacedFootprint = footprint;
+    list->CopyTextureRegion(&textureDest, 0, 0, 0, &textureSource, nullptr);
     hr = list->Close();
     if (FAILED(hr)) return fail("CLOSE_LIST", hr);
     ID3D12CommandList* lists[] = {list.Get()};
@@ -139,6 +200,29 @@ int main() {
         std::puts("D3D12_GPU_READBACK_MISMATCH");
         return EXIT_FAILURE;
     }
+    D3D12_RANGE textureRange{0, static_cast<SIZE_T>(textureBytes)};
+    void* pixels = nullptr;
+    hr = textureReadback->Map(0, &textureRange, &pixels);
+    if (FAILED(hr)) return fail("TEXTURE_READBACK_MAP", hr);
+    bool redPixels = true;
+    const auto* bytes = static_cast<const unsigned char*>(pixels);
+    for (UINT y = 0; y < kHeight && redPixels; ++y) {
+        for (UINT x = 0; x < kWidth; ++x) {
+            const auto* pixel = bytes + footprint.Offset +
+                static_cast<SIZE_T>(y) * footprint.Footprint.RowPitch + x * 4;
+            if (pixel[0] != 255 || pixel[1] != 0 ||
+                pixel[2] != 0 || pixel[3] != 255) {
+                redPixels = false;
+                break;
+            }
+        }
+    }
+    textureReadback->Unmap(0, &noWrites);
+    if (!redPixels) {
+        std::puts("D3D12_OFFSCREEN_PIXEL_MISMATCH");
+        return EXIT_FAILURE;
+    }
+    std::puts("D3D12_OFFSCREEN_CLEAR_OK");
     std::puts("D3D12_GPU_READBACK_OK");
     return EXIT_SUCCESS;
 }
