@@ -51,6 +51,49 @@ int main() {
     hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
                                    allocator.Get(), nullptr, IID_PPV_ARGS(&list));
     if (FAILED(hr)) return fail("CREATE_LIST", hr);
+    // Exercise actual GPU memory transfer: upload -> default heap -> readback.
+    // This tests command recording, resource transitions, execution and CPU visibility.
+    constexpr UINT64 kBytes = 256;
+    D3D12_HEAP_PROPERTIES uploadHeap{};
+    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_HEAP_PROPERTIES defaultHeap{};
+    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_HEAP_PROPERTIES readbackHeap{};
+    readbackHeap.Type = D3D12_HEAP_TYPE_READBACK;
+    D3D12_RESOURCE_DESC bufferDesc{};
+    bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    bufferDesc.Width = kBytes;
+    bufferDesc.Height = 1;
+    bufferDesc.DepthOrArraySize = 1;
+    bufferDesc.MipLevels = 1;
+    bufferDesc.SampleDesc.Count = 1;
+    bufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ComPtr<ID3D12Resource> upload, gpu, readback;
+    hr = device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload));
+    if (FAILED(hr)) return fail("UPLOAD_RESOURCE", hr);
+    hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&gpu));
+    if (FAILED(hr)) return fail("GPU_RESOURCE", hr);
+    hr = device->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback));
+    if (FAILED(hr)) return fail("READBACK_RESOURCE", hr);
+    void* mapped = nullptr;
+    hr = upload->Map(0, nullptr, &mapped);
+    if (FAILED(hr)) return fail("UPLOAD_MAP", hr);
+    for (UINT64 i = 0; i < kBytes; ++i)
+        static_cast<unsigned char*>(mapped)[i] = static_cast<unsigned char>((i * 37u + 11u) & 255u);
+    D3D12_RANGE written{0, static_cast<SIZE_T>(kBytes)};
+    upload->Unmap(0, &written);
+    list->CopyBufferRegion(gpu.Get(), 0, upload.Get(), 0, kBytes);
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = gpu.Get();
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    list->ResourceBarrier(1, &barrier);
+    list->CopyBufferRegion(readback.Get(), 0, gpu.Get(), 0, kBytes);
     hr = list->Close();
     if (FAILED(hr)) return fail("CLOSE_LIST", hr);
     ID3D12CommandList* lists[] = {list.Get()};
@@ -78,6 +121,24 @@ int main() {
     }
     if (fence->GetCompletedValue() < 1)
         return fail("FENCE_NOT_COMPLETE", E_FAIL);
-    std::puts("D3D12_GPU_SUBMISSION_OK");
+    D3D12_RANGE readRange{0, static_cast<SIZE_T>(kBytes)};
+    mapped = nullptr;
+    hr = readback->Map(0, &readRange, &mapped);
+    if (FAILED(hr)) return fail("READBACK_MAP", hr);
+    bool valid = true;
+    for (UINT64 i = 0; i < kBytes; ++i) {
+        if (static_cast<const unsigned char*>(mapped)[i] !=
+            static_cast<unsigned char>((i * 37u + 11u) & 255u)) {
+            valid = false;
+            break;
+        }
+    }
+    D3D12_RANGE noWrites{0, 0};
+    readback->Unmap(0, &noWrites);
+    if (!valid) {
+        std::puts("D3D12_GPU_READBACK_MISMATCH");
+        return EXIT_FAILURE;
+    }
+    std::puts("D3D12_GPU_READBACK_OK");
     return EXIT_SUCCESS;
 }
