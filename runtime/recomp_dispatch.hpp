@@ -32,9 +32,17 @@ public:
         if (!mappings && count) throw std::invalid_argument("null mappings");
         std::unordered_set<std::uint32_t> pending;
         std::size_t valid_count = 0;
-        for (; valid_count < count; ++valid_count) {
-            const auto& entry = mappings[valid_count];
-            if (entry.guest_address == 0 && entry.function == nullptr) break;
+        bool saw_sentinel = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& entry = mappings[i];
+            if (entry.guest_address == 0 && entry.function == nullptr) {
+                saw_sentinel = true;
+                continue;
+            }
+            // Never silently discard mappings after an early sentinel.
+            if (saw_sentinel)
+                throw std::invalid_argument("mapping after PPC sentinel");
+            ++valid_count;
             if ((entry.guest_address & 3u) || !entry.function ||
                 functions_.count(entry.guest_address) ||
                 !pending.insert(entry.guest_address).second)
