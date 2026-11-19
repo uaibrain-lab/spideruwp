@@ -116,3 +116,9 @@
 - Corrigido CMake para impedir que NDEBUG desative assert() nos testes de memória e dispatcher em builds Release; adicionados guards de compilação nos dois testes.
 - Commits b9b5eb2, 5a74819, b43dbf3; somente spideruwp.
 - Não foi possível clonar repositório privado no container (falha DNS de github.com); CMake/CTest e MSVC não executados. Nenhum runtime Web of Shadows, UWP, D3D12 ou Xbox testado.
+
+## Rodada 20 — integridade de sentinelas (19/11/2026)
+- Corrigido harness de despacho para rejeitar duas sentinelas `{0, nullptr}` no mesmo lote, sem instalar parcialmente as funções anteriores.
+- Acrescentado teste de regressão para sentinela duplicada; alteração publicada, mas compilação/CTest **não executados** nesta rodada (clone do GitHub indisponível por DNS no container).
+- Pesquisa: mirrors conhecidos continuam sem prova nova de fonte integral licenciada e build reproduzível; nenhuma integração real ReXGlue, UWP x64, D3D12 ou hardware comprovada.
+- Próximo trabalho prioritário: obter checkout compilável, executar CMake/CTest Debug+Release, reproduzir build de runtime ReXGlue e testar AppContainer no Xbox com evidências. G0/G1 bloqueados.
