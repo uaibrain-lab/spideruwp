@@ -61,7 +61,7 @@ int main() {
     try { dispatch.register_mappings(repeated_batch, 2); }
     catch (const std::invalid_argument&) { rejected = true; }
     assert(rejected && !dispatch.contains(0x82002000u));
-    const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
+    // An early sentinel must not silently drop a subsequent generated function.\n    const Mapping premature_sentinel[] = {\n        {0x82004000u, increment}, {0, nullptr}, {0x82005000u, increment}\n    };\n    rejected = false;\n    try { dispatch.register_mappings(premature_sentinel, 3); }\n    catch (const std::invalid_argument&) { rejected = true; }\n    assert(rejected && !dispatch.contains(0x82004000u) && !dispatch.contains(0x82005000u));\n    const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
     dispatch.register_mappings(good_batch, 2);
     assert(dispatch.size() == 2 && dispatch.contains(0x82002000u));
     dispatch.execute(0x82002000u, ctx, backing.data());
