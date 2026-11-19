@@ -203,3 +203,8 @@ G6 Instalação: NÃO INICIADO
 - Commit de implementação `84b3639`. **Compilação Windows e execução do probe ainda não confirmadas**; o orçamento DXGI é dinâmico e específico do processo, não equivale à quota de memória UWP no Series S.
 - G0/G1/G2/G3 continuam bloqueados: faltam fonte guest integral licenciada, build ReXGlue reproduzível, host UWP e teste em hardware.
 - Próximo: validar build Windows no CI; executar no Xbox UWP real, registrando logs de ROV e memória; integrar runtime verdadeiro sem assets comerciais.
+
+## Rodada 26 — saída de telemetria DXGI (19/11/2026)
+- Corrigidas cinco sequências `\\n` literais nas mensagens de diagnóstico de adaptador/orçamento DXGI; agora cada registro termina em quebra de linha real. Commit `fcfc14f`.
+- Revisados README, ROADMAP, STATE, SOURCES e CMake na branch principal. A correção foi publicada, mas **não há compilação Windows, logs de CI ou execução no Xbox comprovados nesta rodada**.
+- Próximo: obter logs reais do job Windows, testar probe em UWP x64 no Series S e verificar fonte integral/licença/build de ReXGlue e Web of Shadows; G0–G3 permanecem bloqueados.
