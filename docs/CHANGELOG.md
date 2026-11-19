@@ -137,3 +137,7 @@
 - Corrigido loop do probe D3D12 para interromper com `DXGI_ENUM_FAILED` diante de falha HRESULT inesperada de `EnumAdapters1`, em vez de continuar indefinidamente; `ComPtr` do adaptador é limpo antes de cada consulta.
 - Commit `97c9184`; código publicado somente em spideruwp. Build e execução do probe ainda não comprovados, sem teste UWP ou Series S.
 - Rechecados metadados de cinco projetos upstream; nenhuma evidência nova de rebuild integral/licenciado do jogo.
+
+## 2026-11-19 — Rodada 24: CI de compilação D3D12
+- Adicionado job Windows `d3d12-probe-build` ao GitHub Actions para compilar `wos_d3d12_rov_probe` com Windows SDK público (commit `2c23246`).
+- Não executa o probe em runner hospedado, pois esse resultado não representa UWP/Series S. Logs do job ainda não confirmados; nenhuma prova de build UWP, ROV em hardware ou gameplay.
