@@ -141,3 +141,8 @@
 ## 2026-11-19 — Rodada 24: CI de compilação D3D12
 - Adicionado job Windows `d3d12-probe-build` ao GitHub Actions para compilar `wos_d3d12_rov_probe` com Windows SDK público (commit `2c23246`).
 - Não executa o probe em runner hospedado, pois esse resultado não representa UWP/Series S. Logs do job ainda não confirmados; nenhuma prova de build UWP, ROV em hardware ou gameplay.
+
+## 2026-11-19 — Rodada 25: memória gráfica observável
+- O probe D3D12 passa a informar identificação do adaptador, memória dedicada/compartilhada e, se disponível, budget/usage DXGI LOCAL via IDXGIAdapter3.
+- O orçamento reportado não é quota estática do Xbox nem prova de compatibilidade AppContainer. Implementação publicada no commit `84b3639`; build/execução Windows e teste Xbox ainda não comprovados.
+- Nenhum arquivo comercial, SDK proprietário ou alteração em gtauwp.
