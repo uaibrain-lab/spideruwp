@@ -119,3 +119,9 @@ G6 Instalação: NÃO INICIADO
 - runtime/guest_memory_test.cpp valida backing compartilhado, escrita big-endian, leitura externa, cópia sobreposta, limites e ponteiros nulos.
 - Teste C++17 executado localmente em Linux x64 com g++ -Wall -Wextra -Werror -fsanitize=address,undefined: GUEST_MEMORY_TEST_OK. A compilação foi feita em cópia local equivalente ao código publicado; CI remoto e UWP não foram validados.
 - Bloqueio central permanece: integrar com interface concreta de runtime recompilado e obter fontes completas/licenciadas; nenhuma execução de Web of Shadows.
+
+## Rodada 12 — interface de dispatch de código recompilado (18/11/2026)
+- Adicionados runtime/recomp_dispatch.hpp e runtime/recomp_dispatch_test.cpp. Harness C++17 com assinatura de função compatível com ReXGlue (PPCContext&, uint8_t*), tabela guest-address -> função nativa, sentinel e chamada real de função sintética usando backing de GuestMemory.
+- A documentação oficial ReXGlue confirma assinatura e mapeamento PPCFuncMappings: https://github.com/rexglue/rexglue-sdk/wiki/Generated-Code-Structure e https://github.com/rexglue/rexglue-sdk/wiki/Kernel-State-%26-Objects.
+- Arquivos publicados; execução local/CI deste novo teste NÃO confirmada. Não há código de Web of Shadows no harness nem compatibilidade com o mapeamento de 4 GiB do SDK comprovada.
+- Próximo: compilar harness e integrar diretamente ao SDK ReXGlue com fonte legítima, sem duplicar o dispatcher de produção.
