@@ -165,3 +165,9 @@
 - Novo teste de clear RGBA8 em render target 16x16, cópia texture->readback e verificação pixel a pixel após fence. Commit 8a8afed.
 - Sem assets comerciais, sem SDK proprietário, sem modificação de gtauwp.
 - Fonte publicada; build MSVC, execução GPU, UWP e Series S ainda não comprovados. Não é gameplay nem apresentação de frames.
+
+## 2026-11-19 — Rodada 30: host UWP inicial
+- Criado uwp/WosProbeApp.cpp com CoreApplication/IFrameworkView e chamada direta ao smoke D3D12, sem launcher de binário Windows nem arquivos comerciais.
+- Smoke agora exporta função reutilizável e diagnostica remoção de dispositivo em erros de GPU; main desktop preservado.
+- Alvo CMake WindowsStore/MSVC C++/CX opcional. Código publicado, **sem compilação, pacote, deploy ou execução UWP/Series S comprovados**.
+- Fonte integral/licença/build de Web of Shadows e integração ReXGlue ainda bloqueiam execução do jogo.
