@@ -216,3 +216,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Confirmar compilação MSVC do alvo atualizado e execução com D3D12_OFFSCREEN_CLEAR_OK em GPU de hardware.
 - [ ] Criar host AppContainer UWP x64, executar diagnóstico no Xbox Series S, verificar ROV, orçamento de memória e apresentação real em swapchain.
 - [ ] Integrar ReXGlue com código fonte íntegro, licença verificada e build reproduzível; testes gráficos isolados não substituem runtime de Web of Shadows.
+
+## Rodada 30 — caminho de execução AppContainer
+- [x] Criar fonte experimental CoreApplication/IFrameworkView em C++/CX que chama o mesmo teste D3D12 desktop e reporta resultado via debugger.
+- [x] Disponibilizar target CMake WindowsStore x64 opt-in, sem dados do jogo.
+- [ ] Compilar o target com Visual Studio + Windows SDK público e corrigir erros de C++/CX, link e compatibilidade AppContainer.
+- [ ] Gerar manifesto/pacote UWP assinável, instalar em Series S Developer Mode, executar e guardar logs de GPU/ROV/memória.
+- [ ] Integrar ReXGlue verdadeiro com fonte licenciada e recompilação íntegra de Web of Shadows; G0/G1 permanecem bloqueados.
