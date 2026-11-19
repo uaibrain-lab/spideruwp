@@ -106,3 +106,8 @@
 ## 2026-11-19 — Rodada 17: correção de sintaxe no teste de dispatch
 - Removidas sequências literais `\\n` que haviam corrompido o código de `runtime/recomp_dispatch_test.cpp` na regressão de sentinela.
 - Commits 7502a22 e 3ee0747; compilação/CTest ainda não executados, sem promoção dos gates de runtime ou Xbox.
+
+## 2026-11-19 — Rodada 18: rejeição de endereço PPC zero
+- Corrigido registro de funções PPC no endereço zero em `runtime/recomp_dispatch.hpp`, evitando ambiguidade com a sentinela da tabela gerada.
+- Acrescentadas regressões para registro unitário e lote atômico em `runtime/recomp_dispatch_test.cpp`.
+- Publicado em spideruwp; compilação/CTest e integração com runtime real não verificadas nesta rodada.
