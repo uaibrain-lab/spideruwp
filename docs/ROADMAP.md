@@ -148,3 +148,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Corrigir `\\n` literais no teste C++ de sentinela, que impediam compilação do arquivo completo.
 - [ ] Executar CMake/CTest completo com logs de compilação; correção publicada não equivale a teste executado.
 - [ ] Compilar integração real ReXGlue e obter fonte íntegra licenciável de Web of Shadows; G0/G1 não aprovados.
+
+## Rodada 18 — reserva de endereço PPC zero (19/11/2026)
+- [x] Impedir registro de função PPC em endereço zero (sentinela da tabela) e adicionar regressões de atomicidade.
+- [ ] Compilar/executar CMake/CTest completo em checkout real; os testes novos ainda não foram executados.
+- [ ] Integrar dispatcher verdadeiro do ReXGlue e obter código-fonte integral/licenciado de Web of Shadows. G0/G1 bloqueados.
