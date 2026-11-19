@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 int main() {
     wos::GuestMemory mem(0x82000000u, 4096);
     mem.write32(0x82000000u, 0x12345678u);
@@ -14,6 +15,9 @@ int main() {
     const std::uint8_t payload[] = {0xaa, 0xbb, 0xcc};
     mem.copy_in(0x82000020u, payload, sizeof(payload));
     assert(mem.read16(0x82000020u) == 0xaabbu);
+    std::uint8_t out[3] = {};
+    mem.copy_out(0x82000020u, out, sizeof(out));
+    assert(out[0] == 0xaa && out[1] == 0xbb && out[2] == 0xcc);
     bool caught = false;
     try { mem.read32(0x82000fffu); } catch (const std::out_of_range&) { caught = true; }
     assert(caught);
@@ -22,6 +26,24 @@ int main() {
     assert(caught);
     caught = false;
     try { mem.copy_in(0x82000000u, nullptr, 1); } catch (const std::invalid_argument&) { caught = true; }
+    assert(caught);
+    caught = false;
+    try { mem.copy_out(0x82000000u, nullptr, 1); } catch (const std::invalid_argument&) { caught = true; }
+    assert(caught);
+    std::vector<std::uint8_t> external(128, 0);
+    wos::GuestMemory borrowed(0x90000000u, external.data(), external.size());
+    assert(borrowed.data() == external.data());
+    borrowed.write32(0x90000004u, 0xdeadbeefu);
+    assert(external[4] == 0xde && external[7] == 0xef);
+    external[4] = 0x42;
+    assert(borrowed.read8(0x90000004u) == 0x42);
+    const std::uint8_t overlap[] = {1, 2, 3, 4, 5};
+    borrowed.copy_in(0x90000010u, overlap, sizeof(overlap));
+    borrowed.copy_in(0x90000011u, borrowed.data() + 0x10, 4);
+    assert(borrowed.read8(0x90000011u) == 1);
+    assert(borrowed.read8(0x90000014u) == 4);
+    caught = false;
+    try { wos::GuestMemory invalid(0, nullptr, 128); } catch (const std::invalid_argument&) { caught = true; }
     assert(caught);
     std::cout << "GUEST_MEMORY_TEST_OK\n";
 }
