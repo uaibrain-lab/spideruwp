@@ -172,3 +172,9 @@ G6 Instalação: NÃO INICIADO
 - Acrescentado teste de regressão para sentinela duplicada; alteração publicada, mas compilação/CTest **não executados** nesta rodada (clone do GitHub indisponível por DNS no container).
 - Pesquisa: mirrors conhecidos continuam sem prova nova de fonte integral licenciada e build reproduzível; nenhuma integração real ReXGlue, UWP x64, D3D12 ou hardware comprovada.
 - Próximo trabalho prioritário: obter checkout compilável, executar CMake/CTest Debug+Release, reproduzir build de runtime ReXGlue e testar AppContainer no Xbox com evidências. G0/G1 bloqueados.
+
+## 2026-11-19 — Rodada 21: CI nativo C++17 multiplataforma
+- Revisados README, ROADMAP, STATE, SOURCES, CMake, dispatcher, testes e workflow no GitHub.
+- Commit 33d18ac adicionou ao GitHub Actions a compilação e execução CTest de ambos os testes C++17 em Linux Debug, Linux Release e Windows Release (MSVC); execução ainda não comprovada por logs. Workflow anterior só executava testes Python e preflight.
+- Isso valida apenas primitivas host-only, não ReXGlue real nem Web of Shadows. Nenhuma fonte guest completa, licença integral, build UWP x64, D3D12 ou gameplay em hardware foi comprovado. G0/G1 permanecem bloqueados.
+- Próximo: obter resultado e logs reais do CI; corrigir eventuais falhas. Depois compilar ReXGlue verdadeiro com dependências legalmente reutilizáveis, sem duplicar o dispatcher sintético.
