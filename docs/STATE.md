@@ -166,3 +166,9 @@ G6 Instalação: NÃO INICIADO
 - Commits de código b9b5eb2, 5a74819 e b43dbf3 publicados em spideruwp.
 - Clone privado via container falhou por DNS (github.com não resolvido); compilação CMake/CTest integral NÃO executada, nem validada em MSVC. Não confundir publicação com teste aprovado.
 - Próxima prioridade: executar CMake/CTest Debug e Release em checkout real; depois integrar ReXGlue real e validar fonte/licença/build. G0/G1 ainda bloqueados; nenhuma prova UWP, D3D12 ou gameplay.
+
+## Rodada 20 — integridade de sentinelas (19/11/2026)
+- Corrigido harness de despacho para rejeitar duas sentinelas `{0, nullptr}` no mesmo lote, sem instalar parcialmente as funções anteriores.
+- Acrescentado teste de regressão para sentinela duplicada; alteração publicada, mas compilação/CTest **não executados** nesta rodada (clone do GitHub indisponível por DNS no container).
+- Pesquisa: mirrors conhecidos continuam sem prova nova de fonte integral licenciada e build reproduzível; nenhuma integração real ReXGlue, UWP x64, D3D12 ou hardware comprovada.
+- Próximo trabalho prioritário: obter checkout compilável, executar CMake/CTest Debug+Release, reproduzir build de runtime ReXGlue e testar AppContainer no Xbox com evidências. G0/G1 bloqueados.
