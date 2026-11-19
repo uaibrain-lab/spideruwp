@@ -135,3 +135,9 @@ G6 Instalação: NÃO INICIADO
 - Criado CMakeLists.txt raiz com targets C++17 wos_guest_memory_test e wos_recomp_dispatch_test e registro CTest, flags estritas GCC/Clang/MSVC. Commit ec5ab3d.
 - Comandos de reprodução: `cmake -S . -B build -DBUILD_TESTING=ON && cmake --build build && ctest --test-dir build --output-on-failure`.
 - Esta rodada NÃO executou compilação/CTest; arquivo de build publicado, execução pendente em runner local/CI. Nenhum código do jogo compilado, nem validação UWP/D3D12/Xbox. Próximo: executar CTest e conectar dispatcher real do ReXGlue.
+
+## Rodada 15 — limite de transferência guest (19/11/2026)
+- Corrigido overflow potencial em GuestMemory::offset: o cálculo usa `length > size_ - delta` após validar delta, evitando soma com SIZE_MAX que poderia contornar o bounds check.
+- Adicionados testes de regressão para copy_in/copy_out com SIZE_MAX. Commits fabae1e e 8281464.
+- Teste C++17 reduzido reproduzindo a mesma condição de limite foi compilado e executado em Linux x64 com GCC, -Wall -Wextra -Werror e UBSan: OFFSET_OVERFLOW_TEST_OK. **A suíte integral do repositório e o CTest ainda não foram executados nesta rodada**.
+- Próximo passo técnico prioritário: build e integração do dispatcher verdadeiro do ReXGlue com uma base de fonte integral e licenciada; não ampliar indefinidamente harness sintético. Nenhum teste UWP/D3D12/Xbox ou execução do jogo.
