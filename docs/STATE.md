@@ -197,3 +197,9 @@ G6 Instalação: NÃO INICIADO
 - Commit `2c23246` acrescentou job Windows `d3d12-probe-build` que configura CMake com `BUILD_TESTING=OFF` e `WOS_BUILD_D3D12_PROBE=ON`, compilando com Windows SDK público. Não executa o probe no runner: GPU/ROV do runner não representam o Xbox.
 - **Execução do novo job ainda não confirmada**; publicação do workflow não prova build. Nenhuma medição UWP/AppContainer, ROV ou memória no Series S.
 - G0/G1 seguem bloqueados pela falta de fonte guest integral, licença verificável e build real do jogo. Próximo: conferir logs do CI, corrigir compilação se necessário, portar probe para host UWP x64 e validar em hardware.
+
+## Rodada 25 — telemetria DXGI (19/11/2026)
+- `runtime/d3d12_rov_probe.cpp` agora registra VendorId, DeviceId, memória de vídeo dedicada/compartilhada e, quando IDXGIAdapter3 permite, orçamento e uso LOCAL via QueryVideoMemoryInfo. Falhas opcionais do orçamento são informadas sem mascarar o gate ROV.
+- Commit de implementação `84b3639`. **Compilação Windows e execução do probe ainda não confirmadas**; o orçamento DXGI é dinâmico e específico do processo, não equivale à quota de memória UWP no Series S.
+- G0/G1/G2/G3 continuam bloqueados: faltam fonte guest integral licenciada, build ReXGlue reproduzível, host UWP e teste em hardware.
+- Próximo: validar build Windows no CI; executar no Xbox UWP real, registrando logs de ROV e memória; integrar runtime verdadeiro sem assets comerciais.
