@@ -120,3 +120,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Compilar/executar o harness em Linux x64 e Windows x64; ainda não comprovado.
 - [ ] Substituir o harness pela integração com FunctionDispatcher real do ReXGlue SDK, validando ponteiro de base e layout de memória; evitar duas tabelas no runtime final.
 - [ ] Obter código gerado completo e licenciável de Web of Shadows; G0/G1 não aprovados.
+
+## Rodada 13 — integridade do mapeamento PPC (19/11/2026)
+- [x] Instalação atômica de lote de funções no harness, evitando estado parcial diante de entrada inválida.
+- [x] Casos de regressão de duplicatas e funções nulas adicionados.
+- [ ] Compilar e executar os testes C++17; validar com dispatcher e PPCContext reais do ReXGlue SDK.
+- [ ] Obter runtime completo reconstruível de Web of Shadows. G0/G1 permanecem bloqueados.
