@@ -234,3 +234,10 @@ G6 Instalação: NÃO INICIADO
 - **NÃO compilado, empacotado, implantado ou executado**. O SDK C++/CX, gerador WindowsStore, manifesto e requisitos de empacotamento precisam ser validados em Windows; possíveis APIs não permitidas em AppContainer permanecem risco. Nem build Windows desktop confirmado. Não marcar G2/G3 concluídos.
 - G0/G1 seguem bloqueados: mirrors e OldestBen não fornecem fonte guest integral + licença/build de Web of Shadows comprovados. ReXGlue verdadeiro ainda não integrado. Não confundir smoke host com execução do jogo.
 - Próximo: compilar o host UWP com MSVC/SDK público, corrigir erros concretos, gerar pacote assinável e executar em Series S para coletar ROV, orçamento e resultado do readback; priorizar integração real ReXGlue quando houver fonte verificável.
+
+## Rodada 31 — desbloqueio de compilação D3D12 e gate UWP (19/11/2026)
+- Inspecionados novamente README, ROADMAP, STATE, SOURCES, CMake, host CoreApplication, smoke D3D12 e workflow na branch main.
+- Detectados três defeitos reais de fonte em runtime/d3d12_execution_smoke.cpp: token literal `\\n` após comentário antes da definição da função e duas ocorrências de `\\n` fora de string nas mensagens de mismatch; esses tokens impediam parsing C++/compilação MSVC. Corrigidos no commit 42f08c7.
+- Workflow agora possui job `uwp-host-compile` que configura gerador Visual Studio 2022 WindowsStore x64 e compila `wos_uwp_probe` sem executar ou instalar. Commit df573f3.
+- Evidência desta rodada: commits de correção e workflow publicados via GitHub; NÃO houve confirmação de conclusão de jobs nem compilação UWP/MSVC, empacotamento, hardware ou gameplay. O job pode revelar novos problemas de toolchain/manifesto.
+- G0/G1 bloqueados por fonte integral/licenças do jogo; G2/G3 continuam sem validação. Próximo: obter resultado do job, corrigir erros concretos, criar manifesto de pacote, testar AppContainer no Series S e integrar ReXGlue real somente com fonte legítima verificável.
