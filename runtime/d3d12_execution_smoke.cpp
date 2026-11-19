@@ -50,7 +50,7 @@ int wos_d3d12_execution_smoke() {
         if (SUCCEEDED(hr)) break;
     }
     if (!device) {
-        std::puts("D3D12_HARDWARE_DEVICE_UNAVAILABLE");
+        diagnostic("D3D12_HARDWARE_DEVICE_UNAVAILABLE\n");
         return EXIT_FAILURE;
     }
     // Query ROV and dynamic memory budget on the *same* hardware adapter used
