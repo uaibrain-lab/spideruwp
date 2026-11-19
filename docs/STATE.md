@@ -113,3 +113,9 @@ G6 Instalação: NÃO INICIADO
 - Adicionados runtime/guest_memory.hpp e runtime/guest_memory_test.cpp: memória guest PowerPC big-endian com leituras/escritas 8/16/32/64 bits, cópia de bytes e checagem de limites de endereço de 32 bits.
 - **Teste executado de verdade em Linux x64:** g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer guest_memory_test.cpp -o guest_memory_test && ./guest_memory_test; saída GUEST_MEMORY_TEST_OK.
 - Isso é um componente de suporte testado, NÃO código recompilado do jogo, NÃO emulação MMU completa e NÃO prova de UWP ou Xbox. Próximo passo: adaptar a interface a uma árvore real de recompilação e executar o entrypoint sem dados comerciais.
+
+## Rodada 11 — zero-copy guest backing (18/11/2026)
+- runtime/guest_memory.hpp aceita memória externa emprestada (sem alocar/copiá-la), expõe data() e copy_out(), e usa memmove para cópias sobrepostas. A memória externa deve permanecer viva durante a utilização do adaptador; cópia/movimentação da classe foram desabilitadas para evitar ponteiros internos inválidos.
+- runtime/guest_memory_test.cpp valida backing compartilhado, escrita big-endian, leitura externa, cópia sobreposta, limites e ponteiros nulos.
+- Teste C++17 executado localmente em Linux x64 com g++ -Wall -Wextra -Werror -fsanitize=address,undefined: GUEST_MEMORY_TEST_OK. A compilação foi feita em cópia local equivalente ao código publicado; CI remoto e UWP não foram validados.
+- Bloqueio central permanece: integrar com interface concreta de runtime recompilado e obter fontes completas/licenciadas; nenhuma execução de Web of Shadows.
