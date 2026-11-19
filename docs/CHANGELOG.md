@@ -181,3 +181,8 @@
 - Smoke D3D12 agora registra suporte ROV, orçamento/uso DXGI LOCAL, falhas e êxito do readback no debugger por `OutputDebugStringA`, com stdout opcional.
 - Corrigidos escapes de newline/NUL e ausência de stdout no host AppContainer durante a implementação.
 - Alterações publicadas somente em spideruwp; **não compiladas nem executadas** no Windows/UWP/Series S nesta rodada. Sem evidência de gameplay.
+
+## 2026-11-19 — Rodada 33: sincronização GPU compatível com UWP
+- Substituída espera de fence por WaitForSingleObjectEx com timeout de 10 s, e adicionado GetDeviceRemovedReason ao log de falha de espera.
+- Reconsultadas as famílias de repositórios upstream; nenhum build integral do jogo foi demonstrado.
+- Alteração publicada no spideruwp; build WindowsStore, CI e execução no Xbox ainda não confirmados.
