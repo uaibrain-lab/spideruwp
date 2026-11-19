@@ -208,11 +208,14 @@ int wos_d3d12_execution_smoke() {
             CloseHandle(event);
             return fail("FENCE_WAIT_SETUP", hr);
         }
-        DWORD wait = WaitForSingleObject(event, 10000);
+        // WaitForSingleObjectEx is available to UWP AppContainer and allows an
+        // explicit bounded wait; never hang the CoreApplication indefinitely.
+        DWORD wait = WaitForSingleObjectEx(event, 10000, FALSE);
         CloseHandle(event);
         if (wait != WAIT_OBJECT_0) {
-            diagnostic("GPU_FENCE_WAIT_FAILED status=%lu\n",
-                        static_cast<unsigned long>(wait));
+            diagnostic("GPU_FENCE_WAIT_FAILED status=%lu removed_reason=0x%08lx\n",
+                        static_cast<unsigned long>(wait),
+                        static_cast<unsigned long>(device->GetDeviceRemovedReason()));
             return EXIT_FAILURE;
         }
     }
