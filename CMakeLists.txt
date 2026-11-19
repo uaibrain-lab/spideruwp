@@ -15,3 +15,15 @@ if(BUILD_TESTING)
     add_test(NAME wos_${name} COMMAND wos_${name}_test)
   endforeach()
 endif()
+
+# Explicit opt-in: requires Windows SDK and a Windows hardware runtime.
+# Building the probe does not establish UWP/AppContainer compatibility.
+option(WOS_BUILD_D3D12_PROBE "Build Windows D3D12 ROV capability probe" OFF)
+if(WOS_BUILD_D3D12_PROBE)
+  if(NOT WIN32)
+    message(FATAL_ERROR "D3D12 probe requires Windows")
+  endif()
+  add_executable(wos_d3d12_rov_probe runtime/d3d12_rov_probe.cpp)
+  target_compile_features(wos_d3d12_rov_probe PRIVATE cxx_std_17)
+  target_link_libraries(wos_d3d12_rov_probe PRIVATE d3d12 dxgi)
+endif()
