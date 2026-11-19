@@ -178,3 +178,10 @@ G6 Instalação: NÃO INICIADO
 - Commit 33d18ac adicionou ao GitHub Actions a compilação e execução CTest de ambos os testes C++17 em Linux Debug, Linux Release e Windows Release (MSVC); execução ainda não comprovada por logs. Workflow anterior só executava testes Python e preflight.
 - Isso valida apenas primitivas host-only, não ReXGlue real nem Web of Shadows. Nenhuma fonte guest completa, licença integral, build UWP x64, D3D12 ou gameplay em hardware foi comprovado. G0/G1 permanecem bloqueados.
 - Próximo: obter resultado e logs reais do CI; corrigir eventuais falhas. Depois compilar ReXGlue verdadeiro com dependências legalmente reutilizáveis, sem duplicar o dispatcher sintético.
+
+## Rodada 22 — prova instrumental D3D12 (19/11/2026)
+- Criado `runtime/d3d12_rov_probe.cpp`, que enumera adaptadores DXGI de hardware, cria um device D3D12 e consulta `D3D12_FEATURE_D3D12_OPTIONS.ROVsSupported` usando Windows SDK público. Retorna erro se não houver device/ROV.
+- CMake inclui alvo opcional `WOS_BUILD_D3D12_PROBE` (desligado por padrão). Comandos em Windows: `cmake -S . -B build -DWOS_BUILD_D3D12_PROBE=ON`; `cmake --build build --config Release`; `build\\Release\\wos_d3d12_rov_probe.exe` (caminho varia conforme gerador).
+- **Ainda não compilado nem executado em Windows ou Xbox**. Probe Win32 não comprova UWP; para gate G3, portar a invocação a um host AppContainer e medir em Series S real.
+- CI: consulta de runs associadas ao commit 33d18ac retornou vazia (endpoint filtrado a PRs); run histórico 44346915663 continua com job failure sem steps/logs. Nenhum teste CI foi declarado aprovado.
+- Container sem resolução DNS de github.com: `git ls-remote` falhou. G0/G1/G2/G3 não aprovados. Não foram importados assets, SDK proprietário ou binários de terceiros.
