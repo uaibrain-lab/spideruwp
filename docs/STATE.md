@@ -191,3 +191,9 @@ G6 Instalação: NÃO INICIADO
 - Commit de código: `97c9184`. A correção evita continuar a enumeração com um erro DXGI não terminal; **a compilação e execução do probe ainda não foram verificadas**.
 - Reconsultados metadados GitHub de `lukerb52/WebOfShadowsRecomp`, `OldestBen/WOSRECOMP`, `rexglue/rexglue-sdk`, `kirbystealer/WebOfShadowsTools` e `itzjuan612/WiiCompiled-Xbox-UWP`: repositórios encontrados, sem nova prova de fonte integral licenciada/build reproduzível do jogo.
 - Próximo: compilar o probe com SDK público Windows e validar em UWP/AppContainer real; integrar runtime ReXGlue de verdade somente após revisão de fonte/licença. G0–G3 continuam bloqueados.
+
+## Rodada 24 — CI de compilação do probe D3D12 (19/11/2026)
+- Revisados README, ROADMAP, STATE, SOURCES, CMake e workflow na branch main.
+- Commit `2c23246` acrescentou job Windows `d3d12-probe-build` que configura CMake com `BUILD_TESTING=OFF` e `WOS_BUILD_D3D12_PROBE=ON`, compilando com Windows SDK público. Não executa o probe no runner: GPU/ROV do runner não representam o Xbox.
+- **Execução do novo job ainda não confirmada**; publicação do workflow não prova build. Nenhuma medição UWP/AppContainer, ROV ou memória no Series S.
+- G0/G1 seguem bloqueados pela falta de fonte guest integral, licença verificável e build real do jogo. Próximo: conferir logs do CI, corrigir compilação se necessário, portar probe para host UWP x64 e validar em hardware.
