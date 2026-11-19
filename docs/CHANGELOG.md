@@ -176,3 +176,8 @@
 - Corrigidos três tokens literais de escape indevidos no smoke D3D12 que impediam parsing/compilação.
 - Adicionado job CI `uwp-host-compile` (WindowsStore, Visual Studio 2022, x64) para compilar o host CoreApplication real sem jogo ou dados comerciais.
 - Commits 42f08c7 e df573f3. Publicação verificada; CI, compilação MSVC/UWP, instalação e execução em hardware ainda não confirmados. G0–G3 não promovidos.
+
+## 2026-11-19 — Rodada 32: diagnósticos gráficos observáveis no UWP
+- Smoke D3D12 agora registra suporte ROV, orçamento/uso DXGI LOCAL, falhas e êxito do readback no debugger por `OutputDebugStringA`, com stdout opcional.
+- Corrigidos escapes de newline/NUL e ausência de stdout no host AppContainer durante a implementação.
+- Alterações publicadas somente em spideruwp; **não compiladas nem executadas** no Windows/UWP/Series S nesta rodada. Sem evidência de gameplay.
