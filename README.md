@@ -22,3 +22,13 @@ Projeto independente para investigar um port de **Spider-Man: Web of Shadows (20
 - Não prometer que D3D12 no Windows equivale a compatibilidade UWP; o orçamento de memória é restrito.
 
 Leia [docs/STATE.md](docs/STATE.md), [docs/ROADMAP.md](docs/ROADMAP.md) e [docs/SOURCES.md](docs/SOURCES.md) antes de modificar. Este projeto é **independente** de `uaibrain-lab/gtauwp`.
+
+## Analisar uma cópia local de Xbox 360 (sem importar o jogo para Git)
+O arquivo `default.xex` deve ficar **fora do repositório**. Para conferir Title ID, Media ID, entry point, requisitos de imports e hash sem descriptografar, descompactar ou extrair código:
+
+```powershell
+python scripts/inspect_xex.py "C:\caminho\privado\default.xex" --expect-media-id 638BF87A --json
+python -m unittest discover -s tests -p test_inspect_xex.py -v
+```
+
+A revisão inspecionada em 19/11/2026 tinha Title ID `41560815`, Media ID `638BF87A`, 319 imports de xboxkrnl.exe e 120 de xam.xex. Esses metadados **não são um build**, não garantem que a mídia seja suportada pelo upstream nem comprovam execução UWP/Xbox.
