@@ -24,7 +24,7 @@ using namespace concurrency;
 
 extern int wos_d3d12_execution_smoke();
 
-namespace {
+namespace WosUwp {
 const wchar_t* kGameFolderToken = L"spideruwp.game-folder.v1";
 const wchar_t* kDefaultDirectory = L"WebOfShadows";
 
@@ -231,7 +231,7 @@ private:
 int main(Platform::Array<Platform::String^>^) {
     Application::Start(ref new ApplicationInitializationCallback(
         [](ApplicationInitializationCallbackParams^) {
-            ref new LauncherApp();
+            ref new WosUwp::LauncherApp();
         }));
     return 0;
 }
