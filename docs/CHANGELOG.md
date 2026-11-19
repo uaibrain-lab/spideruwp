@@ -72,3 +72,9 @@
 - Added a standalone C++17 PowerPC big-endian guest memory primitive and executable regression test.
 - Verified locally with g++ -Wall -Wextra -Werror and AddressSanitizer/UndefinedBehaviorSanitizer: GUEST_MEMORY_TEST_OK.
 - No game code, commercial assets, UWP build, or Xbox gameplay was involved.
+
+## 2026-11-18 — Rodada 11: backing externo do runtime
+- GuestMemory suporta buffer externo emprestado para evitar duplicação da memória guest; data(), copy_out() e memmove em cópias sobrepostas.
+- Testes estendidos para zero-copy, coerência com buffer externo, overlap e falhas por ponteiro nulo.
+- Compilação/teste C++17 Linux x64 com GCC, -Wall -Wextra -Werror e ASan/UBSan: GUEST_MEMORY_TEST_OK.
+- Nenhum código recompilado do jogo foi executado; nenhuma compilação UWP, D3D12 ou validação no Xbox.
