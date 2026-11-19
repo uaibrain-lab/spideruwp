@@ -214,3 +214,9 @@ G6 Instalação: NÃO INICIADO
 - CMake oferece WOS_BUILD_D3D12_EXECUTION_SMOKE=ON para build Windows SDK público. Executar em Windows: cmake -S . -B build -DWOS_BUILD_D3D12_EXECUTION_SMOKE=ON && cmake --build build --config Release --target wos_d3d12_execution_smoke.
 - Fonte publicada no GitHub; compilação e execução Windows/UWP/Xbox ainda NÃO verificadas. Lista vazia de comandos confirma apenas submissão e sincronização, não renderização.
 - Próximo avanço: compilar em MSVC, testar submissão em hardware e evoluir para frame offscreen/host UWP. Prioridade paralela: fonte recompilada real e integração ReXGlue. G0/G1/G2/G3 não promovidos.
+
+## Rodada 28 — transferência GPU real por D3D12 (19/11/2026)
+- Código `runtime/d3d12_execution_smoke.cpp` agora registra upload de 256 bytes com padrão determinístico, copia para heap DEFAULT, faz barrier COPY_DEST->COPY_SOURCE, copia ao heap READBACK e confere byte a byte após o fence. Isso é uma operação GPU verificável, não apenas command list vazia.
+- CI Windows foi configurado para compilar os dois probes D3D12 (ROV e readback), sem executá-los no runner sem GPU representativa.
+- Commits de código: ad7f2f0 e 48200d2. **Build MSVC, execução em GPU, UWP e Xbox NÃO verificados**. Sem renderização, frame, runtime ReXGlue integrado ou gameplay.
+- Próximo: confirmar CI por logs reais; executar readback em Windows; criar host AppContainer UWP x64 e testar no Series S. G0/G1 bloqueados por fonte completa/licenças; G2/G3 sem validação.
