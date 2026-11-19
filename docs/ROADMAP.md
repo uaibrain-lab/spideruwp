@@ -108,3 +108,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Integrar adaptador de memória a interfaces reais de recompilação, sem duplicar memória do backend escolhido.
 - [ ] Compilar e inicializar entrypoint de runtime real, com dependências legítimas, antes de novos scaffolds UWP.
 - Nenhuma promoção de gate G0/G1: o componente isolado não executa Web of Shadows.
+
+## Rodada 11 — memória externa sem duplicação (18/11/2026)
+- [x] Adaptar GuestMemory para usar backing de memória já alocado pelo futuro runtime, com copy_out e cópia sobreposta segura.
+- [x] Compilar e executar testes C++17 com ASan/UBSan no Linux x64 (GUEST_MEMORY_TEST_OK).
+- [ ] Conectar ao modelo real de endereçamento/segmentos do runtime escolhido; não alocar uma segunda cópia de RAM guest.
+- [ ] Reproduzir compilação e inicialização do runtime de Web of Shadows; G0/G1 seguem bloqueados por fontes e licenças incompletas.
