@@ -220,3 +220,9 @@ G6 Instalação: NÃO INICIADO
 - CI Windows foi configurado para compilar os dois probes D3D12 (ROV e readback), sem executá-los no runner sem GPU representativa.
 - Commits de código: ad7f2f0 e 48200d2. **Build MSVC, execução em GPU, UWP e Xbox NÃO verificados**. Sem renderização, frame, runtime ReXGlue integrado ou gameplay.
 - Próximo: confirmar CI por logs reais; executar readback em Windows; criar host AppContainer UWP x64 e testar no Series S. G0/G1 bloqueados por fonte completa/licenças; G2/G3 sem validação.
+
+## Rodada 29 — render target offscreen e validação de pixels (19/11/2026)
+- Implementado em runtime/d3d12_execution_smoke.cpp um render target 16x16 RGBA8 no heap DEFAULT, RTV, ClearRenderTargetView vermelho opaco, barreira RENDER_TARGET->COPY_SOURCE, CopyTextureRegion com footprint calculado por GetCopyableFootprints e leitura de todos os pixels no heap READBACK.
+- O programa agora requer tanto D3D12_GPU_READBACK_OK (buffer) quanto D3D12_OFFSCREEN_CLEAR_OK (texture). O teste de textura exercita uma operação gráfica real, mas NÃO apresenta frame em tela, nem demonstra runtime do jogo.
+- Commit de implementação: 8a8afed. Código publicado; build MSVC/execução em GPU/host UWP/Series S não verificados. O job Windows existente compila o alvo, mas resultado não foi confirmado.
+- Próximo: obter logs de compilação, corrigir erros reais, executar no Windows e construir host UWP AppContainer x64; confirmar capacidade ROV/memória no Series S. G0/G1 continuam bloqueados por fonte integral licenciável de Web of Shadows/ReXGlue; G2/G3 não aprovados.
