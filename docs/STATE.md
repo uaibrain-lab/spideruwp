@@ -208,3 +208,9 @@ G6 Instalação: NÃO INICIADO
 - Corrigidas cinco sequências `\\n` literais nas mensagens de diagnóstico de adaptador/orçamento DXGI; agora cada registro termina em quebra de linha real. Commit `fcfc14f`.
 - Revisados README, ROADMAP, STATE, SOURCES e CMake na branch principal. A correção foi publicada, mas **não há compilação Windows, logs de CI ou execução no Xbox comprovados nesta rodada**.
 - Próximo: obter logs reais do job Windows, testar probe em UWP x64 no Series S e verificar fonte integral/licença/build de ReXGlue e Web of Shadows; G0–G3 permanecem bloqueados.
+
+## Rodada 27 — submissão de comandos D3D12 (19/11/2026)
+- Adicionado runtime/d3d12_execution_smoke.cpp: cria device D3D12 de hardware, fila DIRECT, allocator, command list, submete e espera fence com timeout de 10 s.
+- CMake oferece WOS_BUILD_D3D12_EXECUTION_SMOKE=ON para build Windows SDK público. Executar em Windows: cmake -S . -B build -DWOS_BUILD_D3D12_EXECUTION_SMOKE=ON && cmake --build build --config Release --target wos_d3d12_execution_smoke.
+- Fonte publicada no GitHub; compilação e execução Windows/UWP/Xbox ainda NÃO verificadas. Lista vazia de comandos confirma apenas submissão e sincronização, não renderização.
+- Próximo avanço: compilar em MSVC, testar submissão em hardware e evoluir para frame offscreen/host UWP. Prioridade paralela: fonte recompilada real e integração ReXGlue. G0/G1/G2/G3 não promovidos.
