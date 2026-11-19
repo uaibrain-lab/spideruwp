@@ -198,3 +198,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Verificar execução do CI Windows e obter logs de compilação; não marcar como aprovado sem execução.
 - [ ] Validar host UWP x64, D3D12/ROV e orçamento de memória em Xbox Series S real.
 - [ ] Reproduzir build do runtime verdadeiro e verificar fonte integral e licenças antes de promover G0/G1.
+
+## Rodada 27 — execução gráfica, não apenas detecção
+- [x] Implementar submissão de command list D3D12 de hardware e confirmação por fence com timeout, sem arquivos do jogo.
+- [ ] Compilar o alvo wos_d3d12_execution_smoke com MSVC e executar em hardware Windows.
+- [ ] Produzir e verificar um frame offscreen real e integrar o teste ao AppContainer UWP x64; somente teste no Series S comprova capacidade do console.
+- [ ] Integrar código recompilado real com ReXGlue; ausência de fonte completa ainda bloqueia inicialização do jogo.
