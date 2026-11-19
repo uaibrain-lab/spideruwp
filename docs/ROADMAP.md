@@ -153,3 +153,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Impedir registro de função PPC em endereço zero (sentinela da tabela) e adicionar regressões de atomicidade.
 - [ ] Compilar/executar CMake/CTest completo em checkout real; os testes novos ainda não foram executados.
 - [ ] Integrar dispatcher verdadeiro do ReXGlue e obter código-fonte integral/licenciado de Web of Shadows. G0/G1 bloqueados.
+
+## Rodada 19 — assert efetivo em builds Release (19/11/2026)
+- [x] Impedir testes C++ com assert() silenciosamente desabilitado por NDEBUG em Release (CMake e guards de compilação).
+- [ ] Executar CMake/CTest em Debug e Release com GCC/Clang/MSVC, registrar logs; acesso ao clone privado via container bloqueado por DNS nesta rodada.
+- [ ] Conectar runtime ReXGlue real, demonstrar fonte íntegra/licenças/build x64, depois UWP x64 e D3D12 em hardware. Nenhum gate promovido.
