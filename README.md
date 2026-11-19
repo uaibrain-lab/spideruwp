@@ -32,3 +32,9 @@ python -m unittest discover -s tests -p test_inspect_xex.py -v
 ```
 
 A revisão inspecionada em 19/11/2026 tinha Title ID `41560815`, Media ID `638BF87A`, 319 imports de xboxkrnl.exe e 120 de xam.xex. Esses metadados **não são um build**, não garantem que a mídia seja suportada pelo upstream nem comprovam execução UWP/Xbox.
+
+
+## Interface Xbox e Portal LAN (requisito do aplicativo final)
+Além da recompilação e do renderizador, o produto final deve ter uma interface própria navegável pelo controle: **Iniciar jogo, Local do jogo, Gerenciador de arquivos, Transferência por rede e Configurações**. Ver [docs/FRONTEND.md](docs/FRONTEND.md) para arquitetura, limitações do Xbox UWP, segurança e gates de aceite.
+
+Já existe um **primeiro shell de código** em `uwp/WosLauncherApp.cpp`, com navegação em `ApplicationData.LocalFolder`, persistência da pasta selecionada e diagnóstico D3D12; o botão Iniciar continua desabilitado enquanto não houver runtime real. Experimento opt-in `-DWOS_BUILD_UWP_LAUNCHER=ON`, alvo `wos_uwp_launcher`. **Não compilado, empacotado ou executado em Xbox**; o portal LAN ainda não foi implementado. O Jadyx serve de referência conceitual, não fonte copiada (GPL-3.0-or-later).
