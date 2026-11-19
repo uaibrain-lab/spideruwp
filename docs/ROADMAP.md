@@ -176,3 +176,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Compilar e executar em Windows x64 com logs do adaptador e resultado ROV; código publicado não é teste executado.
 - [ ] Integrar probe a um host UWP AppContainer real e executar em Xbox Series S, medindo memória e capabilities; **não extrapolar de Win32 para UWP**.
 - [ ] Obter fonte integral/licenciada de runtime Web of Shadows e reproduzir build; G0/G1 continuam bloqueados.
+
+## Rodada 23 — DXGI probe robusto (19/11/2026)
+- [x] Tratar HRESULT de enumeração DXGI diferente de `DXGI_ERROR_NOT_FOUND` como erro explícito; limpar adapter a cada tentativa.
+- [ ] Compilar/executar o probe em Windows x64 e no host UWP Xbox, registrar adapter, suporte ROV e memória; nenhuma evidência de hardware até aqui.
+- [ ] Reproduzir build de runtime ReXGlue e confirmar fontes integrais/licenças do jogo antes de elevar G0/G1.
