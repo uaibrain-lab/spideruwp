@@ -146,3 +146,7 @@
 - O probe D3D12 passa a informar identificação do adaptador, memória dedicada/compartilhada e, se disponível, budget/usage DXGI LOCAL via IDXGIAdapter3.
 - O orçamento reportado não é quota estática do Xbox nem prova de compatibilidade AppContainer. Implementação publicada no commit `84b3639`; build/execução Windows e teste Xbox ainda não comprovados.
 - Nenhum arquivo comercial, SDK proprietário ou alteração em gtauwp.
+
+## 2026-11-19 — Rodada 26: correção dos logs DXGI
+- Corrigidas cinco strings de diagnóstico de GPU/orçamento que imprimiam `\\n` literalmente em vez de quebrar a linha (`fcfc14f`).
+- Código publicado; sem compilação Windows, logs de CI ou execução em UWP/Xbox comprovados nesta rodada. Nenhuma promoção de gates.
