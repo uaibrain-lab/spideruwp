@@ -198,3 +198,11 @@
 - Identificados entry point `0x82B15E38`, imagem base `0x82000000`, 16 MiB de imagem declarada, stack 320 KiB, **439 entradas de importação** (319 xboxkrnl.exe, 120 xam.xex) e metadados de compressão basic/criptografia.
 - Criados e publicados leitor de cabeçalho `scripts/inspect_xex.py` e 8 regressões sintéticas em `tests/test_inspect_xex.py`; todos os 8 testes passaram na execução local, assim como a leitura da mídia fornecida. Nenhum byte comercial, chave, executável ou asset foi versionado.
 - **Não** houve descompressão/descriptografia, código PowerPC convertido em C++, build do runtime original, compilação UWP nem execução em Series S. Próximo gate: carregamento e recompilação real com toolchain e runtime licenciados.
+
+
+## 2026-11-19 — Rodada 35: primeiro launcher XAML UWP e requisito do portal
+- Registrado como requisito permanente: tela jogável com seleção persistente de localização, gerenciador de arquivos, transferência LAN e configurações, inspirada na experiência GoW III UWP/Jadyx mas sem copiar código.
+- `uwp/WosLauncherApp.cpp`: shell **experimental** UWP C++/CX XAML, com criação e navegação no armazenamento privado do app, seleção por `FutureAccessList`, arquivos listados, botão de teste D3D12 e Iniciar jogo desabilitado enquanto não há runtime real.
+- `CMakeLists.txt`: target opt-in `wos_uwp_launcher`; workflow `baseline.yml`: job de build WindowsStore x64 para o launcher.
+- `docs/FRONTEND.md`: requisito funcional, estratégia LAN e controles de segurança; Microsoft registra que FolderPicker não funciona no Xbox UWP. Código do Jadyx consultado sob GPL-3.0-or-later; nada copiado.
+- **Código publicado, mas não compilado nem executado em UWP/Xbox; portal LAN e movimentação de arquivos ainda não implementados.** Sem gameplay, arquivos comerciais ou mudanças em gtauwp.
