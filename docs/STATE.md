@@ -130,3 +130,8 @@ G6 Instalação: NÃO INICIADO
 - Corrigido runtime/recomp_dispatch.hpp: lotes de mapeamento PPC são validados integralmente antes de serem publicados. Endereços duplicados, desalinhados ou funções nulas não deixam tabelas parcialmente registradas.
 - Testes de regressão adicionados em runtime/recomp_dispatch_test.cpp para lote com duplicata tardia, função nula, duplicata interna e lote válido seguido de execução.
 - Código publicado; **compilação e execução destes testes ainda não verificadas** nesta rodada. Nenhuma fonte guest Web of Shadows, build UWP, D3D12 ou teste Xbox foi demonstrado. Próxima prioridade: executar o teste C++ e integrar dispatcher real do ReXGlue, não expandir harness sintético.
+
+## Rodada 14 — CMake para testes executáveis (19/11/2026)
+- Criado CMakeLists.txt raiz com targets C++17 wos_guest_memory_test e wos_recomp_dispatch_test e registro CTest, flags estritas GCC/Clang/MSVC. Commit ec5ab3d.
+- Comandos de reprodução: `cmake -S . -B build -DBUILD_TESTING=ON && cmake --build build && ctest --test-dir build --output-on-failure`.
+- Esta rodada NÃO executou compilação/CTest; arquivo de build publicado, execução pendente em runner local/CI. Nenhum código do jogo compilado, nem validação UWP/D3D12/Xbox. Próximo: executar CTest e conectar dispatcher real do ReXGlue.
