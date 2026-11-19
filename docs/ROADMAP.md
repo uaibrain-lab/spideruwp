@@ -164,3 +164,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Acrescentado teste de regressão para sentinela duplicada; alteração publicada, mas compilação/CTest **não executados** nesta rodada (clone do GitHub indisponível por DNS no container).
 - Pesquisa: mirrors conhecidos continuam sem prova nova de fonte integral licenciada e build reproduzível; nenhuma integração real ReXGlue, UWP x64, D3D12 ou hardware comprovada.
 - Próximo trabalho prioritário: obter checkout compilável, executar CMake/CTest Debug+Release, reproduzir build de runtime ReXGlue e testar AppContainer no Xbox com evidências. G0/G1 bloqueados.
+
+## Rodada 21 — execução automatizada dos testes C++ (19/11/2026)
+- [x] Integrar CMake/CTest ao workflow GitHub Actions com matriz Linux Debug/Release e Windows Release (MSVC), sem arquivos comerciais.
+- [ ] Verificar jobs iniciados e logs, não considerar a existência do workflow como teste aprovado.
+- [ ] Demonstrar build reproduzível de ReXGlue real e árvore guest integral/licenciada; G0/G1 bloqueados.
+- [ ] Validar host UWP x64, D3D12/ROV e memória no Xbox Series S real, sem inferir gameplay.
