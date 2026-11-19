@@ -39,5 +39,32 @@ int main() {
     try { dispatch.execute(0x82001000u, ctx, nullptr); }
     catch (const std::invalid_argument&) { rejected = true; }
     assert(rejected);
+    // A duplicate late in a generated batch must not register earlier entries.
+    const Mapping duplicate_batch[] = {
+        {0x82002000u, increment}, {0x82001000u, increment}
+    };
+    rejected = false;
+    try { dispatch.register_mappings(duplicate_batch, 2); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected && !dispatch.contains(0x82002000u) && dispatch.size() == 1);
+    const Mapping malformed_batch[] = {
+        {0x82002000u, increment}, {0x82003000u, nullptr}
+    };
+    rejected = false;
+    try { dispatch.register_mappings(malformed_batch, 2); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected && !dispatch.contains(0x82002000u));
+    const Mapping repeated_batch[] = {
+        {0x82002000u, increment}, {0x82002000u, increment}
+    };
+    rejected = false;
+    try { dispatch.register_mappings(repeated_batch, 2); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected && !dispatch.contains(0x82002000u));
+    const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
+    dispatch.register_mappings(good_batch, 2);
+    assert(dispatch.size() == 2 && dispatch.contains(0x82002000u));
+    dispatch.execute(0x82002000u, ctx, backing.data());
+    assert(ctx.r3 == 3);
     std::cout << "RECOMP_DISPATCH_TEST_OK\n";
 }
