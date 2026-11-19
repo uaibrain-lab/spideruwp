@@ -1,0 +1,47 @@
+# Interface Xbox e transferência — requisito permanente
+
+**Escopo:** Spider-Man: Web of Shadows (Xbox 360) em Xbox Series S UWP x64, não outro jogo Spider-Man. Este documento define uma parte obrigatória do produto final, sem desviar a prioridade da recompilação PPC e do runtime real.
+
+## Origem do requisito
+- Uma interface parecida, em organização e ergonomia, com o launcher de GoW III usado pelo usuário.
+- Uma área de transferência e gerenciamento inspirada no **conceito** do Jadyx Portal e gerenciador de arquivos.
+- O jogo é **um único título**, não há necessidade de biblioteca multi-jogos ou de firmware/keys de Switch.
+
+## Tela inicial e ações exigidas
+1. **Iniciar jogo**: só fica habilitado após validar dados necessários, runtime recompilado e pré-requisitos de inicialização; nunca chamar um smoke test D3D12 como se fosse boot do jogo.
+2. **Local do jogo**: escolher dentre locais efetivamente autorizados e acessíveis ao AppContainer; persistir a escolha entre reinicializações.
+3. **Gerenciador de arquivos**: navegar por pastas permitidas, consultar arquivos e espaço livre; próxima fase: importar/copiar, mover, renomear, excluir com confirmação, verificar integridade e mostrar progresso.
+4. **Transferência pela rede (Portal LAN)**: iniciar/parar servidor sob demanda e mostrar endereço acessível no navegador do PC/celular. Prioridade para envio de arquivos grandes por streaming, upload retomável, validação e importação atômica.
+5. **Configurações e diagnósticos**: pasta atual, orçamento de memória observado, teste D3D12/ROV, logs, controle e estado do runtime; interface com foco de controle e feedback legível numa TV.
+
+## Restrição real de Xbox UWP
+- **Microsoft Learn**: cenários de `FolderPicker` não são suportados em Xbox UWP: https://learn.microsoft.com/en-us/uwp/extension-sdks/uwp-limitations-on-xbox .
+- No desktop UWP há `FolderPicker` / `FutureAccessList`, mas usar `FolderPicker` como **único caminho** de configuração impediria a experiência no Xbox.
+- A primeira implementação só navega a árvore `ApplicationData.Current.LocalFolder`, que é de propriedade do aplicativo. Guarda a seleção em `StorageApplicationPermissions.FutureAccessList`. Não assume acesso arbitrário a `D:\`, USB, unidade óptica ou compartilhamentos de rede: tais fontes exigem análise específica de permissões e testes reais no Xbox.
+- Futuros arquivos enviados por portal devem ser salvos numa área temporária **dentro do AppContainer**, validados e movidos para a pasta escolhida somente depois de completos; isso deve funcionar sem `FolderPicker` nem SDK proprietário.
+
+## Referência técnica: Jadyx
+- Repositório acessível: https://github.com/JulianDr14/jadyx
+- README descreve **Settings > File manager > Jadyx Portal > Start portal**, acesso por browser na LAN, código de pareamento temporário, limite de tentativas e upload com integridade.
+- Arquivos inspecionados: `src/jadyx/storage/network_portal.cpp`, `network_portal.h` e `src/jadyx/library/portal_library.cpp`.
+- **Licença declarada nos arquivos inspecionados: GPL-3.0-or-later**. A implementação no Spider UWP deve ser escrita de forma independente; **não copiar** trechos, assets, CSS, interface ou dependências sem revisão jurídica e compatibilidade de licença. Sem chaves de Switch, firmware ou formatos Nintendo.
+
+## Portal LAN — etapas que exigem implementação
+- [ ] Servidor HTTP local UWP com capabilities de rede apropriadas, start/stop explícitos, porta e IP reais (não presumidos), somente na LAN.
+- [ ] Pareamento por código aleatório de uso único, expiração breve, limitação de tentativas, status e possibilidade de revogar sessões; não logar códigos em produção.
+- [ ] Upload por chunks com tamanho máximo configurável e backpressure, hash SHA-256, limpeza de temporários após erro, arquivo final via rename atômico; impedir traversal `..`, symlinks/reparse points, paths absolutos, sobrescrita implícita e arquivos fora da pasta autorizada.
+- [ ] Transferências grandes (~5 GiB) sem carregar tudo na RAM; arquivos do usuário não podem ser adicionados ao Git, incluídos no pacote APPX ou enviados para serviços externos.
+- [ ] Confirmação para ações destrutivas, relatório de espaço disponível e mensagens de erro claras para o Xbox e navegador.
+- [ ] Teste manual em rede local PC/celular + Xbox Series S em Developer Mode. O comportamento de localhost do desktop não é evidência de rede no console.
+
+## Implementado nesta rodada (19/11/2026)
+- `uwp/WosLauncherApp.cpp` — **código experimental, ainda não compilado/testado em WindowsStore**: tela XAML construída em código C++/CX, foco de controle, botão Iniciar jogo **desabilitado**, criação de `WebOfShadows` no LocalFolder, navegador de pastas e arquivos próprios, persistência de seleção, botão de teste D3D12 com diagnóstico.
+- `CMakeLists.txt`: alvo opt-in `WOS_BUILD_UWP_LAUNCHER=ON` / `wos_uwp_launcher` separado do host sem interface.
+- GitHub Actions: job WindowsStore x64 para compilar esse novo alvo; **a existência do job não prova compilação**.
+- **Ainda não implementado:** portal LAN real, upload, importação, múltiplas origens USB, cópia/movimentação, remoção, APPX, boot do jogo ou execução em hardware.
+
+## Gates de aceite
+- [ ] Compilar e empacotar launcher UWP x64 com SDK público; conferir APPX no Series S.
+- [ ] Com controle do Xbox, navegar por pastas autorizadas, selecionar e reabrir a mesma pasta após encerrar/reiniciar.
+- [ ] Transferir legalmente um arquivo de teste **sintético** de 5 GiB por LAN com progresso, checksum e falha/reinício, sem exceder RAM. Não é necessário distribuir assets do jogo para demonstrar isso.
+- [ ] Somente então habilitar Iniciar jogo mediante integração PPC/ReXGlue e validação de assets legítimos. Nenhuma alegação de gameplay até teste real.
