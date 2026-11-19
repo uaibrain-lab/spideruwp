@@ -122,3 +122,8 @@
 - Acrescentado teste de regressão para sentinela duplicada; alteração publicada, mas compilação/CTest **não executados** nesta rodada (clone do GitHub indisponível por DNS no container).
 - Pesquisa: mirrors conhecidos continuam sem prova nova de fonte integral licenciada e build reproduzível; nenhuma integração real ReXGlue, UWP x64, D3D12 ou hardware comprovada.
 - Próximo trabalho prioritário: obter checkout compilável, executar CMake/CTest Debug+Release, reproduzir build de runtime ReXGlue e testar AppContainer no Xbox com evidências. G0/G1 bloqueados.
+
+## 2026-11-19 — Rodada 21: testes nativos no CI
+- Commit 33d18ac adiciona três combinações de build/CTest host-only ao workflow existente: Linux Debug, Linux Release e Windows Release (MSVC).
+- Os testes C++ de memória guest e dispatch passam a ser executados automaticamente quando os runners funcionarem; **nenhum resultado de job foi confirmado nesta rodada**.
+- G0/G1 não avançaram: sem código guest integral e licença/build reproduzível; sem execução UWP/D3D12/Series S. Nenhuma alteração em gtauwp.
