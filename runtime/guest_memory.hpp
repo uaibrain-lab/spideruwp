@@ -50,9 +50,12 @@ private:
         return size;
     }
     std::size_t offset(std::uint32_t addr, std::size_t length) const {
-        if (addr < base_ || static_cast<std::uint64_t>(addr) - base_ + length > size_)
+        if (addr < base_) throw std::out_of_range("guest memory access out of bounds");
+        const auto delta = static_cast<std::size_t>(addr - base_);
+        // Subtraction avoids overflowing when length is SIZE_MAX.
+        if (delta > size_ || length > size_ - delta)
             throw std::out_of_range("guest memory access out of bounds");
-        return static_cast<std::size_t>(addr - base_);
+        return delta;
     }
     std::uint64_t read_be(std::uint32_t addr, std::size_t width) const {
         auto i = offset(addr, width);
