@@ -68,7 +68,8 @@ int main() {
     rejected = false; 
     try { dispatch.register_mappings(premature_sentinel, 3); } 
     catch (const std::invalid_argument&) { rejected = true; } 
-    assert(rejected && !dispatch.contains(0x82004000u) && !dispatch.contains(0x82005000u));\n    const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
+    assert(rejected && !dispatch.contains(0x82004000u) && !dispatch.contains(0x82005000u));
+    const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
     dispatch.register_mappings(good_batch, 2);
     assert(dispatch.size() == 2 && dispatch.contains(0x82002000u));
     dispatch.execute(0x82002000u, ctx, backing.data());
