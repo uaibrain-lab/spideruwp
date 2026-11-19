@@ -24,3 +24,28 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Repository baseline (no game files)
         run: python scripts/verify_repo.py
+
+  runtime-cpp:
+    name: C++17 host smoke (${{ matrix.os }}, ${{ matrix.config }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            config: Debug
+          - os: ubuntu-latest
+            config: Release
+          - os: windows-latest
+            config: Release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure host-only C++ tests
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+      - name: Build host-only C++ tests
+        run: cmake --build build --config ${{ matrix.config }} --parallel 2
+      - name: Run CTest (no game assets)
+        run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
