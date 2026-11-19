@@ -187,3 +187,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Verificar execução e logs do job; a presença do workflow não comprova compilação.
 - [ ] Validar device, ROV e orçamento de memória no host UWP x64 e Xbox Series S reais.
 - [ ] Reproduzir runtime ReXGlue e verificar fontes guest completas/licenças antes de G0/G1.
+
+## Rodada 25 — diagnóstico de memória GPU (19/11/2026)
+- [x] Instrumentar probe D3D12 com identificação de adaptador e QueryVideoMemoryInfo (budget/usage LOCAL), sem assumir quota Xbox.
+- [ ] Comprovar compilação Windows pelo CI e executar probe em AppContainer UWP no Xbox Series S com logs reais.
+- [ ] Demonstrar build integral/licenciado de Web of Shadows/ReXGlue e inicialização real; nenhum gate promovido.
