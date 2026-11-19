@@ -254,3 +254,8 @@ G6 Instalação: NÃO INICIADO
 - Busca GitHub de WebOfShadowsRecomp, WOSRECOMP, ReXGlue, WebOfShadowsTools e WiiCompiled-Xbox-UWP realizada; busca de nomes não demonstra integridade, licença ou build reproduzível. Nenhuma nova fonte integral comprovada.
 - Publicação confirmada; **não** há compilação WindowsStore, logs de CI, execução D3D12 em GPU nem teste Series S confirmados nesta rodada. G0–G3 não promovidos.
 - Próximo: obter log real do job WindowsStore, corrigir erro de compilação se existir, empacotar host UWP e executar no Xbox; continuar auditoria de licença e fonte completa do ReXGlue/guest.
+
+## 2026-11-19 — UWP event handle and diagnostic isolation
+- `runtime/d3d12_execution_smoke.cpp`: trocado `CreateEventW` por `CreateEventExW` com direitos `EVENT_MODIFY_STATE | SYNCHRONIZE`, visando APIs disponíveis no AppContainer. O caminho UWP deixa de referenciar `stdout`, mantendo `OutputDebugStringA`.
+- Commit de código: `2f29193`. Alteração revisada estaticamente; **MSVC WindowsStore, pacote APPX e execução no Series S não foram testados nesta rodada**. Nenhum gate de gameplay avançou.
+- Bloqueio prioritário: obter logs reais do build WindowsStore x64 e fonte completa/licenciável de Web of Shadows; arquivos de ISO/XEX do usuário devem permanecer locais e fora do Git.
