@@ -78,3 +78,7 @@
 - Testes estendidos para zero-copy, coerência com buffer externo, overlap e falhas por ponteiro nulo.
 - Compilação/teste C++17 Linux x64 com GCC, -Wall -Wextra -Werror e ASan/UBSan: GUEST_MEMORY_TEST_OK.
 - Nenhum código recompilado do jogo foi executado; nenhuma compilação UWP, D3D12 ou validação no Xbox.
+
+## 2026-11-18 — Rodada 12
+- Novo runtime/recomp_dispatch.hpp e teste: mapeamento e execução de função C++ com ABI de assinatura equivalente ao ReXGlue, memória guest big-endian compartilhada.
+- Publicado no GitHub; testes não executados nesta rodada, nenhuma execução do jogo/UWP comprovada.
