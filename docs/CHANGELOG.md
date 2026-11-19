@@ -160,3 +160,8 @@
 - O smoke D3D12 agora testa transferência real de dados pela GPU entre heaps UPLOAD, DEFAULT e READBACK, incluindo barrier e validação de 256 bytes após fence.
 - Workflow Windows compila o novo alvo junto ao probe ROV. Commits ad7f2f0 e 48200d2.
 - Fonte publicada; build e execução não confirmados. Nenhum teste Xbox, renderização ou gameplay.
+
+## 2026-11-19 — Rodada 29: renderização offscreen D3D12
+- Novo teste de clear RGBA8 em render target 16x16, cópia texture->readback e verificação pixel a pixel após fence. Commit 8a8afed.
+- Sem assets comerciais, sem SDK proprietário, sem modificação de gtauwp.
+- Fonte publicada; build MSVC, execução GPU, UWP e Series S ainda não comprovados. Não é gameplay nem apresentação de frames.
