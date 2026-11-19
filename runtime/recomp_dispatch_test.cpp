@@ -82,6 +82,14 @@ int main() {
     try { dispatch.register_mappings(zero_callable, 2); }
     catch (const std::invalid_argument&) { rejected = true; }
     assert(rejected && !dispatch.contains(0x82006000u) && dispatch.size() == 1);
+    // Duplicate sentinels are malformed; reject without partial publication.
+    const Mapping duplicate_sentinel[] = {
+        {0x82007000u, increment}, {0, nullptr}, {0, nullptr}
+    };
+    rejected = false;
+    try { dispatch.register_mappings(duplicate_sentinel, 3); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected && !dispatch.contains(0x82007000u) && dispatch.size() == 1);
     const Mapping good_batch[] = {{0x82002000u, increment}, {0, nullptr}};
     dispatch.register_mappings(good_batch, 2);
     assert(dispatch.size() == 2 && dispatch.contains(0x82002000u));
