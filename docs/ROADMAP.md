@@ -230,3 +230,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Obter logs e resultado dos dois jobs Windows; corrigir falhas comprovadas e gerar pacote APPX/MSIX instalável.
 - [ ] Executar em Series S Developer Mode e registrar resultados de GPU/readback, ROV e orçamento de memória.
 - [ ] Reproduzir fonte guest integral e runtime ReXGlue licenciado; nenhuma aprovação de gate do jogo.
+
+## Rodada 32 — diagnóstico unificado em AppContainer (19/11/2026)
+- [x] Consultar ROV e budget LOCAL no mesmo adapter do smoke GPU, e enviar logs de resultados/falhas para OutputDebugStringA no host UWP.
+- [ ] Compilar em MSVC WindowsStore e confirmar que as APIs usadas são permitidas; código publicado não comprova build.
+- [ ] Empacotar, instalar e executar em Xbox Series S; guardar logs reais de ROV, budget, readback e offscreen clear.
+- [ ] Compilar ReXGlue real e integrar fonte guest reconstruível com licença verificada antes de alegar execução do jogo.
