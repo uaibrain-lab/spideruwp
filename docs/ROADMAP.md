@@ -210,3 +210,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Adicionar compilação do teste de readback ao job Windows SDK.
 - [ ] Obter logs reais do job Windows e executar o teste numa GPU D3D12; não confundir compilação com execução.
 - [ ] Implementar render target offscreen e host UWP x64, testar no Xbox; integrar ReXGlue somente com fonte íntegra/licença validada.
+
+## Rodada 29 — frame offscreen (19/11/2026)
+- [x] Implementar ClearRenderTargetView em textura 16x16 RGBA8 e verificar pixels por CopyTextureRegion/readback após fence.
+- [ ] Confirmar compilação MSVC do alvo atualizado e execução com D3D12_OFFSCREEN_CLEAR_OK em GPU de hardware.
+- [ ] Criar host AppContainer UWP x64, executar diagnóstico no Xbox Series S, verificar ROV, orçamento de memória e apresentação real em swapchain.
+- [ ] Integrar ReXGlue com código fonte íntegro, licença verificada e build reproduzível; testes gráficos isolados não substituem runtime de Web of Shadows.
