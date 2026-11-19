@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 int main() {
@@ -29,6 +30,15 @@ int main() {
     assert(caught);
     caught = false;
     try { mem.copy_out(0x82000000u, nullptr, 1); } catch (const std::invalid_argument&) { caught = true; }
+    assert(caught);
+    // A huge transfer length must be rejected before pointer arithmetic.
+    caught = false;
+    try { mem.copy_in(0x82000001u, nullptr, std::numeric_limits<std::size_t>::max()); }
+    catch (const std::out_of_range&) { caught = true; }
+    assert(caught);
+    caught = false;
+    try { mem.copy_out(0x82000001u, nullptr, std::numeric_limits<std::size_t>::max()); }
+    catch (const std::out_of_range&) { caught = true; }
     assert(caught);
     std::vector<std::uint8_t> external(128, 0);
     wos::GuestMemory borrowed(0x90000000u, external.data(), external.size());
