@@ -143,3 +143,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Executar teste isolado equivalente C++17/UBSan em Linux x64 (`DISPATCH_SENTINEL_TEST_OK`).
 - [ ] Executar CMake/CTest completo em checkout real; integrar dispatcher do SDK ReXGlue, sem manter implementação paralela na produção.
 - [ ] Obter fonte integral e licença verificável de Web of Shadows; validar build x64 antes de UWP/D3D12.
+
+## Rodada 17 — desbloqueio do teste de dispatch (19/11/2026)
+- [x] Corrigir `\\n` literais no teste C++ de sentinela, que impediam compilação do arquivo completo.
+- [ ] Executar CMake/CTest completo com logs de compilação; correção publicada não equivale a teste executado.
+- [ ] Compilar integração real ReXGlue e obter fonte íntegra licenciável de Web of Shadows; G0/G1 não aprovados.
