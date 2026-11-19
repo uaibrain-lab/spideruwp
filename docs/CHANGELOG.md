@@ -171,3 +171,8 @@
 - Smoke agora exporta função reutilizável e diagnostica remoção de dispositivo em erros de GPU; main desktop preservado.
 - Alvo CMake WindowsStore/MSVC C++/CX opcional. Código publicado, **sem compilação, pacote, deploy ou execução UWP/Series S comprovados**.
 - Fonte integral/licença/build de Web of Shadows e integração ReXGlue ainda bloqueiam execução do jogo.
+
+## 2026-11-19 — Rodada 31: correção de sintaxe C++ e build WindowsStore
+- Corrigidos três tokens literais de escape indevidos no smoke D3D12 que impediam parsing/compilação.
+- Adicionado job CI `uwp-host-compile` (WindowsStore, Visual Studio 2022, x64) para compilar o host CoreApplication real sem jogo ou dados comerciais.
+- Commits 42f08c7 e df573f3. Publicação verificada; CI, compilação MSVC/UWP, instalação e execução em hardware ainda não confirmados. G0–G3 não promovidos.
