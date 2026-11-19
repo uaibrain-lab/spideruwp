@@ -241,3 +241,9 @@ G6 Instalação: NÃO INICIADO
 - Workflow agora possui job `uwp-host-compile` que configura gerador Visual Studio 2022 WindowsStore x64 e compila `wos_uwp_probe` sem executar ou instalar. Commit df573f3.
 - Evidência desta rodada: commits de correção e workflow publicados via GitHub; NÃO houve confirmação de conclusão de jobs nem compilação UWP/MSVC, empacotamento, hardware ou gameplay. O job pode revelar novos problemas de toolchain/manifesto.
 - G0/G1 bloqueados por fonte integral/licenças do jogo; G2/G3 continuam sem validação. Próximo: obter resultado do job, corrigir erros concretos, criar manifesto de pacote, testar AppContainer no Series S e integrar ReXGlue real somente com fonte legítima verificável.
+
+## Rodada 32 — telemetria D3D12 visível no host UWP (19/11/2026)
+- Atualizado `runtime/d3d12_execution_smoke.cpp`: o mesmo dispositivo/adapter usados no teste de GPU agora consultam `D3D12_FEATURE_D3D12_OPTIONS` (ROV) e `IDXGIAdapter3::QueryVideoMemoryInfo` (budget/usage LOCAL). O resultado, erros HRESULT, mismatch e sucesso de readback são espelhados via `OutputDebugStringA`, permitindo observação no debugger AppContainer mesmo sem stdout. `stdout` é opcional.
+- Commits de implementação/correção: `5c7e193`, `46f3cdb`, `ff8f8d8`, `f33158a`. Foi corrigida imediatamente a codificação de escapes de C++ introduzida na primeira edição; código final revisado textualmente pela API GitHub.
+- **Validação:** publicação no GitHub confirmada; NÃO houve compilação MSVC/UWP, execução em GPU/Series S ou leitura de logs de hardware. DXGI LOCAL não representa quota estática UWP. O teste de GPU ainda não é renderer do jogo. G0–G3 não aprovados.
+- **Próximo:** confirmar compilação WindowsStore e compatibilidade `OutputDebugStringA`/DXGI em AppContainer, instalar pacote assinado no Series S, coletar ROV, budget, readback e pixels. ReXGlue/fonte guest integral seguem bloqueios para Web of Shadows.
