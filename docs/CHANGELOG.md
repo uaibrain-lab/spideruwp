@@ -191,3 +191,10 @@
 - Substituído `CreateEventW` por `CreateEventExW` no teste de fence D3D12, usando direitos mínimos de espera e sinalização.
 - Compilação do host UWP não acessa `stdout`; diagnósticos continuam em `OutputDebugStringA`.
 - Commit `2f29193`; alteração não compilada nem executada em WindowsStore/Series S nesta rodada. Nenhum arquivo comercial incluído.
+
+
+## 2026-11-19 — Rodada 34: arquivo Xbox 360 real analisado sem publicação
+- `default.xex` de Web of Shadows entregue no chat foi lido **apenas no ambiente de trabalho**, com formato XEX2, Title ID `41560815` e Media ID `638BF87A` confirmados.
+- Identificados entry point `0x82B15E38`, imagem base `0x82000000`, 16 MiB de imagem declarada, stack 320 KiB, **439 entradas de importação** (319 xboxkrnl.exe, 120 xam.xex) e metadados de compressão basic/criptografia.
+- Criados e publicados leitor de cabeçalho `scripts/inspect_xex.py` e 8 regressões sintéticas em `tests/test_inspect_xex.py`; todos os 8 testes passaram na execução local, assim como a leitura da mídia fornecida. Nenhum byte comercial, chave, executável ou asset foi versionado.
+- **Não** houve descompressão/descriptografia, código PowerPC convertido em C++, build do runtime original, compilação UWP nem execução em Series S. Próximo gate: carregamento e recompilação real com toolchain e runtime licenciados.
