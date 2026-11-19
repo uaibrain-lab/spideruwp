@@ -54,3 +54,20 @@ if(WOS_BUILD_UWP_PROBE_HOST)
   target_compile_definitions(wos_uwp_probe PRIVATE WOS_D3D12_NO_DESKTOP_MAIN)
   target_link_libraries(wos_uwp_probe PRIVATE d3d12 dxgi windowsapp)
 endif()
+
+
+# Experimental *visible* UWP launcher. Builds separately from the headless probe.
+# XAML controller-navigable UI, app-local file browser + persisted game location;
+# "Play" remains disabled until a real game runtime exists.
+option(WOS_BUILD_UWP_LAUNCHER "Build experimental UWP XAML game launcher" OFF)
+if(WOS_BUILD_UWP_LAUNCHER)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore" OR NOT MSVC)
+    message(FATAL_ERROR "UWP launcher requires MSVC and CMAKE_SYSTEM_NAME=WindowsStore")
+  endif()
+  add_executable(wos_uwp_launcher WIN32
+    uwp/WosLauncherApp.cpp runtime/d3d12_execution_smoke.cpp)
+  target_compile_features(wos_uwp_launcher PRIVATE cxx_std_17)
+  set_source_files_properties(uwp/WosLauncherApp.cpp PROPERTIES COMPILE_OPTIONS "/ZW")
+  target_compile_definitions(wos_uwp_launcher PRIVATE WOS_D3D12_NO_DESKTOP_MAIN)
+  target_link_libraries(wos_uwp_launcher PRIVATE d3d12 dxgi windowsapp)
+endif()
