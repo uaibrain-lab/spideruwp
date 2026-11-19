@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.16)
+project(wos_runtime_smoke LANGUAGES CXX)
+
+# Host-only tests for portable runtime primitives. Not a Web of Shadows build.
+include(CTest)
+if(BUILD_TESTING)
+  foreach(name IN ITEMS guest_memory recomp_dispatch)
+    add_executable(wos_${name}_test runtime/${name}_test.cpp)
+    target_compile_features(wos_${name}_test PRIVATE cxx_std_17)
+    if(MSVC)
+      target_compile_options(wos_${name}_test PRIVATE /W4 /WX)
+    else()
+      target_compile_options(wos_${name}_test PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME wos_${name} COMMAND wos_${name}_test)
+  endforeach()
+endif()
