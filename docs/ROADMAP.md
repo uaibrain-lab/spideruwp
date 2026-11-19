@@ -170,3 +170,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Verificar jobs iniciados e logs, não considerar a existência do workflow como teste aprovado.
 - [ ] Demonstrar build reproduzível de ReXGlue real e árvore guest integral/licenciada; G0/G1 bloqueados.
 - [ ] Validar host UWP x64, D3D12/ROV e memória no Xbox Series S real, sem inferir gameplay.
+
+## Rodada 22 — instrumentação real de D3D12/ROV (19/11/2026)
+- [x] Adicionar probe C++ nativo com Windows SDK público para device de hardware D3D12 e suporte ROV, com opção CMake desligada por padrão.
+- [ ] Compilar e executar em Windows x64 com logs do adaptador e resultado ROV; código publicado não é teste executado.
+- [ ] Integrar probe a um host UWP AppContainer real e executar em Xbox Series S, medindo memória e capabilities; **não extrapolar de Win32 para UWP**.
+- [ ] Obter fonte integral/licenciada de runtime Web of Shadows e reproduzir build; G0/G1 continuam bloqueados.
