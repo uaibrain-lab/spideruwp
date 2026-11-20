@@ -53,6 +53,10 @@ if ($hasPatch) {
  }
  $analysisXex = $patchedXex
 }
+# Reject ambiguous configurations: patch_file_path without patched_file_path is unsupported.
+if (-not $hasPatch -and [regex]::IsMatch($main.Groups[1].Value, '(?m)^\s*patched_file_path\s*=')) {
+ throw 'TOML has patched_file_path without patch_file_path; refuse ambiguous analysis target.'
+}
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 foreach ($path in @($Xex,$analysisXex,$switchFile,$outDir)) {
  $relative = [IO.Path]::GetFullPath($path)
