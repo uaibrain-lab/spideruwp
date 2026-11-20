@@ -69,6 +69,13 @@ public:
     }
     // Once the guest starts, the registry is immutable.
     void freeze() { frozen_ = true; }
+    // Gate for generated import manifests: never freeze a partial or empty set.
+    // The caller must supply the independently extracted complete manifest.
+    bool freeze_if_complete(const std::vector<ImportKey>& required) {
+        if (frozen_ || !covers(required)) return false;
+        frozen_ = true;
+        return true;
+    }
     bool frozen() const { return frozen_; }
     ImportFunction resolve(const std::string& library, std::uint16_t ordinal) const {
         std::string name;
