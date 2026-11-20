@@ -271,3 +271,8 @@
 
 ## 2026-11-20 — HTTP framing regression
 - Reject early CRLFCRLF with trailing header injection, duplicate Host/Authorization/Connection, and missing Host in the standalone upload preflight; regression tests added. Commits 6ff6008, 166d5b1. Not executed in this run; no server or game runtime validated.
+
+## Files agent — 20/11/2026: fail-closed upload promotion gate
+- Added `src/uwp/files/upload_commit_gate.h` and regression test to both projects independently; CMake/CTest target added. Policy rejects zero total, incomplete byte count, missing/mismatched SHA-256 evidence, missing durable flush and unverified destination before promotion. Includes >5 GiB and UINT64_MAX synthetic cases.
+- Executed standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test locally: `UPLOAD_COMMIT_GATE_OK`. **Not** a full repository checkout/CTest, WindowsStore build or Xbox test.
+- This is a pure policy gate, **not** a SHA-256 implementation, filesystem adapter, atomic rename, HTTP listener or proof of verified evidence. Do not trust booleans supplied by clients; only the server-side trusted storage/hash adapter may populate them. Next: integrate SHA-256 + durable Windows/UWP handles, reparse-safe containment and atomic promotion, then LAN listener.
