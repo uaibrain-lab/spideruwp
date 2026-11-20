@@ -364,3 +364,8 @@
 - Teste não executado nesta rodada; não houve build do jogo, UWP ou execução no Xbox. Apenas `uaibrain-lab/spideruwp` foi alterado.
 
 - 2026-11-20 Files: file_action_gate.h, file_action_gate_test.cpp e alvo CTest adicionados; teste equivalente GCC C++17 passou isoladamente. Sem integração UWP/HTTP.
+
+## 2026-11-20 — ponteiro guest verificado
+- `runtime/guest_memory.hpp`: nova tradução zero-copy de endereço PPC 32-bit para ponteiro host, rejeitando intervalos fora da região emprestada.
+- `runtime/guest_memory_test.cpp`: regressões de alias, const, span vazio, overflow e fronteira `0xffffffff`.
+- Commits `00d5514` e `2d52693`. **Sem execução de CTest ou compilação MSVC/UWP**: DNS impediu clone privado no container. Não é integração ReXGlue nem execução de Web of Shadows.
