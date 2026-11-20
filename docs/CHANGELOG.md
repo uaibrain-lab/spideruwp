@@ -358,3 +358,7 @@
 - `windows_durable_stage.h` ganhou `verify_and_close(total,digest)` que verifica pelo HANDLE original e, após flush/close, marca `verified_for_promotion()`. Hash divergente/falha de leitura poison da sessão; fechamento antigo não permite a marcação.
 - GCC C++17: CTest Debug 1/1, Release 1/1, ASan/UBSan `VERIFY_OPEN_STAGE_TEST_OK` no **workspace isolado**. Nenhuma compilação Windows/MSVC, execução WindowsStore, pacote Xbox nem portal HTTP de ponta a ponta foi verificada.
 - Continua pendente ancestry segura, contenção por handle, digest de origem confiável, rename atômico e testes Xbox. Não modificar runtime do jogo ou incluir arquivos comerciais.
+
+## 2026-11-20 — regressão de limite PPC de 32 bits
+- Acrescentado teste para último endereço guest `0xffffffff` com backing externo e operações de 16 bits/cópia que ultrapassam o fim do espaço de endereçamento (commit `8b45a9c`).
+- Teste não executado nesta rodada; não houve build do jogo, UWP ou execução no Xbox. Apenas `uaibrain-lab/spideruwp` foi alterado.
