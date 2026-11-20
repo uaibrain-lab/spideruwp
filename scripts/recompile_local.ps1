@@ -40,8 +40,21 @@ $outDir = Get-MainPath 'out_directory_path'
 if (-not [string]::Equals($configXex, $Xex, [StringComparison]::OrdinalIgnoreCase)) {
  throw "TOML file_path does not match the SHA-verified XEX. Config: $configXex; input: $Xex"
 }
+# XenonRecomp applies an optional XEXP patch and can write patched_file_path.
+# XenonAnalyse must analyze the SAME image that XenonRecomp recompiles.
+$hasPatch = [regex]::IsMatch($main.Groups[1].Value, '(?m)^\\s*patch_file_path\\s*=')
+$analysisXex = $Xex
+if ($hasPatch) {
+ $patchFile = Get-MainPath 'patch_file_path'
+ $patchedXex = Get-MainPath 'patched_file_path'
+ if (-not (Test-Path -LiteralPath $patchFile -PathType Leaf)) { throw "Configured XEXP patch missing: $patchFile" }
+ if (-not (Test-Path -LiteralPath $patchedXex -PathType Leaf)) {
+  throw "XEXP configured but patched XEX is absent: $patchedXex. Generate it with the upstream patching workflow before XenonAnalyse; analyzing the unpatched XEX would produce incorrect jump tables."
+ }
+ $analysisXex = $patchedXex
+}
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-foreach ($path in @($Xex,$switchFile,$outDir)) {
+foreach ($path in @($Xex,$analysisXex,$switchFile,$outDir)) {
  $relative = [IO.Path]::GetFullPath($path)
  if ($relative.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
      [string]::Equals($relative, $repoRoot, [StringComparison]::OrdinalIgnoreCase)) {
@@ -49,7 +62,7 @@ foreach ($path in @($Xex,$switchFile,$outDir)) {
  }
 }
 Write-Host "Verified XEX SHA256: $hash"
-Write-Host "XenonAnalyse: $XenonAnalyse `"$Xex`" `"$switchFile`""
+Write-Host "XenonAnalyse: $XenonAnalyse `"$analysisXex`" `"$switchFile`""
 Write-Host "XenonRecomp: $XenonRecomp `"$Config`" `"$PpcContext`""
 Write-Host "Output C++ directory: $outDir"
 if (-not $Run) { Write-Host 'DRY RUN ONLY. Add -Run to execute both upstream tools.'; return }
@@ -57,7 +70,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $switchFile) | Out
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Push-Location $root
 try {
- & $XenonAnalyse $Xex $switchFile
+ & $XenonAnalyse $analysisXex $switchFile
  if ($LASTEXITCODE -ne 0) { throw "XenonAnalyse failed: exit $LASTEXITCODE" }
  if (-not (Test-Path -LiteralPath $switchFile -PathType Leaf)) { throw "XenonAnalyse did not create $switchFile" }
  & $XenonRecomp $Config $PpcContext
