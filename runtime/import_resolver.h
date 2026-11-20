@@ -72,7 +72,16 @@ public:
     // Gate for generated import manifests: never freeze a partial or empty set.
     // The caller must supply the independently extracted complete manifest.
     bool freeze_if_complete(const std::vector<ImportKey>& required) {
-        if (frozen_ || !covers(required)) return false;
+        if (frozen_ || required.empty()) return false;
+        std::unordered_set<ImportKey, ImportKeyHash> unique;
+        for (const auto& item : required) {
+            std::string normalized;
+            if (!canonical_library(item.library, normalized)) return false;
+            ImportKey key{std::move(normalized), item.ordinal};
+            // A repeated entry cannot count as independent manifest evidence.
+            if (!unique.insert(key).second || functions_.find(key) == functions_.end())
+                return false;
+        }
         frozen_ = true;
         return true;
     }
