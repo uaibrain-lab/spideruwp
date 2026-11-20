@@ -293,3 +293,9 @@
 - Added regression assertions for failed and successful freeze. Commits `09e97f4` and `4c25b65` (spideruwp only).
 - **Tests not executed**: private repository clone unavailable in container (DNS); GitHub commits are not evidence of build success. The caller must supply a genuinely complete independently verified XEX import manifest; this API does not establish its completeness.
 - Next: run CMake/CTest Debug and Release on a real checkout, audit source/licensing and ReXGlue ABI, then prove WindowsStore x64/D3D12 on hardware. No gameplay or Xbox runtime validation.
+
+## Files agent — 2026-11-20: staged-file SHA-256 verification
+- Added `src/uwp/files/verify_staged_file.h` and a synthetic regression test. A closed staging file is read in bounded 64 KiB chunks, hashed server-side with the existing incremental SHA-256, and compared against a supplied expected digest and exact uint64 byte count. Missing, truncated, oversized and mismatched files fail closed. CMake/CTest target registered.
+- GitHub source publication confirmed; **CTest, MSVC/WindowsStore x64 and Xbox execution NOT performed in this round**. The test source has not been executed yet.
+- The expected digest must come from an authenticated trusted transfer manifest, not untrusted claims. This verifier does not secure path opening, prevent reparse-point races, guarantee durable writes, perform atomic rename or provide HTTP. Never expose it as a secure LAN upload path without a Windows handle-based adapter.
+- Next: execute full checkout CTest, use handle-based WindowsStore storage with exclusive creation/reparse checks and FlushFileBuffers, then integrate trusted digest verification with the promotion gate.
