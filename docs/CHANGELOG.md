@@ -242,3 +242,7 @@
 - Adicionado `runtime/import_resolver_test.cpp` cobrindo resolução, dispatch, duplicatas, nomes malformados, imports ausentes e imutabilidade; registrado no CMake/CTest como `wos_import_resolver`.
 - Commits: `76188cb`, `d73a8ea`, `e622f42`, `26738b7`. **Não foi executada compilação ou CTest nesta rodada**; o teste deve passar em CI antes de ser considerado validado.
 - Próxima ação prática: conectar o mapa real de ordinais do XEX fornecido localmente à tabela de implementações verificadas, adicionar adaptadores de ABI PPC para chamadas reais e executar o host WindowsStore x64. Não tratar o registry vazio como compatibilidade nem criar stubs que falsifiquem cobertura. Fonte completa de recompilação, build do jogo e testes no Series S continuam pendentes.
+
+
+## 2026-11-20 — Files staging prototype
+- Added `uwp/files/staging_file.h` and `staging_file_test.cpp`, CTest target. Isolated Linux GCC C++17 synthetic test passed; production UWP/LAN security and crash durability remain unimplemented.
