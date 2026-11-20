@@ -487,3 +487,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added `src/uwp/files/upload_quota_lease.h` and `upload_quota_lease_test.cpp` plus CTest registration. Move-only RAII reservation releases quota on scope exit, cancellation/reset and move-assignment, preventing leaks in ordinary error paths; synthetic 6 GiB reservation covered.
 - Compiled and ran equivalent standalone C++17 source with Linux GCC `-O2 -Wall -Wextra -Werror`: `UPLOAD_QUOTA_LEASE_OK`. Not a checkout-wide CTest, WindowsStore x64 build, or Xbox test.
 - Caller must serialize access and ensure quota outlives leases. Not integrated into HTTP/storage; no actual disk-space measurement, persistent crash recovery, LAN service, or game execution. Next: safe handle-based staging and trusted disk budget accounting.
+
+## Gate imediato 20/11
+- [x] Corrigir detecção de `patch_file_path` na proteção de análise XEXP (commit `c75be82`).
+- [ ] Validar script em PowerShell 5.1 e gerar jump tables reais com XenonAnalyse.
+- [ ] Compilar XenonRecomp com Clang 18+ e gerar/compilar C++ real da mídia privada.
+- [ ] Validar 33 switch sites potencialmente incorretos antes de considerar boot funcional (referência OldestBen/WOSRECOMP).
