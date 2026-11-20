@@ -351,3 +351,8 @@ G6 Instalação: NÃO INICIADO
 ## 2026-11-20 — HTTP framing hardening
 - `http_upload_preflight.h`: rejects premature blank lines with trailing injected headers; requires one Host header and rejects duplicate Host, Authorization and Connection headers. Tests added in `http_upload_preflight_test.cpp`.
 - Published only to spideruwp (6ff6008, 166d5b1). **Not compiled or executed in this run**; no HTTP listener, authenticated transport, UWP build, or Xbox gameplay demonstrated.
+
+## Files agent — 20/11/2026: fail-closed upload promotion gate
+- Added `src/uwp/files/upload_commit_gate.h` and regression test to both projects independently; CMake/CTest target added. Policy rejects zero total, incomplete byte count, missing/mismatched SHA-256 evidence, missing durable flush and unverified destination before promotion. Includes >5 GiB and UINT64_MAX synthetic cases.
+- Executed standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test locally: `UPLOAD_COMMIT_GATE_OK`. **Not** a full repository checkout/CTest, WindowsStore build or Xbox test.
+- This is a pure policy gate, **not** a SHA-256 implementation, filesystem adapter, atomic rename, HTTP listener or proof of verified evidence. Do not trust booleans supplied by clients; only the server-side trusted storage/hash adapter may populate them. Next: integrate SHA-256 + durable Windows/UWP handles, reparse-safe containment and atomic promotion, then LAN listener.
