@@ -445,3 +445,8 @@ G6 Instalação: NÃO INICIADO
 - Adicionadas regressões de endereço final `0xffffffff` com backing externo e rejeição de leitura/cópia que atravessa o limite de 32 bits (commit `8b45a9c`).
 - Alteração publicada; **não foi executada compilação/CTest nesta rodada**. Sem evidência nova de fonte integral/licenciada, build do jogo, UWP x64, D3D12 ou teste no Series S. G0–G5 permanecem não aprovados.
 - Próximo: executar CMake/CTest em checkout completo e obter build real de ReXGlue com código guest integral antes de alegar runtime do jogo.
+
+## Files agent — 2026-11-20: gerenciador, pré-validação de ações
+- `src/uwp/files/file_action_gate.h` e teste C++17 isolado: recusa caminhos relativos com traversal, separadores Windows, caracteres perigosos, destino existente, movimentação de pasta para seu descendente e exclusão/movimentação sem confirmação; CTest registrado.
+- Fixture equivalente executada em Linux com GCC `-std=c++17 -Wall -Wextra -Werror -O2`: `FILE_ACTION_GATE_OK`. Código publicado no GitHub; **CTest do checkout, MSVC/WindowsStore e Xbox não executados**.
+- Política somente lexical; ainda não cobre nomes reservados Windows, Unicode normalizado, symlinks/reparse, TOCTOU ou I/O. **Não conectar diretamente a input LAN**. Próximo: substituir validação lexical por resolução segura sob handles de pasta autorizados e ligar à interface de controle. Iniciar jogo continua desabilitado.
