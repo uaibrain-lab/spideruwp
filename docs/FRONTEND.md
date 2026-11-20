@@ -158,3 +158,9 @@
 - Added `src/uwp/files/upload_quota_lease.h` and `upload_quota_lease_test.cpp` plus CTest registration. Move-only RAII reservation releases quota on scope exit, cancellation/reset and move-assignment, preventing leaks in ordinary error paths; synthetic 6 GiB reservation covered.
 - Compiled and ran equivalent standalone C++17 source with Linux GCC `-O2 -Wall -Wextra -Werror`: `UPLOAD_QUOTA_LEASE_OK`. Not a checkout-wide CTest, WindowsStore x64 build, or Xbox test.
 - Caller must serialize access and ensure quota outlives leases. Not integrated into HTTP/storage; no actual disk-space measurement, persistent crash recovery, LAN service, or game execution. Next: safe handle-based staging and trusted disk budget accounting.
+
+
+## Files agent — 2026-11-20: concurrent reservation budget
+- Added `src/uwp/files/concurrent_upload_budget.h` and independent regression `concurrent_upload_budget_test.cpp`. Mutex serializes capacity/reservation updates; move-only leases release reservations on scope exit; shared ownership prevents use-after-free when the budget owner is destroyed before a lease. 64-bit synthetic 6 GiB and UINT64_MAX boundaries, capacity shrink and 12-thread contention are covered in test source.
+- Registered CMake/CTest target with Threads::Threads. **Source and CMake published to GitHub; test execution, integrated CTest, WindowsStore x64 build and Xbox validation NOT performed in this run.** This is per-process accounting only, not actual filesystem free-space enforcement or crash recovery.
+- Next: trusted free-space probing with reserve margin; wire reservation to durable staging, cancellation and HTTP sessions; reconcile persisted staged files on startup. Keep Start Game disabled until real game runtime.
