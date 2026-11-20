@@ -369,3 +369,6 @@
 - `runtime/guest_memory.hpp`: nova tradução zero-copy de endereço PPC 32-bit para ponteiro host, rejeitando intervalos fora da região emprestada.
 - `runtime/guest_memory_test.cpp`: regressões de alias, const, span vazio, overflow e fronteira `0xffffffff`.
 - Commits `00d5514` e `2d52693`. **Sem execução de CTest ou compilação MSVC/UWP**: DNS impediu clone privado no container. Não é integração ReXGlue nem execução de Web of Shadows.
+
+## 2026-11-20
+- Added guarded Windows PowerShell entrypoint scripts/recompile_local.ps1 for private user-owned XEX; SHA-256 gate, prerequisite checks and opt-in XenonRecomp command. Not run against game media; no generated code or runtime build claimed.
