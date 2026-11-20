@@ -292,3 +292,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Extended existing filename regression binary to cover chunk cases. Spider UWP also replaces `assert` with always-active `CHECK` so Release/NDEBUG cannot silently bypass tests.
 - GitHub commits confirm publication, **not execution**: no CTest or WindowsStore x64 build run in this agent environment. Validation is not yet wired to an HTTP handler; no LAN server, authentication, file I/O, disk quota, reparse-point checks, streaming or Xbox deployment claimed.
 - Next: implement authenticated handler + staging file with safe open/append and atomic promotion, wire this validator before writes, execute CTest and hardware tests.
+
+## Rodada 38 — validação prévia de inventário (19/11/2026)
+- [x] Adicionar validador de proveniência e consistência para JSON de importações de XEX2 com oito testes sintéticos.
+- [ ] Executar testes no CI e obter mapa de ordinais real, não apenas totais por biblioteca.
+- [ ] Compilar guest/runtime completo e host WindowsStore x64; validar D3D12, orçamento de memória e execução em hardware.
