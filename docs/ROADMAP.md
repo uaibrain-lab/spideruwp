@@ -538,3 +538,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - XEX original revalidado localmente: 14.528.512 bytes, XEX2, Title ID `41560815`, Media ID `638BF87A`, SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`.
 - Limitação: sem PowerShell nem binários XenonAnalyse/XenonRecomp neste ambiente; script alterado não foi executado em Windows; nenhum C++ do jogo gerado/compilado ou boot comprovado.
 - Próximo gate: obter toolchain open source compilada e imagem PPC utilizável, executar análise+codegen em host apropriado e compilar C++ gerado fora do Git.
+
+
+## Files agent — 2026-11-20: durable progress quota release
+- Added `ConcurrentUploadBudget::Lease::release_written(uint64_t)` to both independent projects. Only a trusted storage adapter may call it after a successful durable flush; it atomically decreases the lease and aggregate outstanding quota, so subsequent free-volume snapshots do not double-count bytes already on disk. Zero, excessive and post-reset calls fail without mutation.
+- Added `src/uwp/files/upload_durable_progress_test.cpp` and CMake/CTest target. Standalone equivalent GCC C++17 `-O2 -Wall -Wextra -Werror -pthread` test passed locally (`PROGRESS_LEASE_OK`). **Committed test target not executed in checkout; WindowsStore x64 and Xbox not tested.**
+- Remaining: connect the method to trusted Windows/UWP durable staging (FlushFileBuffers), enforce handle-based reparse-safe containment, cross-process accounting, recovery and HTTP authenticated session. Never treat client-reported offsets as durable evidence. Portal LAN and Start Game remain disabled.
