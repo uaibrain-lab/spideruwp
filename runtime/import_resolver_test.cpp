@@ -48,7 +48,18 @@ int main() {
     check(missing[1] == wos::ImportKey{"xam.xex", 8}, "second missing ordinal");
     check(missing[2] == wos::ImportKey{"bad/path", 1}, "invalid library remains missing");
     check(!resolver.covers({{"xam.xex", 1}, {"bad/path", 1}}), "invalid import cannot pass coverage");
-    resolver.freeze();
+    check(!resolver.freeze_if_complete({}), "empty manifest cannot freeze");
+    check(!resolver.frozen(), "empty manifest leaves registry mutable");
+    check(!resolver.freeze_if_complete({{"xboxkrnl.exe", 42}, {"xam.xex", 9}}),
+          "missing ordinal blocks freeze");
+    check(!resolver.frozen(), "incomplete manifest leaves registry mutable");
+    check(!resolver.freeze_if_complete({{"xam.xex", 1}, {"bad/path", 1}}),
+          "invalid library blocks freeze");
+    check(resolver.freeze_if_complete({{"XBOXKRNL.EXE", 42},
+                                      {"xam.xex", 1}, {"xam.xex", 2}}),
+          "complete manifest freezes registry");
+    check(!resolver.freeze_if_complete({{"xam.xex", 1}}),
+          "repeated freeze request rejected");
     check(resolver.frozen(), "frozen state");
     check(!resolver.register_implementation("xam.xex", 3, implemented), "immutable after freeze");
     check(resolver.implemented_count() == 3, "registered count");
