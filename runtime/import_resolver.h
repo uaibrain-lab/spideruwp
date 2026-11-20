@@ -1,7 +1,7 @@
 #pragma once
 // Portable, fail-closed ordinal resolver for an eventual generated PPC guest.
 // This registry does not implement xboxkrnl/xam calls and never treats a stub as coverage.
-#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
