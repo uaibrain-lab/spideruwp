@@ -51,6 +51,31 @@ class ImportCoverageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.evaluate(self.metadata, self.manifest)
 
+
+    def test_case_colliding_manifest_libraries_rejected(self):
+        self.manifest["libraries"]["xboxkrnl.exe"] = {"ordinals": [2]}
+        with self.assertRaisesRegex(ValueError, "duplicate manifest library"):
+            module.evaluate(self.metadata, self.manifest)
+
+    def test_duplicate_supported_ordinals_rejected(self):
+        self.manifest["libraries"]["XBOXKRNL.EXE"]["ordinals"] = [1, 1, 2]
+        with self.assertRaisesRegex(ValueError, "duplicate supported ordinal"):
+            module.evaluate(self.metadata, self.manifest)
+
+    def test_invalid_unused_manifest_library_rejected(self):
+        self.manifest["libraries"]["unused.xex"] = {"ordinals": [True]}
+        with self.assertRaisesRegex(ValueError, "invalid supported ordinals"):
+            module.evaluate(self.metadata, self.manifest)
+
+    def test_ordinals_outside_u16_rejected(self):
+        self.metadata["imports"][0]["ordinals"] = [1, 2, 65536]
+        with self.assertRaisesRegex(ValueError, "invalid imported ordinals"):
+            module.evaluate(self.metadata, self.manifest)
+        self.metadata["imports"][0]["ordinals"] = [1, 2, 3]
+        self.manifest["libraries"]["XBOXKRNL.EXE"]["ordinals"] = [1, 65536]
+        with self.assertRaisesRegex(ValueError, "invalid supported ordinals"):
+            module.evaluate(self.metadata, self.manifest)
+
     def test_cli_exit_status(self):
         with tempfile.TemporaryDirectory() as d:
             metadata = Path(d) / "metadata.json"
