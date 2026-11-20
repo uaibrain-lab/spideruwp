@@ -362,3 +362,5 @@
 ## 2026-11-20 — regressão de limite PPC de 32 bits
 - Acrescentado teste para último endereço guest `0xffffffff` com backing externo e operações de 16 bits/cópia que ultrapassam o fim do espaço de endereçamento (commit `8b45a9c`).
 - Teste não executado nesta rodada; não houve build do jogo, UWP ou execução no Xbox. Apenas `uaibrain-lab/spideruwp` foi alterado.
+
+- 2026-11-20 Files: file_action_gate.h, file_action_gate_test.cpp e alvo CTest adicionados; teste equivalente GCC C++17 passou isoladamente. Sem integração UWP/HTTP.
