@@ -423,3 +423,7 @@ G6 Instalação: NÃO INICIADO
 - Source change published through GitHub; **no MSVC/WindowsStore build, CTest, failure-injection execution or Xbox validation performed**. Invalid input alone does not poison an otherwise healthy session.
 - This does **not** remove the partial staging file, guarantee parent-directory containment, implement authenticated HTTP, recover across process restart or provide atomic promotion. The owner must quarantine/delete failed staging objects; never expose to untrusted LAN yet.
 - Next: WindowsStore compilation and injected partial-write/flush-failure tests, handle-based parent containment, trusted SHA-256 verification and atomic promotion.
+
+## 2026-11-20 — DXGI headroom diagnóstico
+- `runtime/d3d12_rov_probe.cpp` agora informa headroom saturado em zero e indicador de orçamento excedido, evitando underflow quando CurrentUsage > Budget (commit `7c6c36f`).
+- Alteração publicada, **sem compilação MSVC/WindowsStore nem execução em GPU/Xbox** nesta rodada. Orçamento DXGI é dinâmico e não equivale à cota UWP do console. G0/G1 e gameplay continuam não comprovados.
