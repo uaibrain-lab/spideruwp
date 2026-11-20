@@ -280,3 +280,9 @@ G6 Instalação: NÃO INICIADO
 - Publicados alvo opt-in `wos_uwp_launcher` (CMake) e job WindowsStore x64 `uwp-launcher-compile` no workflow. **Nenhuma compilação MSVC WindowsStore, empacotamento APPX, execução Series S nem portal HTTP funcional foi comprovado nesta rodada.**
 - Portal LAN, upload de 5 GiB por streaming, importação, acesso USB, cópia/movimentação/remoção e lançamento de gameplay continuam **PENDENTES**, não foram simulados ou afirmados implementados.
 - Próximos passos: conseguir logs de compilação e erros reais do alvo UWP, fechar empacotamento/manifesto, criar servidor LAN seguro dentro do AppContainer, testar com arquivo sintético e só então conectar a pasta escolhida ao runtime ReXGlue real. Não tocar em gtauwp.
+
+
+## Rodada 36 — gate de cobertura real de imports (19/11/2026)
+- Implementado `scripts/check_import_coverage.py`: compara metadados JSON de imports a um manifesto explícito de ordinais implementados pelo runtime. Não infere suporte a partir de nomes de DLL ou contagens; sem lista de ordinais, a cobertura verificada permanece zero. `tests/test_import_coverage.py` adiciona oito casos sintéticos de cobertura, rejeição de entradas inválidas e códigos de saída. **Testes ainda não executados nesta rodada**; aguardam CI.
+- Uso: `python scripts/inspect_xex.py <XEX_LOCAL> --json > metadata.json` e `python scripts/check_import_coverage.py metadata.json bindings.json --json`. Formato do manifesto: `{ "libraries": { "xboxkrnl.exe": { "ordinals": [1, 2] } } }`. O inspector atual fornece somente contagens, portanto este gate corretamente retorna zero até haver extração legítima de ordinais e bindings implementados.
+- Não houve integração de ReXGlue, recompilação de código do jogo, build WindowsStore ou execução Xbox. Próximo avanço: gerar ordinais de importação de forma verificável a partir de toolchain legítima e mapear funções concretas do runtime, com testes.
