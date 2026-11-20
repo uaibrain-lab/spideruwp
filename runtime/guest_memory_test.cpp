@@ -69,5 +69,23 @@ int main() {
     caught = false;
     try { edge.copy_out(0xffffffffu, out, 2); } catch (const std::out_of_range&) { caught = true; }
     assert(caught);
+    // The adapter must translate into the existing backing, never allocate RAM.
+    assert(borrowed.translate(0x90000004u, 4) == external.data() + 4);
+    const wos::GuestMemory& const_borrowed = borrowed;
+    assert(const_borrowed.translate(0x90000004u, 4) == external.data() + 4);
+    borrowed.translate(0x90000080u, 0); // valid one-past-end empty span
+    caught = false;
+    try { borrowed.translate(0x9000007fu, 2); }
+    catch (const std::out_of_range&) { caught = true; }
+    assert(caught);
+    caught = false;
+    try { const_borrowed.translate(0x90000001u, std::numeric_limits<std::size_t>::max()); }
+    catch (const std::out_of_range&) { caught = true; }
+    assert(caught);
+    assert(edge.translate(0xffffffffu, 1) == edge_bytes + 15);
+    caught = false;
+    try { edge.translate(0xffffffffu, 2); }
+    catch (const std::out_of_range&) { caught = true; }
+    assert(caught);
     std::cout << "GUEST_MEMORY_TEST_OK\n";
 }
