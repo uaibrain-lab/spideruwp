@@ -22,7 +22,7 @@ class DurableStage final {
   DurableStage(const DurableStage&) = delete;
   DurableStage& operator=(const DurableStage&) = delete;
   bool create_new(const std::wstring& trusted_absolute_path) noexcept {
-    if (handle_ != INVALID_HANDLE_VALUE || trusted_absolute_path.empty()) return false;
+    if (handle_ != INVALID_HANDLE_VALUE || started_ || trusted_absolute_path.empty()) return false;
     CREATEFILE2_EXTENDED_PARAMETERS p{};
     p.dwSize = sizeof(p);
     p.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
@@ -39,27 +39,30 @@ class DurableStage final {
       return false;
     }
     handle_ = h;
+    started_ = true;
     return true;
   }
   bool append(std::uint64_t offset, const void* data, std::uint32_t length) noexcept {
-    if (handle_ == INVALID_HANDLE_VALUE || !data || !length || length > 4u*1024u*1024u ||
+    if (handle_ == INVALID_HANDLE_VALUE || poisoned_ || !data || !length || length > 4u*1024u*1024u ||
         offset != committed_ || offset > static_cast<std::uint64_t>(INT64_MAX) - length) return false;
     LARGE_INTEGER end{};
     if (!GetFileSizeEx(handle_, &end) || end.QuadPart < 0 ||
-        static_cast<std::uint64_t>(end.QuadPart) != committed_) return false;
+        static_cast<std::uint64_t>(end.QuadPart) != committed_) return fail();
     // No FILE_FLAG_OVERLAPPED: WriteFile uses the handle's current file pointer.
     LARGE_INTEGER at{};
     at.QuadPart = static_cast<LONGLONG>(offset);
-    if (!SetFilePointerEx(handle_, at, nullptr, FILE_BEGIN)) return false;
+    if (!SetFilePointerEx(handle_, at, nullptr, FILE_BEGIN)) return fail();
     DWORD written = 0;
-    if (!WriteFile(handle_, data, length, &written, nullptr) || written != length) return false;
-    if (!FlushFileBuffers(handle_)) return false;
+    if (!WriteFile(handle_, data, length, &written, nullptr) || written != length) return fail();
+    if (!FlushFileBuffers(handle_)) return fail();
     committed_ += length;
     return true;
   }
   std::uint64_t committed() const noexcept { return committed_; }
+  bool poisoned() const noexcept { return poisoned_; }
   bool flush_and_close() noexcept {
-    if (handle_ == INVALID_HANDLE_VALUE || !FlushFileBuffers(handle_)) return false;
+    if (handle_ == INVALID_HANDLE_VALUE || poisoned_) return false;
+    if (!FlushFileBuffers(handle_)) return fail();
     close();
     return true;
   }
@@ -67,7 +70,10 @@ class DurableStage final {
     if (handle_ != INVALID_HANDLE_VALUE) { CloseHandle(handle_); handle_ = INVALID_HANDLE_VALUE; }
   }
  private:
+  bool fail() noexcept { poisoned_ = true; close(); return false; }
   HANDLE handle_ = INVALID_HANDLE_VALUE;
   std::uint64_t committed_ = 0;
+  bool started_ = false;
+  bool poisoned_ = false;
 };
 } // namespace lan_upload
