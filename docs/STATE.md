@@ -522,3 +522,8 @@ G6 Instalação: NÃO INICIADO
 
 ### Files agent — 20/11/2026
 Consulta de espaço físico por `std::filesystem::space` adicionada com política de margem, teste isolado GCC C++17 aprovado. CTest integrado e WindowsStore/Xbox pendentes. Nenhuma operação LAN ou gameplay habilitada.
+
+## Rodada 20/11 — verificação de saída real
+- Commit 8a5ab10: scripts/recompile_local.ps1 agora registra tamanho/mtime dos C++ existentes antes da execução final do XenonRecomp e exige pelo menos um arquivo novo/modificado; evita falso positivo de codegen sobre saída antiga.
+- Conferidos upstream hedge-dev/XenonRecomp README, XenonAnalyse/main.cpp e XenonRecomp/main.cpp: assinaturas de CLI [XEX, TOML] e [TOML, PPC header] correspondem ao script. O upstream afirma expressamente que não fornece runtime.
+- Ambiente Linux: clang++/cmake/git presentes, pwsh ausente; git ls-remote falhou por DNS. XEX local já materializado, mas não foi executado codegen nem compilação. A alteração PowerShell permanece não testada em Windows.
