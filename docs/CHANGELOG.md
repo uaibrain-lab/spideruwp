@@ -287,3 +287,9 @@
 - Adicionados `src/uwp/files/sha256_stream.h` e `sha256_stream_test.cpp`, C++17 sem dependências; processamento em blocos de 64 bytes, sem armazenar o arquivo em memória. Recusa ponteiro nulo com comprimento positivo, overflow do comprimento SHA-256 em bits e reutilização após `finish`.
 - Teste **executado localmente** em Linux com GCC: `g++ -std=c++17 -O2 -Wall -Wextra -Werror sha256_stream_test.cpp -o sha256_test && ./sha256_test` => `SHA256_STREAM_TEST_OK`. Vetores oficiais: vazio, abc em dois chunks e 1 milhão de letras a. O teste local foi feito antes da publicação usando o mesmo conteúdo-fonte, mas não é CTest do checkout GitHub.
 - CMake/CTest registrado. **Pendente**: CTest integral, MSVC/WindowsStore x64, integração a arquivo de staging real, hash esperado confiável, persistência de retomada, fsync/FlushFileBuffers, reparse-safe rename, HTTP autenticado e validação no Series S. O hash isolado não autoriza promover uploads nem habilitar gameplay.
+
+## 2026-11-20 — Manifest-gated import freeze (runtime)
+- Added `ImportResolver::freeze_if_complete(required)` to reject empty, missing, invalid or already-frozen import manifests before locking the registry; preserved existing `freeze()` API for compatibility.
+- Added regression assertions for failed and successful freeze. Commits `09e97f4` and `4c25b65` (spideruwp only).
+- **Tests not executed**: private repository clone unavailable in container (DNS); GitHub commits are not evidence of build success. The caller must supply a genuinely complete independently verified XEX import manifest; this API does not establish its completeness.
+- Next: run CMake/CTest Debug and Release on a real checkout, audit source/licensing and ReXGlue ABI, then prove WindowsStore x64/D3D12 on hardware. No gameplay or Xbox runtime validation.
