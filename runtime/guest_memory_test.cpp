@@ -58,5 +58,16 @@ int main() {
     caught = false;
     try { wos::GuestMemory invalid(0, nullptr, 128); } catch (const std::invalid_argument&) { caught = true; }
     assert(caught);
+    // Last address in the 32-bit guest address space is valid for one byte.
+    std::uint8_t edge_bytes[16] = {};
+    wos::GuestMemory edge(0xfffffff0u, edge_bytes, sizeof(edge_bytes));
+    edge.write8(0xffffffffu, 0x5au);
+    assert(edge.read8(0xffffffffu) == 0x5au);
+    caught = false;
+    try { edge.read16(0xffffffffu); } catch (const std::out_of_range&) { caught = true; }
+    assert(caught);
+    caught = false;
+    try { edge.copy_out(0xffffffffu, out, 2); } catch (const std::out_of_range&) { caught = true; }
+    assert(caught);
     std::cout << "GUEST_MEMORY_TEST_OK\n";
 }
