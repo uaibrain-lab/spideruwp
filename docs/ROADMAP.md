@@ -503,3 +503,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ### 2026-11-20 — próxima prova
 - [x] Ajustar ordem XEXP: upstream XenonRecomp gera patched_file_path, XenonAnalyse recebe a mesma imagem que será recompilada (`e5d981c`).
 - [ ] Validar PowerShell em Windows com toolchain upstream, configurar WoS TOML real e gerar/compilar C++ a partir do XEX privado; não marcar gate completo sem logs.
+
+
+## Files agent — 2026-11-20: trusted disk free-space policy
+- Added `src/uwp/files/disk_budget_policy.h` and `disk_budget_policy_test.cpp`; registered dedicated CTest target. Computes a conservative new-upload capacity from trusted volume free bytes, minimum reserve and percentage reserve with overflow-safe uint64 arithmetic. Existing staging is already reflected in free bytes and is not double-counted.
+- **Executed standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror`: `DISK_BUDGET_POLICY_OK`.** This was a local source-equivalent test, NOT checkout-wide CTest, WindowsStore x64 or Xbox execution.
+- Not integrated with a real UWP free-space API, active leases or HTTP handlers. Must query actual free bytes immediately before reservation and reconcile staged files on restart; concurrent writes and other apps can still consume space. No gameplay enabled.
