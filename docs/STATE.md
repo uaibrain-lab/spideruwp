@@ -512,3 +512,9 @@ G6 Instalação: NÃO INICIADO
 - Added `src/uwp/files/disk_budget_policy.h` and `disk_budget_policy_test.cpp`; registered dedicated CTest target. Computes a conservative new-upload capacity from trusted volume free bytes, minimum reserve and percentage reserve with overflow-safe uint64 arithmetic. Existing staging is already reflected in free bytes and is not double-counted.
 - **Executed standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror`: `DISK_BUDGET_POLICY_OK`.** This was a local source-equivalent test, NOT checkout-wide CTest, WindowsStore x64 or Xbox execution.
 - Not integrated with a real UWP free-space API, active leases or HTTP handlers. Must query actual free bytes immediately before reservation and reconcile staged files on restart; concurrent writes and other apps can still consume space. No gameplay enabled.
+
+## 20/11/2026 — checagem de mídia e consistência XEXP
+- SHA-256 do XEX privado verificado novamente em container: 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c (14.528.512 bytes; XEX2). Nenhum payload versionado.
+- Commit 3686c65: scripts/recompile_local.ps1 agora bloqueia imagem patched_file_path mais antiga que o XEX ou XEXP de origem; evita analisar uma imagem de atualização obsoleta.
+- Limite: verificação por timestamp é necessária, mas não suficiente para provar identidade do patch; PowerShell não disponível para teste nesta rodada. XenonAnalyse/XenonRecomp não estão instalados; sem C++ gerado, build de runtime ou boot de jogo.
+- Próxima prioridade: obter toolchain Clang 18+ e XenonRecomp/XenonAnalyse reproduzíveis; analisar imagem PPC real e validar codegen, sem mexer no frontend.
