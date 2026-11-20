@@ -60,10 +60,20 @@ class DurableStage final {
   }
   std::uint64_t committed() const noexcept { return committed_; }
   bool poisoned() const noexcept { return poisoned_; }
-  bool flush_and_close() noexcept {
+  // A successful close is NOT upload promotion: the caller must still verify
+  // SHA-256 and atomically publish from a trusted app-owned staging directory.
+  // Never accept a caller-provided total without an authenticated manifest.
+  bool flush_and_close(std::uint64_t expected_total) noexcept {
     if (handle_ == INVALID_HANDLE_VALUE || poisoned_) return false;
+    if (committed_ != expected_total) return false; // may receive more chunks
+    LARGE_INTEGER actual{};
+    if (!GetFileSizeEx(handle_, &actual) || actual.QuadPart < 0 ||
+        static_cast<std::uint64_t>(actual.QuadPart) != committed_) return fail();
     if (!FlushFileBuffers(handle_)) return fail();
-    close();
+    // A failed CloseHandle must never be reported as durable completion.
+    HANDLE h = handle_;
+    handle_ = INVALID_HANDLE_VALUE;
+    if (!CloseHandle(h)) { poisoned_ = true; return false; }
     return true;
   }
   void close() noexcept {
