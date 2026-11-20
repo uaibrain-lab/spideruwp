@@ -524,3 +524,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## Verificação de codegen — 20/11
 - [x] Bloquear falso positivo quando XenonRecomp retorna zero sem criar/alterar C++ (8a5ab10).
 - [ ] Executar PowerShell em Windows com XenonRecomp/XenonAnalyse compilados e TOML validado; registrar arquivos gerados e compilar unidades reais.
+
+
+## Files agent — 20/11/2026: admissão integrada de upload
+- Implementados `src/uwp/files/upload_admission.h` e teste independente `upload_admission_test.cpp`, com alvo CTest. A admissão consulta o volume de staging autorizado a cada solicitação, aplica margem de segurança e contabiliza leases concorrentes; falha fechada quando o probe falha ou a capacidade cai abaixo das reservas existentes.
+- Publicação no GitHub confirmada. **Novo teste ainda não executado em checkout**, nem compilado com WindowsStore x64 ou Xbox. Executar CTest antes de habilitar funcionalidade.
+- Limites importantes: snapshots do filesystem não reservam blocos físicos; leases representam bytes pendentes, sem rastreamento do que já foi efetivamente gravado; processos externos, writes concorrentes, crash recovery, symlinks ancestrais e contenção por handles continuam não resolvidos. Não expor o Portal LAN.
+- Próximo: integrar quota a escrita durável real e rastrear bytes pendentes/gravados, reconciliar staging após crash e validar APIs AppContainer. Iniciar jogo continua desabilitado.
