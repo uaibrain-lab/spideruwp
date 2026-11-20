@@ -329,3 +329,11 @@ G6 Instalação: NÃO INICIADO
 - `runtime/import_resolver.h` agora aceita lotes de bindings por biblioteca/ordinal, valida duplicatas normalizadas, conflitos com bindings existentes, nomes inválidos e ponteiros nulos antes de publicar; falhas não deixam registros parciais. Commit `1fbb538`.
 - Regressões adicionadas em `runtime/import_resolver_test.cpp` para lotes inválidos, publicação válida e congelamento. Commit `387b4b9`.
 - Código publicado; **compilação CMake/CTest e WindowsStore x64 não executadas nesta rodada**. Ainda faltam bindings reais de xboxkrnl/xam, mapa por ordinal, ABI ReXGlue e código recompilado integral/licenciado. Sem execução de jogo ou hardware.
+
+
+## Files agent — 20/11/2026: pairing gate portátil (não é servidor LAN)
+- Criado `uwp/files/pairing_gate.h` e teste sintético `pairing_gate_test.cpp`; alvo CTest registrado em CMake.
+- Estado de pareamento de um cliente: código de uso único, expiração de até 5 minutos, máximo de cinco tentativas, token de sessão de 32 dígitos hexadecimais, comparação sem retorno antecipado por byte, revogação e rejeição de relógio retrocedendo. A autorização de cada requisição é responsabilidade do futuro handler HTTP.
+- **Teste efetivamente executado** em cópia local do código: `g++ -std=c++17 -Wall -Wextra -Werror -O2 pairing_gate_test.cpp -o test && ./test` => `PAIRING_GATE_TEST_OK`. Não é checkout completo do GitHub, nem build WindowsStore x64.
+- **Segurança:** o construtor apenas valida o FORMATO dos segredos; não gera aleatoriedade nem mede entropia. O adaptador UWP deverá gerar códigos/tokens usando CSPRNG do SO (por exemplo BCryptGenRandom), proteger a entrega do token, limitar requisições por IP/tempo e não registrar segredos. Não expor o servidor HTTP antes disso; LAN HTTP sem TLS não garante sigilo contra observadores da rede.
+- Pendentes: listener HTTP, autenticação por requisição, filesystem Windows/UWP com criação exclusiva, prevenção de reparse, SHA-256, persistência/retomada, promoção atômica, UX e validação Xbox. Botão de iniciar jogo continua bloqueado.
