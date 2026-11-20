@@ -493,3 +493,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Validar script em PowerShell 5.1 e gerar jump tables reais com XenonAnalyse.
 - [ ] Compilar XenonRecomp com Clang 18+ e gerar/compilar C++ real da mídia privada.
 - [ ] Validar 33 switch sites potencialmente incorretos antes de considerar boot funcional (referência OldestBen/WOSRECOMP).
+
+
+## Files agent — 2026-11-20: concurrent reservation budget
+- Added `src/uwp/files/concurrent_upload_budget.h` and independent regression `concurrent_upload_budget_test.cpp`. Mutex serializes capacity/reservation updates; move-only leases release reservations on scope exit; shared ownership prevents use-after-free when the budget owner is destroyed before a lease. 64-bit synthetic 6 GiB and UINT64_MAX boundaries, capacity shrink and 12-thread contention are covered in test source.
+- Registered CMake/CTest target with Threads::Threads. **Source and CMake published to GitHub; test execution, integrated CTest, WindowsStore x64 build and Xbox validation NOT performed in this run.** This is per-process accounting only, not actual filesystem free-space enforcement or crash recovery.
+- Next: trusted free-space probing with reserve margin; wire reservation to durable staging, cancellation and HTTP sessions; reconcile persisted staged files on startup. Keep Start Game disabled until real game runtime.
