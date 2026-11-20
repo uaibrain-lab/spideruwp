@@ -414,3 +414,6 @@
 - Added `src/uwp/files/disk_budget_policy.h` and `disk_budget_policy_test.cpp`; registered dedicated CTest target. Computes a conservative new-upload capacity from trusted volume free bytes, minimum reserve and percentage reserve with overflow-safe uint64 arithmetic. Existing staging is already reflected in free bytes and is not double-counted.
 - **Executed standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror`: `DISK_BUDGET_POLICY_OK`.** This was a local source-equivalent test, NOT checkout-wide CTest, WindowsStore x64 or Xbox execution.
 - Not integrated with a real UWP free-space API, active leases or HTTP handlers. Must query actual free bytes immediately before reservation and reconcile staged files on restart; concurrent writes and other apps can still consume space. No gameplay enabled.
+
+## 2026-11-20 — XEXP image freshness
+- 3686c65: refuse stale patched XEX before jump-table analysis; verified private source XEX SHA-256 locally, no commercial payload committed. PowerShell and actual XenonRecomp codegen remain untested/unavailable.
