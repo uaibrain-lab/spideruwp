@@ -315,3 +315,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Protótipo portátil de escrita em arquivo temporário com teste sintético local.
 - [ ] Substituir abertura std::ofstream por criação exclusiva e segura com handles UWP, rejeição reparse e diretório confinado; FlushFileBuffers, recuperação e promoção atômica.
 - [ ] Integrar autenticação/HTTP, SHA-256, arquivos >5 GiB e teste no Xbox. Nenhum desses gates foi aprovado.
+
+## 2026-11-20 — registro atômico de imports
+- [x] Implementar instalação atômica de lotes de bindings de importação no resolver portátil, com regressões para conflitos e rollback.
+- [ ] Executar CMake/CTest no checkout e compilar WindowsStore x64; verificar logs antes de declarar aprovação.
+- [ ] Substituir bindings sintéticos por ordinais reais do XEX e funções verificadas com ABI compatível com o SDK ReXGlue.
+- [ ] Reproduzir build de fonte completa e licenciada do jogo. G0/G1/G2/G3 seguem não aprovados.
