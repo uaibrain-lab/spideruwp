@@ -380,3 +380,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Executar CMake/CTest Debug e Release e registrar logs, incluindo Windows MSVC.
 - [ ] Obter manifesto integral autenticado do executável legalmente fornecido, verificar licenças e integrar ao dispatcher real ReXGlue.
 - [ ] Comprovar build WindowsStore x64, D3D12 e execução no Series S; nenhum gate de gameplay aprovado.
+
+## Files agent — 2026-11-20: sequential upload offset guard
+- Added `src/uwp/files/upload_offset_guard.h` and `tests/upload_offset_guard_test.cpp`: bounded 4 MiB sequential chunks, rejects offset mismatch, invalid sizes, overflow and writes beyond declared total; covers synthetic 6 GiB upload.
+- Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
+- This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
+- Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
