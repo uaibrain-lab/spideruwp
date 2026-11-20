@@ -506,3 +506,9 @@ G6 Instalação: NÃO INICIADO
 - `scripts/recompile_local.ps1` agora invoca XenonRecomp uma vez para produzir `patched_file_path` quando XEXP existe e arquivo patched ainda não existe; só depois executa XenonAnalyse na imagem patched e faz a recompilação definitiva. A invocação preliminar pode retornar erro de codegen, mas deve criar patched XEX; saída não é contada como codegen concluído. Commit `e5d981c`.
 - Revisão upstream: README hedge-dev/XenonRecomp declara criação automática de patched_file_path; mirror lukerb52/WebOfShadowsRecomp tree/main não contém fonte C++ gerada nem CMakeLists na árvore consultada; não confundir `bin/wos_recomp.exe` com fonte.
 - SHA256 do XEX privado revalidado localmente: `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`, Title ID `41560815`, Media ID `638BF87A`. Ferramentas XenonAnalyse/Recomp ainda ausentes; sem codegen real ou teste PowerShell. O script é não validado no Windows.
+
+
+## Files agent — 2026-11-20: trusted disk free-space policy
+- Added `src/uwp/files/disk_budget_policy.h` and `disk_budget_policy_test.cpp`; registered dedicated CTest target. Computes a conservative new-upload capacity from trusted volume free bytes, minimum reserve and percentage reserve with overflow-safe uint64 arithmetic. Existing staging is already reflected in free bytes and is not double-counted.
+- **Executed standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror`: `DISK_BUDGET_POLICY_OK`.** This was a local source-equivalent test, NOT checkout-wide CTest, WindowsStore x64 or Xbox execution.
+- Not integrated with a real UWP free-space API, active leases or HTTP handlers. Must query actual free bytes immediately before reservation and reconcile staged files on restart; concurrent writes and other apps can still consume space. No gameplay enabled.
