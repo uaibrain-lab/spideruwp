@@ -97,3 +97,9 @@
 - GitHub source publication confirmed; **CTest, MSVC/WindowsStore x64 and Xbox execution NOT performed in this round**. The test source has not been executed yet.
 - The expected digest must come from an authenticated trusted transfer manifest, not untrusted claims. This verifier does not secure path opening, prevent reparse-point races, guarantee durable writes, perform atomic rename or provide HTTP. Never expose it as a secure LAN upload path without a Windows handle-based adapter.
 - Next: execute full checkout CTest, use handle-based WindowsStore storage with exclusive creation/reparse checks and FlushFileBuffers, then integrate trusted digest verification with the promotion gate.
+
+## Files agent — 2026-11-20: sequential upload offset guard
+- Added `src/uwp/files/upload_offset_guard.h` and `tests/upload_offset_guard_test.cpp`: bounded 4 MiB sequential chunks, rejects offset mismatch, invalid sizes, overflow and writes beyond declared total; covers synthetic 6 GiB upload.
+- Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
+- This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
+- Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
