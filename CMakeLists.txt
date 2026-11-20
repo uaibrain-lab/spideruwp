@@ -174,3 +174,9 @@ if(BUILD_TESTING)
   add_executable(test_upload_offset_guard tests/upload_offset_guard_test.cpp)
   add_test(NAME upload_offset_guard COMMAND test_upload_offset_guard)
 endif()
+
+# Pure C++17 LAN path lexical gate (not filesystem containment).
+if(BUILD_TESTING)
+  add_executable(test_upload_path_guard tests/test_upload_path_guard.cpp)
+  add_test(NAME upload_path_guard COMMAND test_upload_path_guard)
+endif()
