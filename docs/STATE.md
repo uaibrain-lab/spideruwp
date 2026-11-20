@@ -518,3 +518,7 @@ G6 Instalação: NÃO INICIADO
 - Commit 3686c65: scripts/recompile_local.ps1 agora bloqueia imagem patched_file_path mais antiga que o XEX ou XEXP de origem; evita analisar uma imagem de atualização obsoleta.
 - Limite: verificação por timestamp é necessária, mas não suficiente para provar identidade do patch; PowerShell não disponível para teste nesta rodada. XenonAnalyse/XenonRecomp não estão instalados; sem C++ gerado, build de runtime ou boot de jogo.
 - Próxima prioridade: obter toolchain Clang 18+ e XenonRecomp/XenonAnalyse reproduzíveis; analisar imagem PPC real e validar codegen, sem mexer no frontend.
+
+
+### Files agent — 20/11/2026
+Consulta de espaço físico por `std::filesystem::space` adicionada com política de margem, teste isolado GCC C++17 aprovado. CTest integrado e WindowsStore/Xbox pendentes. Nenhuma operação LAN ou gameplay habilitada.
