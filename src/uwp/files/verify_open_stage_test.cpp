@@ -82,5 +82,22 @@ int main() {
     File file("abc"); Reader read{file.fp, 65536};
     REQUIRE(verify_open_stage(read, 6ULL * 1024 * 1024 * 1024, abc_hash) == OpenStageVerifyError::truncated);
   }
+  {
+    // Real 200 KiB temp file crosses multiple 64 KiB read/hash boundaries.
+    std::FILE* file = std::tmpfile();
+    REQUIRE(file != nullptr);
+    std::array<std::uint8_t, 200000> data{};
+    for (std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i % 251);
+    REQUIRE(std::fwrite(data.data(), 1, data.size(), file) == data.size());
+    REQUIRE(std::fflush(file) == 0);
+    std::rewind(file);
+    Reader reader{file, 4093};
+    constexpr std::array<std::uint8_t, 32> expected{{
+      0xe2,0x4b,0xc6,0x23,0x81,0xf1,0x22,0x4f,0xbb,0xb7,0x46,0x88,0x66,0x3f,0x8f,0x97,
+      0x43,0xb9,0x68,0x0b,0x19,0x3e,0xdd,0x66,0x68,0x35,0xe9,0x7b,0x06,0xe7,0x30,0xeb
+    }};
+    REQUIRE(verify_open_stage(reader, data.size(), expected) == OpenStageVerifyError::ok);
+    REQUIRE(std::fclose(file) == 0);
+  }
   std::puts("VERIFY_OPEN_STAGE_TEST_OK");
 }
