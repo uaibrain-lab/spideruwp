@@ -1,10 +1,12 @@
+# Windows-only, opt-in recompilation of a privately held XEX.
+# XenonAnalyse and XenonRecomp are distinct upstream executables.
+[CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][string]$Xex,
  [Parameter(Mandatory=$true)][string]$XenonAnalyse,
  [Parameter(Mandatory=$true)][string]$XenonRecomp,
  [Parameter(Mandatory=$true)][string]$PpcContext,
  [Parameter(Mandatory=$true)][string]$Config,
- [Parameter(Mandatory=$true)][string]$OutputDir,
  [string]$ExpectedSha256 = "3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c",
  [switch]$Run
 )
@@ -22,25 +24,45 @@ $hash = (Get-FileHash -LiteralPath $Xex -Algorithm SHA256).Hash.ToLowerInvariant
 if ($ExpectedSha256 -and $hash -ne $ExpectedSha256.ToLowerInvariant()) {
  throw "XEX hash mismatch. Expected $ExpectedSha256; got $hash. Do not reuse version-specific addresses."
 }
-$root = (Resolve-Path -LiteralPath (Split-Path -Parent $Config)).Path
+$root = Split-Path -Parent $Config
 $cfg = Get-Content -LiteralPath $Config -Raw
-if ($cfg -notmatch '(?m)^\s*file_path\s*=') { throw 'TOML missing file_path' }
-if ($cfg -notmatch '(?m)^\s*out_directory_path\s*=') { throw 'TOML missing out_directory_path' }
-if ($cfg -notmatch '(?m)^\s*switch_table_file_path\s*=') { throw 'TOML missing switch_table_file_path' }
-$OutputDir = [IO.Path]::GetFullPath($OutputDir)
-if ($OutputDir.StartsWith((Get-Location).Path + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
- throw 'Output must be outside the repository working directory to avoid accidentally committing generated game code.'
+# Upstream XenonRecomp TOML has [main] paths relative to the config directory.
+$main = [regex]::Match($cfg, '(?ms)^\s*\[main\]\s*$\s*(.*?)(?=^\s*\[|\z)')
+if (-not $main.Success) { throw 'TOML missing [main] section' }
+function Get-MainPath([string]$key) {
+ $m = [regex]::Match($main.Groups[1].Value, '(?m)^\s*' + [regex]::Escape($key) + '\s*=\s*"([^"\r\n]+)"\s*(?:#.*)?$')
+ if (-not $m.Success) { throw "TOML [main] missing quoted path: $key" }
+ return [IO.Path]::GetFullPath((Join-Path $root $m.Groups[1].Value))
 }
-Write-Host "XEX SHA256: $hash"
-Write-Host "Config directory: $root"
-Write-Host 'The TOML paths are resolved relative to the TOML directory; verify they point to the private XEX and output directory.'
-Write-Host "Step 1: $XenonAnalyse <private XEX> <switch TOML specified by config>"
-Write-Host "Step 2: $XenonRecomp <config TOML> <PPC context header>"
-if (-not $Run) { Write-Host 'Dry run only. Add -Run to invoke XenonRecomp after checking the TOML.'; exit 0 }
-# Recompiler reads relative paths from the TOML directory. Never copy game content into Git.
+$configXex = Get-MainPath 'file_path'
+$switchFile = Get-MainPath 'switch_table_file_path'
+$outDir = Get-MainPath 'out_directory_path'
+if (-not [string]::Equals($configXex, $Xex, [StringComparison]::OrdinalIgnoreCase)) {
+ throw "TOML file_path does not match the SHA-verified XEX. Config: $configXex; input: $Xex"
+}
+$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+foreach ($path in @($Xex,$switchFile,$outDir)) {
+ $relative = [IO.Path]::GetFullPath($path)
+ if ($relative.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+     [string]::Equals($relative, $repoRoot, [StringComparison]::OrdinalIgnoreCase)) {
+  throw "Private input/output must be outside the Git repository: $relative"
+ }
+}
+Write-Host "Verified XEX SHA256: $hash"
+Write-Host "XenonAnalyse: $XenonAnalyse `"$Xex`" `"$switchFile`""
+Write-Host "XenonRecomp: $XenonRecomp `"$Config`" `"$PpcContext`""
+Write-Host "Output C++ directory: $outDir"
+if (-not $Run) { Write-Host 'DRY RUN ONLY. Add -Run to execute both upstream tools.'; return }
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $switchFile) | Out-Null
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Push-Location $root
 try {
+ & $XenonAnalyse $Xex $switchFile
+ if ($LASTEXITCODE -ne 0) { throw "XenonAnalyse failed: exit $LASTEXITCODE" }
+ if (-not (Test-Path -LiteralPath $switchFile -PathType Leaf)) { throw "XenonAnalyse did not create $switchFile" }
  & $XenonRecomp $Config $PpcContext
- if ($LASTEXITCODE -ne 0) { throw "XenonRecomp failed with exit code $LASTEXITCODE" }
- Write-Host 'Recompiler command completed; this does NOT prove generated C++ compiles or the game boots.'
+ if ($LASTEXITCODE -ne 0) { throw "XenonRecomp failed: exit $LASTEXITCODE" }
+ $generated = @(Get-ChildItem -LiteralPath $outDir -Filter '*.cpp' -File -Recurse -ErrorAction SilentlyContinue)
+ if ($generated.Count -eq 0) { throw "XenonRecomp returned success but generated no C++ in $outDir" }
+ Write-Host "CODEGEN_COMPLETED: $($generated.Count) C++ files (not yet compiled, linked or boot-tested)."
 } finally { Pop-Location }
