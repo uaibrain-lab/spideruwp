@@ -302,3 +302,9 @@ G6 Instalação: NÃO INICIADO
 - Extended existing filename regression binary to cover chunk cases. Spider UWP also replaces `assert` with always-active `CHECK` so Release/NDEBUG cannot silently bypass tests.
 - GitHub commits confirm publication, **not execution**: no CTest or WindowsStore x64 build run in this agent environment. Validation is not yet wired to an HTTP handler; no LAN server, authentication, file I/O, disk quota, reparse-point checks, streaming or Xbox deployment claimed.
 - Next: implement authenticated handler + staging file with safe open/append and atomic promotion, wire this validator before writes, execute CTest and hardware tests.
+
+## Rodada 38 — gate de proveniência de metadados (19/11/2026)
+- Criado `scripts/verify_import_metadata.py`: confere formato XEX2, Title ID 41560815, Media ID opcional, SHA-256 hexadecimal, nomes únicos de bibliotecas, contagens inteiras e total consistente antes da comparação de cobertura. Não lê nem publica XEX; trabalha apenas sobre JSON local.
+- Criados oito testes sintéticos em `tests/test_verify_import_metadata.py`. Código e testes publicados no GitHub, **execução da suíte e build UWP ainda não verificados**.
+- Uso: `python scripts/verify_import_metadata.py metadata.json --expect-media-id 638BF87A`. A ferramenta não demonstra que os ordinais estão implementados, nem geração de código PPC, link ou gameplay.
+- Próximo passo de impacto: extrair legalmente mapa ordinal completo no ambiente local e compilar runtime guest com símbolos reais, então validar WindowsStore x64 e GPU no Xbox.
