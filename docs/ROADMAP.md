@@ -345,3 +345,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Harden upload preflight against premature header termination and duplicate routing/authentication headers; add regression cases.
 - [ ] Run exact committed CMake/CTest target on Linux and MSVC, then integrate with bounded socket parser and session authentication; do not expose listener before path containment and durable staging.
 - [ ] Validate complete licensed game source/build, WindowsStore x64, D3D12 and Series S runtime. Gates unchanged.
+
+## Files agent — 20/11/2026: fail-closed upload promotion gate
+- Added `src/uwp/files/upload_commit_gate.h` and regression test to both projects independently; CMake/CTest target added. Policy rejects zero total, incomplete byte count, missing/mismatched SHA-256 evidence, missing durable flush and unverified destination before promotion. Includes >5 GiB and UINT64_MAX synthetic cases.
+- Executed standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test locally: `UPLOAD_COMMIT_GATE_OK`. **Not** a full repository checkout/CTest, WindowsStore build or Xbox test.
+- This is a pure policy gate, **not** a SHA-256 implementation, filesystem adapter, atomic rename, HTTP listener or proof of verified evidence. Do not trust booleans supplied by clients; only the server-side trusted storage/hash adapter may populate them. Next: integrate SHA-256 + durable Windows/UWP handles, reparse-safe containment and atomic promotion, then LAN listener.
