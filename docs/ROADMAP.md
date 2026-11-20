@@ -430,3 +430,14 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - `src/uwp/files/windows_durable_stage.h`: `flush_and_close(expected_total)` now rejects incomplete transfers, re-reads the persisted file length from the Windows handle, flushes and checks `CloseHandle` before reporting completion. `expected_total` must come from an authenticated server-side manifest. A length mismatch remains appendable; an I/O failure poisons the stage.
 - Code published via GitHub; **no MSVC/WindowsStore x64 build, CTest or Xbox test performed in this round**. Existing callers must migrate from zero-argument `flush_and_close()` before enabling the adapter.
 - This is NOT verified promotion: SHA-256, parent-directory reparse-safe containment, atomic rename, authenticated HTTP listener, cleanup and recovery remain blocked. Do not enable Play without actual game runtime integration.
+
+
+## Files — 2026-11-20: verificação integrada sobre HANDLE original
+- [x] Implementar SHA-256 de streaming sobre o arquivo já aberto e validar comprimento exato, corrupção, truncamento, bytes extras e erros de leitura.
+- [x] Conectar `DurableStage::verify_and_close` ao handle exclusivo existente; somente após digest/flush/close sinalizar `verified_for_promotion`, enquanto `flush_and_close` legado NÃO sinaliza verificação.
+- [x] Executar regressão portátil real com GCC C++17: CTest Debug e Release 1/1 em ambos e ASan/UBSan OK no ambiente local isolado; 200 KiB real e total sintético de 6 GiB.
+- [x] Publicar teste nativo Windows e compilação do adaptador pelos alvos WindowsStore existentes; **execução/compilação reais Windows/MSVC pendentes**.
+- [ ] Executar testes completos nos checkouts reais e compilar em MSVC nativo e WindowsStore x64; corrigir problemas observados.
+- [ ] Provar diretório raiz próprio e ancestry sem reparse/race via handles; só então mover o stage verificado com operação de publicação atômica e sem sobrescrita.
+- [ ] Conectar HTTP autenticado/pairing, rotas com bounds, recuperação de uploads e testes LAN de arquivos grandes; validar no Xbox Series S.
+- O botão de jogar deve ficar desativado até runtime **do respectivo jogo** estar comprovadamente integrado.
