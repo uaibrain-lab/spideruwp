@@ -440,3 +440,8 @@ G6 Instalação: NÃO INICIADO
 - Alvos CMake para teste portátil e teste nativo Windows; unidade de compilação WindowsStore conectada aos hosts UWP existentes. **Não** há pacote, execução WindowsStore nem hardware testado.
 - **Testes realizados nesta rodada:** no ambiente Linux isolado, GCC C++17 e CTest Debug 1/1, Release 1/1, ASan/UBSan `VERIFY_OPEN_STAGE_TEST_OK`. Casos: digest correto, alterado, incompleto, bytes extras, tamanho zero, erros de leitura, read overrun, tamanho declarado de 6 GiB sem alocação correspondente, leitura real de 200 KiB em blocos 4093 bytes. Os testes do código Windows foram apenas publicados; compilação com MSVC/Windows SDK não realizada.
 - Limitações: sem listener HTTP autenticado, pasta ancestral protegida por handles, verificação de identidade antes da promoção, rename atômico nem retomada persistente. `verified_for_promotion()` é apenas evidência de tamanho/hash no estágio atual, NÃO uma autorização independente para mover conteúdo para o jogo. Sem gameplay.
+
+## 20/11/2026 — limite superior da memória guest
+- Adicionadas regressões de endereço final `0xffffffff` com backing externo e rejeição de leitura/cópia que atravessa o limite de 32 bits (commit `8b45a9c`).
+- Alteração publicada; **não foi executada compilação/CTest nesta rodada**. Sem evidência nova de fonte integral/licenciada, build do jogo, UWP x64, D3D12 ou teste no Series S. G0–G5 permanecem não aprovados.
+- Próximo: executar CMake/CTest em checkout completo e obter build real de ReXGlue com código guest integral antes de alegar runtime do jogo.
