@@ -476,3 +476,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added portable `src/uwp/files/upload_quota.h` and `upload_quota_test.cpp` for uint64 total reservation/release, >5 GiB, zero/overflow and capacity-change rejection. CTest target registered.
 - Standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror` test passed (`UPLOAD_QUOTA_OK`); **not** a full checkout/CTest, MSVC WindowsStore or Xbox run.
 - This is a single-threaded accounting primitive, not real disk-space probing or quota enforcement. HTTP handlers must synchronize it, reserve before opening staging, release on cancel/failure, reconcile disk usage after restart and subtract a free-space safety margin. No LAN server or runtime integration claimed.
+
+## 2026-11-20 — integridade do pipeline de recompilação
+- [x] Conferir no arquivo real os IDs 41560815/638BF87A e hash SHA-256 conhecido.
+- [x] Impedir uso de jump tables da imagem base quando `patch_file_path` aponta para XEXP; exigir `patched_file_path` pré-gerado antes de analisar.
+- [ ] Gerar imagem corrigida localmente caso XEXP seja necessário; completar configuração de funções de save/restore PPC, compilar XenonRecomp/Analyse Clang 18+, executar codegen e compilar C++ real.
