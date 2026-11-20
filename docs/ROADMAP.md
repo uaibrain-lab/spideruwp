@@ -275,3 +275,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Obter mapa de ordinais por biblioteca da revisão legítima do XEX, sem enviar o executável ou dados proprietários ao repositório.
 - [ ] Integrar manifesto gerado a partir de funções realmente implementadas no runtime; a cobertura zero atual é intencional e não prova compatibilidade.
 - [ ] Recompilar código guest, ligar ao runtime x64, compilar WindowsStore e validar em hardware.
+
+## 2026-11-19 — Agente Files: validação de nomes LAN
+- Implementados `uwp/files/safe_filename.h` e `uwp/files/safe_filename_test.cpp`, validador C++17 puro para nomes de arquivo individuais, recusando separadores, traversal, caracteres de controle, nomes de dispositivos Windows, sufixos problemáticos e UTF-16 surrogate. Sem dados de jogos ou dependências pagas.
+- CMake registra teste portátil sob BUILD_TESTING; execução sugerida: `cmake -S . -B build-files -DBUILD_TESTING=ON && cmake --build build-files && ctest --test-dir build-files --output-on-failure` (em Windows multi-config usar `-C Debug`). **Testes e compilação não foram executados nesta rodada**; somente código e integração publicados no GitHub.
+- Este é um filtro preliminar, NÃO um servidor HTTP nem uma prova de segurança completa. Próximo: verificar diretórios reais e reparse points no momento de abrir, limitar upload e integrar a validação ao handler de escrita; depois implementar streaming/pareamento. Não habilitar início de jogo.
