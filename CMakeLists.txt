@@ -99,3 +99,12 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_import_resolver COMMAND wos_import_resolver_test)
 endif()
+
+
+# Portable staging I/O prototype: NOT a secure UWP/LAN adapter.
+if(BUILD_TESTING)
+  add_executable(wos_staging_file_test uwp/files/staging_file_test.cpp)
+  target_include_directories(wos_staging_file_test PRIVATE uwp/files)
+  target_compile_features(wos_staging_file_test PRIVATE cxx_std_17)
+  add_test(NAME wos_staging_file_test COMMAND wos_staging_file_test)
+endif()
