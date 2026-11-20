@@ -83,9 +83,15 @@ int main() {
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
         hr = budgetAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info);
         if (SUCCEEDED(hr)) {
-            std::printf("DXGI_LOCAL_BUDGET bytes=%llu usage=%llu available_reservation=%llu\n",
+            // A DXGI budget is dynamic process telemetry, not an Xbox UWP quota.
+            // Saturate instead of underflowing if usage temporarily exceeds budget.
+            const UINT64 headroom = info.CurrentUsage < info.Budget
+                ? info.Budget - info.CurrentUsage : 0;
+            std::printf("DXGI_LOCAL_BUDGET bytes=%llu usage=%llu headroom=%llu over_budget=%s available_reservation=%llu\n",
                         static_cast<unsigned long long>(info.Budget),
                         static_cast<unsigned long long>(info.CurrentUsage),
+                        static_cast<unsigned long long>(headroom),
+                        info.CurrentUsage > info.Budget ? "YES" : "NO",
                         static_cast<unsigned long long>(info.AvailableForReservation));
         } else {
             std::printf("DXGI_BUDGET_UNAVAILABLE 0x%08lx\n", static_cast<unsigned long>(hr));
