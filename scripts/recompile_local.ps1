@@ -44,12 +44,15 @@ if (-not [string]::Equals($configXex, $Xex, [StringComparison]::OrdinalIgnoreCas
 # XenonAnalyse must analyze the SAME image that XenonRecomp recompiles.
 $hasPatch = [regex]::IsMatch($main.Groups[1].Value, '(?m)^\s*patch_file_path\s*=')
 $analysisXex = $Xex
+$needsPatchBootstrap = $false
 if ($hasPatch) {
  $patchFile = Get-MainPath 'patch_file_path'
  $patchedXex = Get-MainPath 'patched_file_path'
  if (-not (Test-Path -LiteralPath $patchFile -PathType Leaf)) { throw "Configured XEXP patch missing: $patchFile" }
  if (-not (Test-Path -LiteralPath $patchedXex -PathType Leaf)) {
-  throw "XEXP configured but patched XEX is absent: $patchedXex. Generate it with the upstream patching workflow before XenonAnalyse; analyzing the unpatched XEX would produce incorrect jump tables."
+  # XenonRecomp upstream creates patched_file_path automatically on first invocation.
+  # Its initial codegen may fail without switch tables; only the patched XEX is needed here.
+  $needsPatchBootstrap = $true
  }
  $analysisXex = $patchedXex
 }
@@ -66,6 +69,7 @@ foreach ($path in @($Xex,$analysisXex,$switchFile,$outDir)) {
  }
 }
 Write-Host "Verified XEX SHA256: $hash"
+if ($needsPatchBootstrap) { Write-Host "XEXP bootstrap required: XenonRecomp must create $patchedXex before XenonAnalyse." }
 Write-Host "XenonAnalyse: $XenonAnalyse `"$analysisXex`" `"$switchFile`""
 Write-Host "XenonRecomp: $XenonRecomp `"$Config`" `"$PpcContext`""
 Write-Host "Output C++ directory: $outDir"
@@ -74,6 +78,14 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $switchFile) | Out
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Push-Location $root
 try {
+ if ($needsPatchBootstrap) {
+  & $XenonRecomp $Config $PpcContext
+  $bootstrapExit = $LASTEXITCODE
+  if (-not (Test-Path -LiteralPath $patchedXex -PathType Leaf)) {
+   throw "XEXP bootstrap failed (exit $bootstrapExit): XenonRecomp did not create patched XEX $patchedXex. Check upstream patching support/configuration."
+  }
+  Write-Host "XEXP_BOOTSTRAP_OK: patched image exists; initial codegen exit=$bootstrapExit (not counted as completed)."
+ }
  & $XenonAnalyse $analysisXex $switchFile
  if ($LASTEXITCODE -ne 0) { throw "XenonAnalyse failed: exit $LASTEXITCODE" }
  if (-not (Test-Path -LiteralPath $switchFile -PathType Leaf)) { throw "XenonAnalyse did not create $switchFile" }
