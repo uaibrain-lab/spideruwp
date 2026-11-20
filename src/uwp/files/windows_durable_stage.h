@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+// WindowsStore-compatible staging primitive. The caller MUST provide a
+// previously validated, app-owned staging directory; this class does not
+// establish directory containment or protect against parent reparse races.
+#if !defined(_WIN32)
+#error "Windows-only handle-backed staging"
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <cstdint>
+#include <string>
+#include <limits>
+
+namespace lan_upload {
+class DurableStage final {
+ public:
+  DurableStage() = default;
+  ~DurableStage() { close(); }
+  DurableStage(const DurableStage&) = delete;
+  DurableStage& operator=(const DurableStage&) = delete;
+  bool create_new(const std::wstring& trusted_absolute_path) noexcept {
+    if (handle_ != INVALID_HANDLE_VALUE || trusted_absolute_path.empty()) return false;
+    CREATEFILE2_EXTENDED_PARAMETERS p{};
+    p.dwSize = sizeof(p);
+    p.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+    p.dwFileFlags = FILE_FLAG_OPEN_REPARSE_POINT;
+    p.dwSecurityQosFlags = SECURITY_ANONYMOUS;
+    HANDLE h = CreateFile2(trusted_absolute_path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                           0, CREATE_NEW, &p);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    FILE_ATTRIBUTE_TAG_INFO tag{};
+    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag)) ||
+        (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+      CloseHandle(h);
+      return false;
+    }
+    handle_ = h;
+    return true;
+  }
+  bool append(std::uint64_t offset, const void* data, std::uint32_t length) noexcept {
+    if (handle_ == INVALID_HANDLE_VALUE || !data || !length || length > 4u*1024u*1024u ||
+        offset != committed_ || offset > UINT64_MAX - length) return false;
+    LARGE_INTEGER end{};
+    if (!GetFileSizeEx(handle_, &end) || end.QuadPart < 0 ||
+        static_cast<std::uint64_t>(end.QuadPart) != committed_) return false;
+    // No FILE_FLAG_OVERLAPPED: WriteFile uses the handle's current file pointer.
+    LARGE_INTEGER at{};
+    at.QuadPart = static_cast<LONGLONG>(offset);
+    if (!SetFilePointerEx(handle_, at, nullptr, FILE_BEGIN)) return false;
+    DWORD written = 0;
+    if (!WriteFile(handle_, data, length, &written, nullptr) || written != length) return false;
+    if (!FlushFileBuffers(handle_)) return false;
+    committed_ += length;
+    return true;
+  }
+  std::uint64_t committed() const noexcept { return committed_; }
+  bool flush_and_close() noexcept {
+    if (handle_ == INVALID_HANDLE_VALUE || !FlushFileBuffers(handle_)) return false;
+    close();
+    return true;
+  }
+  void close() noexcept {
+    if (handle_ != INVALID_HANDLE_VALUE) { CloseHandle(handle_); handle_ = INVALID_HANDLE_VALUE; }
+  }
+ private:
+  HANDLE handle_ = INVALID_HANDLE_VALUE;
+  std::uint64_t committed_ = 0;
+};
+} // namespace lan_upload
