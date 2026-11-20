@@ -299,3 +299,8 @@
 - GitHub source publication confirmed; **CTest, MSVC/WindowsStore x64 and Xbox execution NOT performed in this round**. The test source has not been executed yet.
 - The expected digest must come from an authenticated trusted transfer manifest, not untrusted claims. This verifier does not secure path opening, prevent reparse-point races, guarantee durable writes, perform atomic rename or provide HTTP. Never expose it as a secure LAN upload path without a Windows handle-based adapter.
 - Next: execute full checkout CTest, use handle-based WindowsStore storage with exclusive creation/reparse checks and FlushFileBuffers, then integrate trusted digest verification with the promotion gate.
+
+## 2026-11-20 — runtime import manifest validation
+- `runtime/import_resolver.h`: fail closed on repeated case-normalized required imports during `freeze_if_complete`.
+- `runtime/import_resolver_test.cpp`: regression for duplicate manifest and non-frozen state.
+- Published changes; CMake/CTest, UWP x64, hardware and gameplay not tested in this round.
