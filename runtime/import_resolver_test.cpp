@@ -41,6 +41,13 @@ int main() {
           "valid multi-binding batch");
     check(resolver.resolve("xam.xex", 1) == implemented &&
           resolver.resolve("xam.xex", 2) == implemented, "batch resolution");
+    const auto missing = resolver.missing_imports({{"XBOXKRNL.EXE", 42},
+        {"XAM.XEX", 7}, {"xam.xex", 7}, {"xam.xex", 8}, {"bad/path", 1}});
+    check(missing.size() == 3, "missing ordinals deduplicated");
+    check(missing[0] == wos::ImportKey{"xam.xex", 7}, "first missing ordinal");
+    check(missing[1] == wos::ImportKey{"xam.xex", 8}, "second missing ordinal");
+    check(missing[2] == wos::ImportKey{"bad/path", 1}, "invalid library remains missing");
+    check(!resolver.covers({{"xam.xex", 1}, {"bad/path", 1}}), "invalid import cannot pass coverage");
     resolver.freeze();
     check(resolver.frozen(), "frozen state");
     check(!resolver.register_implementation("xam.xex", 3, implemented), "immutable after freeze");
