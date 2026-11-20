@@ -340,3 +340,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added `uwp/files/http_upload_preflight.h` and synthetic regression test; exact PUT /upload HTTP/1.1, max 8192-byte header, explicit Content-Length/offset/total, duplicate detection, uint64 overflow rejection, and existing 4 MiB sequential chunk gate. Rejects Transfer-Encoding, unknown headers and ambiguous framing. CTest target registered.
 - A similar strict-parser prototype was compiled and executed with Linux GCC C++17 (-Wall -Wextra -Werror), yielding HTTP_UPLOAD_HEADERS_TEST_OK. **The exact committed implementation and its CTest target have not yet been executed**; WindowsStore x64 and Series S untested.
 - Not an HTTP server: no socket listener, authentication, request-body consumption, SHA-256, durable staging or AppContainer path containment. Do not expose to untrusted LAN traffic until these layers exist. Launch remains disabled until game runtime integration.
+
+## 2026-11-20 — HTTP request-framing regression
+- [x] Harden upload preflight against premature header termination and duplicate routing/authentication headers; add regression cases.
+- [ ] Run exact committed CMake/CTest target on Linux and MSVC, then integrate with bounded socket parser and session authentication; do not expose listener before path containment and durable staging.
+- [ ] Validate complete licensed game source/build, WindowsStore x64, D3D12 and Series S runtime. Gates unchanged.
