@@ -531,3 +531,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Publicação no GitHub confirmada. **Novo teste ainda não executado em checkout**, nem compilado com WindowsStore x64 ou Xbox. Executar CTest antes de habilitar funcionalidade.
 - Limites importantes: snapshots do filesystem não reservam blocos físicos; leases representam bytes pendentes, sem rastreamento do que já foi efetivamente gravado; processos externos, writes concorrentes, crash recovery, symlinks ancestrais e contenção por handles continuam não resolvidos. Não expor o Portal LAN.
 - Próximo: integrar quota a escrita durável real e rastrear bytes pendentes/gravados, reconciliar staging após crash e validar APIs AppContainer. Iniciar jogo continua desabilitado.
+
+
+## 20/11/2026 — validação de tabela de saltos (f86ebb2)
+- `scripts/recompile_local.ps1` agora rejeita tabela de saltos vazia ou não atualizada por XenonAnalyse e mantém XEXP privado fora do Git, evitando falso positivo de análise e vazamento acidental.
+- XEX original revalidado localmente: 14.528.512 bytes, XEX2, Title ID `41560815`, Media ID `638BF87A`, SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`.
+- Limitação: sem PowerShell nem binários XenonAnalyse/XenonRecomp neste ambiente; script alterado não foi executado em Windows; nenhum C++ do jogo gerado/compilado ou boot comprovado.
+- Próximo gate: obter toolchain open source compilada e imagem PPC utilizável, executar análise+codegen em host apropriado e compilar C++ gerado fora do Git.
