@@ -478,3 +478,8 @@ G6 Instalação: NÃO INICIADO
 - Added portable `src/uwp/files/upload_quota.h` and `upload_quota_test.cpp` for uint64 total reservation/release, >5 GiB, zero/overflow and capacity-change rejection. CTest target registered.
 - Standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror` test passed (`UPLOAD_QUOTA_OK`); **not** a full checkout/CTest, MSVC WindowsStore or Xbox run.
 - This is a single-threaded accounting primitive, not real disk-space probing or quota enforcement. HTTP handlers must synchronize it, reserve before opening staging, release on cancel/failure, reconcile disk usage after restart and subtract a free-space safety margin. No LAN server or runtime integration claimed.
+
+## 2026-11-20 — proteção de versão do XEX durante análise
+- Verificado localmente o XEX privado da Biblioteca: SHA-256 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c, Title ID 41560815, Media ID 638BF87A.
+- Commit 602a926: `scripts/recompile_local.ps1` detecta `patch_file_path`/`patched_file_path` e impede análise de jump tables do XEX base quando o recompiler usaria uma imagem corrigida por XEXP. Falha explicitamente se a imagem corrigida ainda não foi produzida.
+- Verificação estática de código; PowerShell, XenonAnalyse, XenonRecomp, C++ gerado e UWP **não executados**. Falta toolchain Clang 18+ com submódulos, config WoS completa e eventual imagem XEX corrigida.
