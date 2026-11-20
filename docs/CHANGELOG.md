@@ -315,3 +315,8 @@
 - Upload offset regression now uses unconditional checks rather than `assert`, so Release CTest cannot silently skip assertions (`f1e5c68`).
 - Import resolver test target explicitly undefines `NDEBUG` (`c625e3a`); its existing checks already run unconditionally.
 - Tests not executed this round; no Xbox or game runtime validation.
+
+## Frontend/files — 2026-11-20: strict upload path lexical gate
+- Added `src/uwp/files/upload_path_guard.h` and `tests/test_upload_path_guard.cpp`: ASCII relative paths only; rejects dot segments, reserved Windows devices, controls, separators and overlong segments.
+- Registered `upload_path_guard` in CTest. Standalone reconstructed GCC C++17 -O2 -Wall -Wextra -Werror test: `UPLOAD_PATH_GUARD_OK`. Full checkout CTest, WindowsStore x64 and Xbox NOT tested.
+- Lexical filtering is NOT sufficient against symlink/reparse races. HTTP not integrated. Next: handle-based AppContainer containment, authenticated streaming staging and verified atomic promotion. Start Game remains disabled pending runtime integration.
