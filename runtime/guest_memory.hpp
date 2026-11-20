@@ -24,6 +24,15 @@ public:
     std::size_t size() const noexcept { return size_; }
     std::uint8_t* data() noexcept { return data_; }
     const std::uint8_t* data() const noexcept { return data_; }
+    // Checked guest-address translation for native runtime adapters. The returned
+    // pointer is borrowed; callers must not retain it past the backing lifetime.
+    // This does not implement PPC page permissions or virtual-memory mapping.
+    std::uint8_t* translate(std::uint32_t addr, std::size_t length) {
+        return data_ + offset(addr, length);
+    }
+    const std::uint8_t* translate(std::uint32_t addr, std::size_t length) const {
+        return data_ + offset(addr, length);
+    }
     std::uint8_t read8(std::uint32_t addr) const { return data_[offset(addr, 1)]; }
     void write8(std::uint32_t addr, std::uint8_t value) { data_[offset(addr, 1)] = value; }
     std::uint16_t read16(std::uint32_t addr) const { return static_cast<std::uint16_t>(read_be(addr, 2)); }
