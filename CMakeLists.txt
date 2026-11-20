@@ -180,3 +180,30 @@ if(BUILD_TESTING)
   add_executable(test_upload_path_guard tests/test_upload_path_guard.cpp)
   add_test(NAME upload_path_guard COMMAND test_upload_path_guard)
 endif()
+
+
+# Verify SHA-256 from a pre-opened stream, with real temp-file regression fixtures.
+# Linux, Windows desktop and Debug/Release; no game content required.
+if(BUILD_TESTING)
+  add_executable(wos_verify_open_stage_test src/uwp/files/verify_open_stage_test.cpp)
+  target_compile_features(wos_verify_open_stage_test PRIVATE cxx_std_17)
+  if(MSVC)
+    target_compile_options(wos_verify_open_stage_test PRIVATE /W4 /WX /UNDEBUG)
+  else()
+    target_compile_options(wos_verify_open_stage_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+  endif()
+  add_test(NAME wos_verify_open_stage COMMAND wos_verify_open_stage_test)
+endif()
+
+# Windows SDK integration: real CreateFile2/ReadFile/FlushFileBuffers on a test temp path.
+# Desktop only. UWP compatibility and Xbox behavior still require separate validation.
+if(BUILD_TESTING AND WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+  add_executable(wos_windows_durable_stage_test src/uwp/files/windows_durable_stage_test.cpp)
+  target_compile_features(wos_windows_durable_stage_test PRIVATE cxx_std_17)
+  if(MSVC)
+    target_compile_options(wos_windows_durable_stage_test PRIVATE /W4 /WX /UNDEBUG)
+  else()
+    target_compile_options(wos_windows_durable_stage_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+  endif()
+  add_test(NAME wos_windows_durable_stage COMMAND wos_windows_durable_stage_test)
+endif()
