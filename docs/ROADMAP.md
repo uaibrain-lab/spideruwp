@@ -321,3 +321,11 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Executar CMake/CTest no checkout e compilar WindowsStore x64; verificar logs antes de declarar aprovação.
 - [ ] Substituir bindings sintéticos por ordinais reais do XEX e funções verificadas com ABI compatível com o SDK ReXGlue.
 - [ ] Reproduzir build de fonte completa e licenciada do jogo. G0/G1/G2/G3 seguem não aprovados.
+
+
+## Files agent — 20/11/2026: pairing gate portátil (não é servidor LAN)
+- Criado `uwp/files/pairing_gate.h` e teste sintético `pairing_gate_test.cpp`; alvo CTest registrado em CMake.
+- Estado de pareamento de um cliente: código de uso único, expiração de até 5 minutos, máximo de cinco tentativas, token de sessão de 32 dígitos hexadecimais, comparação sem retorno antecipado por byte, revogação e rejeição de relógio retrocedendo. A autorização de cada requisição é responsabilidade do futuro handler HTTP.
+- **Teste efetivamente executado** em cópia local do código: `g++ -std=c++17 -Wall -Wextra -Werror -O2 pairing_gate_test.cpp -o test && ./test` => `PAIRING_GATE_TEST_OK`. Não é checkout completo do GitHub, nem build WindowsStore x64.
+- **Segurança:** o construtor apenas valida o FORMATO dos segredos; não gera aleatoriedade nem mede entropia. O adaptador UWP deverá gerar códigos/tokens usando CSPRNG do SO (por exemplo BCryptGenRandom), proteger a entrega do token, limitar requisições por IP/tempo e não registrar segredos. Não expor o servidor HTTP antes disso; LAN HTTP sem TLS não garante sigilo contra observadores da rede.
+- Pendentes: listener HTTP, autenticação por requisição, filesystem Windows/UWP com criação exclusiva, prevenção de reparse, SHA-256, persistência/retomada, promoção atômica, UX e validação Xbox. Botão de iniciar jogo continua bloqueado.
