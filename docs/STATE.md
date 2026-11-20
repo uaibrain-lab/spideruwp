@@ -456,3 +456,8 @@ G6 Instalação: NÃO INICIADO
 - **Código publicado, testes novos não compilados/executados nesta rodada:** clone privado indisponível no container (DNS de github.com). Não afirmar CTest aprovado.
 - O ponteiro é emprestado; não há MMU, proteção de páginas, sincronização de threads nem integração com dispatcher real. Próximo: CMake/CTest Debug+Release e MSVC, depois conexão com memória efetiva do ReXGlue e build do jogo reconstruível/licenciado.
 - G0–G5 não aprovados; nenhuma execução UWP/D3D12/Series S ou gameplay demonstrada.
+
+## Rodada 20/11 — caminho de recompilação do XEX
+- Adicionado scripts/recompile_local.ps1: preflight SHA-256 para a mídia anteriormente identificada e invocação opt-in do XenonRecomp; nenhuma mídia é incluída no Git.
+- Atenção: script não gera automaticamente configuração WoS, jump tables ou binário jogável. XenonAnalyse, XenonRecomp, ppc_context.h e TOML completo devem ser fornecidos pelo operador. Parâmetro OutputDir é apenas proteção básica; revisar caminhos TOML antes da execução.
+- Sem arquivo default.xex acessível nesta sessão; NÃO houve execução do recompiler, compilação de C++ gerado ou teste UWP/Xbox. Próximo: análise e codegen reais com mídia local e toolchain verificada.
