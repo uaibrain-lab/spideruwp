@@ -71,3 +71,11 @@ if(WOS_BUILD_UWP_LAUNCHER)
   target_compile_definitions(wos_uwp_launcher PRIVATE WOS_D3D12_NO_DESKTOP_MAIN)
   target_link_libraries(wos_uwp_launcher PRIVATE d3d12 dxgi windowsapp)
 endif()
+
+# Standalone portable LAN filename security regression (no UWP SDK needed).
+if(BUILD_TESTING)
+  add_executable(wos_safe_filename_test uwp/files/safe_filename_test.cpp)
+  target_include_directories(wos_safe_filename_test PRIVATE uwp/files)
+  target_compile_features(wos_safe_filename_test PRIVATE cxx_std_17)
+  add_test(NAME wos_safe_filename_test COMMAND wos_safe_filename_test)
+endif()
