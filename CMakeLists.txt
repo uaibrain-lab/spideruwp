@@ -308,3 +308,10 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_upload_durable_progress COMMAND wos_upload_durable_progress_test)
 endif()
+
+# Files: portable durable-progress reservation regression (no game assets).
+if(BUILD_TESTING)
+  add_executable(wos_durable_upload_progress_test tests/durable_upload_progress_test.cpp)
+  target_compile_features(wos_durable_upload_progress_test PRIVATE cxx_std_17)
+  add_test(NAME wos_durable_upload_progress_test COMMAND wos_durable_upload_progress_test)
+endif()
