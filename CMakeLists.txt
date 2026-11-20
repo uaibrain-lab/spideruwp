@@ -221,3 +221,16 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_file_action_gate COMMAND wos_file_action_gate_test)
 endif()
+
+
+# Files agent: concurrent upload quota accounting, independent of networking.
+if(BUILD_TESTING)
+  add_executable(wos_upload_quota_test src/uwp/files/upload_quota_test.cpp)
+  target_compile_features(wos_upload_quota_test PRIVATE cxx_std_17)
+  if(MSVC)
+    target_compile_options(wos_upload_quota_test PRIVATE /W4 /WX)
+  else()
+    target_compile_options(wos_upload_quota_test PRIVATE -Wall -Wextra -Werror)
+  endif()
+  add_test(NAME wos_upload_quota_test COMMAND wos_upload_quota_test)
+endif()
