@@ -417,3 +417,9 @@ G6 Instalação: NÃO INICIADO
 ## 2026-11-20 — D3D12 execution smoke adapter selection
 - `runtime/d3d12_execution_smoke.cpp` now searches hardware adapters for ROV support before falling back to the first D3D12-capable adapter; GPU submission and memory-budget reporting use the selected adapter. Commit `5e6ca0d`.
 - Source-level change only: no MSVC/WindowsStore build, CTest, GPU execution, or Series S evidence in this round. Missing rebuildable licensed game source remains the main gate.
+
+## Files — 2026-11-20: fail-closed durable staging
+- `src/uwp/files/windows_durable_stage.h` now permanently poisons the session after an OS file-size, seek, write or flush failure, closes its handle, and rejects further writes/finalization; one object cannot be reopened after a successful create. This prevents blindly retrying after a partial write or failed durable flush.
+- Source change published through GitHub; **no MSVC/WindowsStore build, CTest, failure-injection execution or Xbox validation performed**. Invalid input alone does not poison an otherwise healthy session.
+- This does **not** remove the partial staging file, guarantee parent-directory containment, implement authenticated HTTP, recover across process restart or provide atomic promotion. The owner must quarantine/delete failed staging objects; never expose to untrusted LAN yet.
+- Next: WindowsStore compilation and injected partial-write/flush-failure tests, handle-based parent containment, trusted SHA-256 verification and atomic promotion.
