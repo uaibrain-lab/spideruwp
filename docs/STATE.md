@@ -450,3 +450,9 @@ G6 Instalação: NÃO INICIADO
 - `src/uwp/files/file_action_gate.h` e teste C++17 isolado: recusa caminhos relativos com traversal, separadores Windows, caracteres perigosos, destino existente, movimentação de pasta para seu descendente e exclusão/movimentação sem confirmação; CTest registrado.
 - Fixture equivalente executada em Linux com GCC `-std=c++17 -Wall -Wextra -Werror -O2`: `FILE_ACTION_GATE_OK`. Código publicado no GitHub; **CTest do checkout, MSVC/WindowsStore e Xbox não executados**.
 - Política somente lexical; ainda não cobre nomes reservados Windows, Unicode normalizado, symlinks/reparse, TOCTOU ou I/O. **Não conectar diretamente a input LAN**. Próximo: substituir validação lexical por resolução segura sob handles de pasta autorizados e ligar à interface de controle. Iniciar jogo continua desabilitado.
+
+## 2026-11-20 — tradução de endereço PPC sem cópia
+- `GuestMemory::translate(addr, length)` agora expõe ponteiro para backing já existente, com overload const e verificação de limites antes da aritmética. Commits `00d5514` e `2d52693` adicionam regressões de alias, overflow, one-past-end vazio e endereço `0xffffffff`.
+- **Código publicado, testes novos não compilados/executados nesta rodada:** clone privado indisponível no container (DNS de github.com). Não afirmar CTest aprovado.
+- O ponteiro é emprestado; não há MMU, proteção de páginas, sincronização de threads nem integração com dispatcher real. Próximo: CMake/CTest Debug+Release e MSVC, depois conexão com memória efetiva do ReXGlue e build do jogo reconstruível/licenciado.
+- G0–G5 não aprovados; nenhuma execução UWP/D3D12/Series S ou gameplay demonstrada.
