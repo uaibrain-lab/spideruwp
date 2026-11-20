@@ -520,3 +520,7 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Implementar consulta portátil de espaço livre de staging e teste sintético/temporário isolado.
 - [ ] Validar build WindowsStore x64 e acesso AppContainer; proteger toda cadeia de diretórios por handles contra reparse e TOCTOU.
 - [ ] Conectar probe ao orçamento concorrente, staging durável e Portal LAN autenticado.
+
+## Verificação de codegen — 20/11
+- [x] Bloquear falso positivo quando XenonRecomp retorna zero sem criar/alterar C++ (8a5ab10).
+- [ ] Executar PowerShell em Windows com XenonRecomp/XenonAnalyse compilados e TOML validado; registrar arquivos gerados e compilar unidades reais.
