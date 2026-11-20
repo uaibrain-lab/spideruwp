@@ -324,3 +324,8 @@ G6 Instalação: NÃO INICIADO
 
 ## Agente Files — 20/11/2026
 - Protótipo de escrita em staging integrado à sessão de upload em `uwp/files/staging_file.h`, com teste portátil e alvo CTest. Compilação e execução local isolada GCC C++17: `STAGING_FILE_TEST_OK`. Não testado WindowsStore x64, Xbox ou em checkout completo. **Não seguro para expor como servidor LAN** (TOCTOU, ausência de fsync e atomicidade).
+
+## 2026-11-20 — registro atômico de imports
+- `runtime/import_resolver.h` agora aceita lotes de bindings por biblioteca/ordinal, valida duplicatas normalizadas, conflitos com bindings existentes, nomes inválidos e ponteiros nulos antes de publicar; falhas não deixam registros parciais. Commit `1fbb538`.
+- Regressões adicionadas em `runtime/import_resolver_test.cpp` para lotes inválidos, publicação válida e congelamento. Commit `387b4b9`.
+- Código publicado; **compilação CMake/CTest e WindowsStore x64 não executadas nesta rodada**. Ainda faltam bindings reais de xboxkrnl/xam, mapa por ordinal, ABI ReXGlue e código recompilado integral/licenciado. Sem execução de jogo ou hardware.
