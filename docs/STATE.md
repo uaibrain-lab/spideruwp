@@ -361,3 +361,9 @@ G6 Instalação: NÃO INICIADO
 - `ImportResolver::missing_imports` now deduplicates repeated invalid library/ordinal keys as well as valid normalized keys; invalid entries still remain missing and never count as coverage.
 - Regression added for repeated `bad/path` import. Commits `7c98bc0`, `837650d`.
 - Source updated via GitHub; CMake/CTest and UWP/Series S hardware **not executed in this run**. No new evidence of complete licensed guest source or reproducible Web of Shadows build; G0/G1 remain blocked.
+
+
+## Files — 2026-11-20: SHA-256 incremental portátil
+- Adicionados `src/uwp/files/sha256_stream.h` e `sha256_stream_test.cpp`, C++17 sem dependências; processamento em blocos de 64 bytes, sem armazenar o arquivo em memória. Recusa ponteiro nulo com comprimento positivo, overflow do comprimento SHA-256 em bits e reutilização após `finish`.
+- Teste **executado localmente** em Linux com GCC: `g++ -std=c++17 -O2 -Wall -Wextra -Werror sha256_stream_test.cpp -o sha256_test && ./sha256_test` => `SHA256_STREAM_TEST_OK`. Vetores oficiais: vazio, abc em dois chunks e 1 milhão de letras a. O teste local foi feito antes da publicação usando o mesmo conteúdo-fonte, mas não é CTest do checkout GitHub.
+- CMake/CTest registrado. **Pendente**: CTest integral, MSVC/WindowsStore x64, integração a arquivo de staging real, hash esperado confiável, persistência de retomada, fsync/FlushFileBuffers, reparse-safe rename, HTTP autenticado e validação no Series S. O hash isolado não autoriza promover uploads nem habilitar gameplay.
