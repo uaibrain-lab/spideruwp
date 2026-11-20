@@ -70,7 +70,9 @@ if (-not $hasPatch -and [regex]::IsMatch($main.Groups[1].Value, '(?m)^\s*patched
  throw 'TOML has patched_file_path without patch_file_path; refuse ambiguous analysis target.'
 }
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-foreach ($path in @($Xex,$analysisXex,$switchFile,$outDir)) {
+$privatePaths = @($Xex,$analysisXex,$switchFile,$outDir)
+if ($hasPatch) { $privatePaths += $patchFile }
+foreach ($path in $privatePaths) {
  $relative = [IO.Path]::GetFullPath($path)
  if ($relative.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
      [string]::Equals($relative, $repoRoot, [StringComparison]::OrdinalIgnoreCase)) {
@@ -95,9 +97,23 @@ try {
   }
   Write-Host "XEXP_BOOTSTRAP_OK: patched image exists; initial codegen exit=$bootstrapExit (not counted as completed)."
  }
+ # Record the switch table before analysis. A zero exit code plus an old table
+ # must not be mistaken for fresh jump-table analysis of this XEX version.
+ $switchBefore = $null
+ if (Test-Path -LiteralPath $switchFile -PathType Leaf) {
+  $oldSwitch = Get-Item -LiteralPath $switchFile
+  $switchBefore = "$($oldSwitch.Length):$($oldSwitch.LastWriteTimeUtc.Ticks)"
+ }
  & $XenonAnalyse $analysisXex $switchFile
  if ($LASTEXITCODE -ne 0) { throw "XenonAnalyse failed: exit $LASTEXITCODE" }
  if (-not (Test-Path -LiteralPath $switchFile -PathType Leaf)) { throw "XenonAnalyse did not create $switchFile" }
+ $newSwitch = Get-Item -LiteralPath $switchFile
+ if ($newSwitch.Length -eq 0) { throw "XenonAnalyse generated an empty switch table: $switchFile" }
+ $switchAfter = "$($newSwitch.Length):$($newSwitch.LastWriteTimeUtc.Ticks)"
+ if ($null -ne $switchBefore -and $switchBefore -eq $switchAfter) {
+  throw "XenonAnalyse exited successfully but switch table was not refreshed: $switchFile"
+ }
+ Write-Host "SWITCH_ANALYSIS_COMPLETED: $($newSwitch.Length) bytes (not yet proof of correct jump targets)."
  # A successful exit code alone is insufficient: XenonRecomp may leave pre-existing
  # output untouched. Require at least one newly created or modified C++ file.
  $before = @{}
