@@ -39,18 +39,37 @@ int wos_d3d12_execution_smoke() {
     if (FAILED(hr)) return fail("DXGI_FACTORY", hr);
     ComPtr<IDXGIAdapter1> adapter;
     ComPtr<ID3D12Device> device;
+    ComPtr<IDXGIAdapter1> fallbackAdapter;
+    ComPtr<ID3D12Device> fallbackDevice;
     for (UINT i = 0;; ++i) {
-        adapter.Reset();
-        hr = factory->EnumAdapters1(i, &adapter);
+        ComPtr<IDXGIAdapter1> candidateAdapter;
+        hr = factory->EnumAdapters1(i, &candidateAdapter);
         if (hr == DXGI_ERROR_NOT_FOUND) break;
         if (FAILED(hr)) return fail("DXGI_ENUM", hr);
         DXGI_ADAPTER_DESC1 desc{};
-        hr = adapter->GetDesc1(&desc);
+        hr = candidateAdapter->GetDesc1(&desc);
         if (FAILED(hr)) return fail("DXGI_DESC", hr);
         if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-        hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
-                               IID_PPV_ARGS(&device));
-        if (SUCCEEDED(hr)) break;
+        ComPtr<ID3D12Device> candidateDevice;
+        hr = D3D12CreateDevice(candidateAdapter.Get(), D3D_FEATURE_LEVEL_11_0,
+                               IID_PPV_ARGS(&candidateDevice));
+        if (FAILED(hr)) continue;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS candidateOptions{};
+        hr = candidateDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS,
+                                                   &candidateOptions, sizeof(candidateOptions));
+        if (SUCCEEDED(hr) && candidateOptions.ROVsSupported) {
+            adapter = candidateAdapter;
+            device = candidateDevice;
+            break;
+        }
+        if (!fallbackDevice) {
+            fallbackAdapter = candidateAdapter;
+            fallbackDevice = candidateDevice;
+        }
+    }
+    if (!device) {
+        adapter = fallbackAdapter;
+        device = fallbackDevice;
     }
     if (!device) {
         diagnostic("D3D12_HARDWARE_DEVICE_UNAVAILABLE\n");
