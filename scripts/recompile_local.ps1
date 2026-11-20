@@ -53,6 +53,15 @@ if ($hasPatch) {
   # XenonRecomp upstream creates patched_file_path automatically on first invocation.
   # Its initial codegen may fail without switch tables; only the patched XEX is needed here.
   $needsPatchBootstrap = $true
+ } else {
+  # A previously generated patched image can silently become stale if the source
+  # XEX or XEXP is replaced. Never analyse one build and recompile another.
+  $patchedTime = (Get-Item -LiteralPath $patchedXex).LastWriteTimeUtc
+  $xexTime = (Get-Item -LiteralPath $Xex).LastWriteTimeUtc
+  $patchTime = (Get-Item -LiteralPath $patchFile).LastWriteTimeUtc
+  if ($patchedTime -lt $xexTime -or $patchedTime -lt $patchTime) {
+   throw "Stale patched XEX: $patchedXex predates its XEX/XEXP inputs. Regenerate it using the same verified media and update before running analysis."
+  }
  }
  $analysisXex = $patchedXex
 }
