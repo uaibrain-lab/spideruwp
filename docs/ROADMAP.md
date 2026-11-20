@@ -446,3 +446,5 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Adicionar regressões para acesso ao último byte do espaço PPC de 32 bits e rejeitar operações que ultrapassem o limite.
 - [ ] Executar CMake/CTest (Debug/Release) e verificar o novo teste em compilador real; commit não é evidência de execução.
 - [ ] Comprovar fonte completa, licença e build do runtime Web of Shadows; validar UWP/D3D12 no Series S. Gates continuam bloqueados.
+
+- [x] Adicionar política lexical portátil para operações do gerenciador e teste CTest; [ ] conectar à UI e a operações de filesystem com handles seguros.
