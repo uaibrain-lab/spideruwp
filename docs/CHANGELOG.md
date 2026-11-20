@@ -422,3 +422,6 @@
 ## Files agent — 20/11/2026: volume capacity probe
 - Adicionados `volume_budget_probe.h` e teste C++17, com leitura de espaço disponível no diretório de staging fornecido e aplicação da margem de segurança; CMake/CTest registrado.
 - GCC Linux standalone equivalente: `VOLUME_BUDGET_PROBE_OK`. Sem CTest do checkout, WindowsStore x64, Xbox ou portal HTTP.
+
+## 2026-11-20 — verificação de saída
+- 8a5ab10: recusa declarar CODEGEN_COMPLETED se C++ pré-existente não foi criado ou alterado nesta execução; conferidas assinaturas de CLI upstream. Ainda sem execução PowerShell/codegen real.
