@@ -220,3 +220,9 @@
 ## 2026-11-19 — Rodada 37: validação estrita do manifesto
 - `scripts/check_import_coverage.py`: rejeição fail-closed de duplicação case-insensitive de bibliotecas, duplicação de ordinais suportados, tipos inválidos e ordinais fora de 0..65535; quatro testes sintéticos adicionados.
 - Commits de código/testes publicados; **testes não executados nesta rodada**. Nenhum jogo executado, sem conteúdo comercial e sem alteração em gtauwp.
+
+## Files agent — 19/11/2026: upload range gate
+- Added `uwp/files/upload_range.h`: pure C++17 validator for strictly sequential resumable upload chunks, maximum 4 MiB per request, uint64 offsets/totals (>5 GiB), overflow, zero-length, overrun and already-completed uploads. No game data.
+- Extended existing filename regression binary to cover chunk cases. Spider UWP also replaces `assert` with always-active `CHECK` so Release/NDEBUG cannot silently bypass tests.
+- GitHub commits confirm publication, **not execution**: no CTest or WindowsStore x64 build run in this agent environment. Validation is not yet wired to an HTTP handler; no LAN server, authentication, file I/O, disk quota, reparse-point checks, streaming or Xbox deployment claimed.
+- Next: implement authenticated handler + staging file with safe open/append and atomic promotion, wire this validator before writes, execute CTest and hardware tests.
