@@ -226,3 +226,7 @@
 - Extended existing filename regression binary to cover chunk cases. Spider UWP also replaces `assert` with always-active `CHECK` so Release/NDEBUG cannot silently bypass tests.
 - GitHub commits confirm publication, **not execution**: no CTest or WindowsStore x64 build run in this agent environment. Validation is not yet wired to an HTTP handler; no LAN server, authentication, file I/O, disk quota, reparse-point checks, streaming or Xbox deployment claimed.
 - Next: implement authenticated handler + staging file with safe open/append and atomic promotion, wire this validator before writes, execute CTest and hardware tests.
+
+## 2026-11-19 — Rodada 38: integridade de metadados de imports
+- Criado `scripts/verify_import_metadata.py` para validar identidade e consistência do JSON do XEX antes de cruzar imports com bindings; oito testes sintéticos adicionados. Apenas metadados; nenhum arquivo do jogo.
+- Publicação GitHub confirmada; testes não executados nesta rodada. Nenhum gameplay, pacote APPX ou compilação UWP comprovados.
