@@ -483,3 +483,9 @@ G6 Instalação: NÃO INICIADO
 - Verificado localmente o XEX privado da Biblioteca: SHA-256 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c, Title ID 41560815, Media ID 638BF87A.
 - Commit 602a926: `scripts/recompile_local.ps1` detecta `patch_file_path`/`patched_file_path` e impede análise de jump tables do XEX base quando o recompiler usaria uma imagem corrigida por XEXP. Falha explicitamente se a imagem corrigida ainda não foi produzida.
 - Verificação estática de código; PowerShell, XenonAnalyse, XenonRecomp, C++ gerado e UWP **não executados**. Falta toolchain Clang 18+ com submódulos, config WoS completa e eventual imagem XEX corrigida.
+
+
+## Files agent — 2026-11-20: scoped upload quota lease
+- Added `src/uwp/files/upload_quota_lease.h` and `upload_quota_lease_test.cpp` plus CTest registration. Move-only RAII reservation releases quota on scope exit, cancellation/reset and move-assignment, preventing leaks in ordinary error paths; synthetic 6 GiB reservation covered.
+- Compiled and ran equivalent standalone C++17 source with Linux GCC `-O2 -Wall -Wextra -Werror`: `UPLOAD_QUOTA_LEASE_OK`. Not a checkout-wide CTest, WindowsStore x64 build, or Xbox test.
+- Caller must serialize access and ensure quota outlives leases. Not integrated into HTTP/storage; no actual disk-space measurement, persistent crash recovery, LAN service, or game execution. Next: safe handle-based staging and trusted disk budget accounting.
