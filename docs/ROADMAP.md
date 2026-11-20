@@ -391,3 +391,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Remover `assert` dependente de `NDEBUG` de `upload_offset_guard_test.cpp`; teste não pode aprovar sem verificar condições.
 - [ ] Executar CMake/CTest Debug e Release e coletar logs; validar compilação WindowsStore x64 em SDK público.
 - [ ] Demonstrar árvore integral/licenciada e build reproduzível do guest Web of Shadows antes de promover gates de runtime/gameplay.
+
+## Frontend/files — 2026-11-20: strict upload path lexical gate
+- Added `src/uwp/files/upload_path_guard.h` and `tests/test_upload_path_guard.cpp`: ASCII relative paths only; rejects dot segments, reserved Windows devices, controls, separators and overlong segments.
+- Registered `upload_path_guard` in CTest. Standalone reconstructed GCC C++17 -O2 -Wall -Wextra -Werror test: `UPLOAD_PATH_GUARD_OK`. Full checkout CTest, WindowsStore x64 and Xbox NOT tested.
+- Lexical filtering is NOT sufficient against symlink/reparse races. HTTP not integrated. Next: handle-based AppContainer containment, authenticated streaming staging and verified atomic promotion. Start Game remains disabled pending runtime integration.
