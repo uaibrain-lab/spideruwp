@@ -19,5 +19,9 @@ int main(){
   check(http_upload_preflight(change(valid,"Host: xbox","Content-Length: 3"),0,info)==HttpUploadError::duplicate);
   check(http_upload_preflight(change(valid,"Host: xbox","\tHost: xbox"),0,info)==HttpUploadError::malformed);
   check(http_upload_preflight(change(valid,"PUT /upload HTTP/1.1","POST /upload HTTP/1.1"),0,info)==HttpUploadError::unsupported);
+  check(http_upload_preflight(change(valid,"Host: xbox","Host: xbox\r\nHost: xbox"),0,info)==HttpUploadError::duplicate);
+  check(http_upload_preflight(change(valid,"Host: xbox","Host: xbox\r\n\r\nInjected: yes"),0,info)==HttpUploadError::malformed);
+  check(http_upload_preflight(change(valid,"Host: xbox","Authorization: Bearer token"),0,info)==HttpUploadError::malformed);
+  check(http_upload_preflight(change(valid,"Host: xbox","Host: xbox\r\nAuthorization: a\r\nAuthorization: b"),0,info)==HttpUploadError::duplicate);
   std::cout<<"HTTP_UPLOAD_PREFLIGHT_OK\n";
 }
