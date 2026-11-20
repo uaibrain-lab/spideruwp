@@ -495,3 +495,9 @@ G6 Instalação: NÃO INICIADO
 - Corrigida expressão regular PowerShell que buscava `patch_file_path` com `\\s` literal, deixando de reconhecer XEXP. O gate agora usa `\s` corretamente e rejeita `patched_file_path` isolado. Commits `680d44d` e `c75be82`.
 - Verificado upstream hedge-dev/XenonRecomp: README confirma XenonAnalyse XEX→TOML, XenonRecomp TOML+ppc_context.h→C++, dependência de runtime e Clang 18+. OldestBen/WOSRECOMP relata 33 switch sites com fluxo incorreto e ausência de renderização real.
 - Ambiente observado: Clang 17, sem pwsh, sem XenonAnalyse/XenonRecomp; git remoto via terminal falha DNS. PowerShell, análise e codegen NÃO executados; correção revisada estaticamente. Próximo gate: toolchain Clang 18+ e ferramentas executáveis, config específica e correção de fluxo dos switches.
+
+
+## Files agent — 2026-11-20: concurrent reservation budget
+- Added `src/uwp/files/concurrent_upload_budget.h` and independent regression `concurrent_upload_budget_test.cpp`. Mutex serializes capacity/reservation updates; move-only leases release reservations on scope exit; shared ownership prevents use-after-free when the budget owner is destroyed before a lease. 64-bit synthetic 6 GiB and UINT64_MAX boundaries, capacity shrink and 12-thread contention are covered in test source.
+- Registered CMake/CTest target with Threads::Threads. **Source and CMake published to GitHub; test execution, integrated CTest, WindowsStore x64 build and Xbox validation NOT performed in this run.** This is per-process accounting only, not actual filesystem free-space enforcement or crash recovery.
+- Next: trusted free-space probing with reserve margin; wire reservation to durable staging, cancellation and HTTP sessions; reconcile persisted staged files on startup. Keep Start Game disabled until real game runtime.
