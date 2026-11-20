@@ -387,3 +387,6 @@
 - Added portable `src/uwp/files/upload_quota.h` and `upload_quota_test.cpp` for uint64 total reservation/release, >5 GiB, zero/overflow and capacity-change rejection. CTest target registered.
 - Standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror` test passed (`UPLOAD_QUOTA_OK`); **not** a full checkout/CTest, MSVC WindowsStore or Xbox run.
 - This is a single-threaded accounting primitive, not real disk-space probing or quota enforcement. HTTP handlers must synchronize it, reserve before opening staging, release on cancel/failure, reconcile disk usage after restart and subtract a free-space safety margin. No LAN server or runtime integration claimed.
+
+## 2026-11-20 — XEXP-aware recompilation preflight
+- 602a926: fail-closed preflight prevents XenonAnalyse from analyzing the unpatched XEX when XenonRecomp would compile a patched image. Not yet run under PowerShell or against the toolchain.
