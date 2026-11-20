@@ -17,6 +17,21 @@ def evaluate(metadata, manifest):
     bindings = manifest.get("libraries")
     if not isinstance(bindings, dict):
         raise ValueError("manifest.libraries must be an object")
+    normalized = {}
+    for name, entry in bindings.items():
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
+            raise ValueError("invalid manifest library name")
+        key = name.casefold()
+        if key in normalized:
+            raise ValueError("duplicate manifest library (case-insensitive)")
+        if not isinstance(entry, dict):
+            raise ValueError("invalid manifest library entry")
+        values = entry.get("ordinals")
+        if not isinstance(values, list) or any(type(v) is not int or not 0 <= v <= 65535 for v in values):
+            raise ValueError("invalid supported ordinals")
+        if len(values) != len(set(values)):
+            raise ValueError("duplicate supported ordinal")
+        normalized[key] = set(values)
     seen = set()
     rows = []
     total = covered = 0
@@ -30,14 +45,11 @@ def evaluate(metadata, manifest):
         if key in seen:
             raise ValueError("duplicate import library")
         seen.add(key)
-        entry = next((v for k, v in bindings.items() if k.casefold() == key), None)
         # Only exact ordinal lists can establish import coverage; a count alone cannot.
         ordinals = item.get("ordinals")
-        supported = entry.get("ordinals", []) if isinstance(entry, dict) else []
-        if not isinstance(supported, list) or any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in supported):
-            raise ValueError("invalid supported ordinals")
+        supported = normalized.get(key, set())
         if ordinals is not None:
-            if not isinstance(ordinals, list) or len(ordinals) != count or any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in ordinals):
+            if not isinstance(ordinals, list) or len(ordinals) != count or any(type(v) is not int or not 0 <= v <= 65535 for v in ordinals):
                 raise ValueError("invalid imported ordinals")
             if len(set(ordinals)) != len(ordinals):
                 raise ValueError("duplicate imported ordinal")
