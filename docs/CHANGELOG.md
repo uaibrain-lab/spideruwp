@@ -417,3 +417,8 @@
 
 ## 2026-11-20 — XEXP image freshness
 - 3686c65: refuse stale patched XEX before jump-table analysis; verified private source XEX SHA-256 locally, no commercial payload committed. PowerShell and actual XenonRecomp codegen remain untested/unavailable.
+
+
+## Files agent — 20/11/2026: volume capacity probe
+- Adicionados `volume_budget_probe.h` e teste C++17, com leitura de espaço disponível no diretório de staging fornecido e aplicação da margem de segurança; CMake/CTest registrado.
+- GCC Linux standalone equivalente: `VOLUME_BUDGET_PROBE_OK`. Sem CTest do checkout, WindowsStore x64, Xbox ou portal HTTP.
