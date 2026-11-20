@@ -55,6 +55,9 @@ int main() {
     check(!resolver.frozen(), "incomplete manifest leaves registry mutable");
     check(!resolver.freeze_if_complete({{"xam.xex", 1}, {"bad/path", 1}}),
           "invalid library blocks freeze");
+    check(!resolver.freeze_if_complete({{"XBOXKRNL.EXE", 42}, {"xboxkrnl.exe", 42}}),
+          "case-folded duplicate manifest entries rejected");
+    check(!resolver.frozen(), "duplicate manifest must not freeze");
     check(resolver.freeze_if_complete({{"XBOXKRNL.EXE", 42},
                                       {"xam.xex", 1}, {"xam.xex", 2}}),
           "complete manifest freezes registry");
