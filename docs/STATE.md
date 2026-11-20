@@ -401,3 +401,8 @@ G6 Instalação: NÃO INICIADO
 - Added `src/uwp/files/upload_path_guard.h` and `tests/test_upload_path_guard.cpp`: ASCII relative paths only; rejects dot segments, reserved Windows devices, controls, separators and overlong segments.
 - Registered `upload_path_guard` in CTest. Standalone reconstructed GCC C++17 -O2 -Wall -Wextra -Werror test: `UPLOAD_PATH_GUARD_OK`. Full checkout CTest, WindowsStore x64 and Xbox NOT tested.
 - Lexical filtering is NOT sufficient against symlink/reparse races. HTTP not integrated. Next: handle-based AppContainer containment, authenticated streaming staging and verified atomic promotion. Start Game remains disabled pending runtime integration.
+
+## 2026-11-20 — D3D12 multi-adapter probe
+- O probe host D3D12 agora percorre adaptadores de hardware para priorizar um com ROV, preservando o primeiro device válido para diagnóstico se nenhum suportar ROV (commits 57930a6, 2613203).
+- Código publicado, **não compilado ou executado** nesta rodada. Não é evidência de suporte WindowsStore x64 nem Series S.
+- G0/G1 seguem bloqueados por ausência de fonte guest integral licenciada e build reproduzível. Próximo: compilar probe com SDK público, validar seleção multi-GPU, depois medir no console.
