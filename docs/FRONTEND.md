@@ -67,3 +67,11 @@
 - Novo `uwp/files/staging_file.h` conecta a sessão de upload a um arquivo temporário, grava blocos sequenciais e impede finalização incompleta; teste `staging_file_test.cpp` verifica bytes e rejeição de caminho preexistente.
 - GCC C++17 Linux: teste isolado equivalente executado com sucesso (`STAGING_FILE_TEST_OK`); **não é CTest do checkout GitHub**.
 - **Não conectar a tráfego LAN não confiável:** verificação de caminho seguida de abertura possui janela TOCTOU, flush de C++ não é fsync, não há contenção de diretório nem promoção atômica, SHA-256, autenticação ou recuperação. Próxima prioridade: adaptador Windows/UWP com handle exclusivo, proteção reparse, flush durável e rename seguro.
+
+
+## Files agent — 20/11/2026: pairing gate portátil (não é servidor LAN)
+- Criado `uwp/files/pairing_gate.h` e teste sintético `pairing_gate_test.cpp`; alvo CTest registrado em CMake.
+- Estado de pareamento de um cliente: código de uso único, expiração de até 5 minutos, máximo de cinco tentativas, token de sessão de 32 dígitos hexadecimais, comparação sem retorno antecipado por byte, revogação e rejeição de relógio retrocedendo. A autorização de cada requisição é responsabilidade do futuro handler HTTP.
+- **Teste efetivamente executado** em cópia local do código: `g++ -std=c++17 -Wall -Wextra -Werror -O2 pairing_gate_test.cpp -o test && ./test` => `PAIRING_GATE_TEST_OK`. Não é checkout completo do GitHub, nem build WindowsStore x64.
+- **Segurança:** o construtor apenas valida o FORMATO dos segredos; não gera aleatoriedade nem mede entropia. O adaptador UWP deverá gerar códigos/tokens usando CSPRNG do SO (por exemplo BCryptGenRandom), proteger a entrega do token, limitar requisições por IP/tempo e não registrar segredos. Não expor o servidor HTTP antes disso; LAN HTTP sem TLS não garante sigilo contra observadores da rede.
+- Pendentes: listener HTTP, autenticação por requisição, filesystem Windows/UWP com criação exclusiva, prevenção de reparse, SHA-256, persistência/retomada, promoção atômica, UX e validação Xbox. Botão de iniciar jogo continua bloqueado.
