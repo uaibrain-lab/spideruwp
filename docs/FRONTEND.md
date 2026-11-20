@@ -170,3 +170,8 @@
 - Added `src/uwp/files/disk_budget_policy.h` and `disk_budget_policy_test.cpp`; registered dedicated CTest target. Computes a conservative new-upload capacity from trusted volume free bytes, minimum reserve and percentage reserve with overflow-safe uint64 arithmetic. Existing staging is already reflected in free bytes and is not double-counted.
 - **Executed standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror`: `DISK_BUDGET_POLICY_OK`.** This was a local source-equivalent test, NOT checkout-wide CTest, WindowsStore x64 or Xbox execution.
 - Not integrated with a real UWP free-space API, active leases or HTTP handlers. Must query actual free bytes immediately before reservation and reconcile staged files on restart; concurrent writes and other apps can still consume space. No gameplay enabled.
+
+## Files agent — 20/11/2026: consulta real de espaço em volume
+- Novo `src/uwp/files/volume_budget_probe.h` usa `std::filesystem::space` sobre diretório de staging autorizado e aplica `disk_budget_policy.h`; recusa caminho vazio, diretório inexistente e symlink no componente final.
+- Teste `volume_budget_probe_test.cpp` registrado no CTest. GCC C++17 Linux: teste isolado equivalente executado, `VOLUME_BUDGET_PROBE_OK`. Não é teste do checkout publicado nem build WindowsStore.
+- Não é reserva atômica, não impede troca de ancestrais/reparse points, nem garante suporte `std::filesystem` em UWP Xbox. Integrar à quota concorrente e verificar acesso por handle Windows antes de expor LAN.
