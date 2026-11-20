@@ -77,7 +77,24 @@ public:
         return it == functions_.end() ? nullptr : it->second;
     }
     std::size_t implemented_count() const { return functions_.size(); }
-    // Report missing imports in input order, deduplicated after case normalization.\n    // An invalid library is always missing; do not silently discard it.\n    std::vector<ImportKey> missing_imports(const std::vector<ImportKey>& required) const {\n        std::vector<ImportKey> missing;\n        std::unordered_set<ImportKey, ImportKeyHash> seen;\n        for (const auto& item : required) {\n            std::string normalized;\n            if (!canonical_library(item.library, normalized)) {\n                missing.push_back(item);\n                continue;\n            }\n            ImportKey key{std::move(normalized), item.ordinal};\n            if (seen.insert(key).second && functions_.find(key) == functions_.end())\n                missing.push_back(std::move(key));\n        }\n        return missing;\n    }\n    bool covers(const std::vector<ImportKey>& required) const {
+    // Report missing imports in input order, deduplicated after case normalization.
+    // An invalid library is always missing; do not silently discard it.
+    std::vector<ImportKey> missing_imports(const std::vector<ImportKey>& required) const {
+        std::vector<ImportKey> missing;
+        std::unordered_set<ImportKey, ImportKeyHash> seen;
+        for (const auto& item : required) {
+            std::string normalized;
+            if (!canonical_library(item.library, normalized)) {
+                missing.push_back(item);
+                continue;
+            }
+            ImportKey key{std::move(normalized), item.ordinal};
+            if (seen.insert(key).second && functions_.find(key) == functions_.end())
+                missing.push_back(std::move(key));
+        }
+        return missing;
+    }
+    bool covers(const std::vector<ImportKey>& required) const {
         if (required.empty()) return false;
         for (const auto& key : required) if (!resolve(key.library, key.ordinal)) return false;
         return true;
