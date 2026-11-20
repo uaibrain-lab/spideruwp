@@ -465,3 +465,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Updated `src/uwp/files/file_action_gate.h` to reject reserved Windows device basenames (CON/PRN/AUX/NUL/COM1-9/LPT1-9, including extensions) and case-insensitive source/destination aliases or directory self-descendants. Regression cases added in `file_action_gate_test.cpp`.
 - Executed reconstructed local equivalent on Linux: `g++ -std=c++17 -Wall -Wextra -Werror -O2 file_action_gate_test.cpp -o test && ./test` => `FILE_ACTION_GATE_OK`. **Exact GitHub commit not built**, nor WindowsStore x64/Series S tested.
 - This remains a lexical gate, not an AppContainer-safe filesystem implementation: Unicode/case-folding, reparse points, TOCTOU, handle confinement and safe rename still require Windows/UWP integration. No game boot enabled.
+
+## 2026-11-20 — gate real de codegen
+- [x] Materializar o XEX do usuário da Biblioteca e verificar SHA-256 no ambiente isolado.
+- [x] Corrigir script para executar análise de jump tables antes de recompilar; exigir caminhos privados externos ao repositório.
+- [ ] Compilar XenonAnalyse/XenonRecomp do upstream com Clang, gerar WoS_switch_tables.toml e código PPC C++ com configuração específica da versão 638BF87A; compilar e integrar runtime. Sem evidência de codegen até aqui.
