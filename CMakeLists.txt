@@ -79,3 +79,11 @@ if(BUILD_TESTING)
   target_compile_features(wos_safe_filename_test PRIVATE cxx_std_17)
   add_test(NAME wos_safe_filename_test COMMAND wos_safe_filename_test)
 endif()
+
+# Portable resumable upload session state regression (no Xbox SDK or game assets).
+if(BUILD_TESTING)
+  add_executable(wos_upload_session_test uwp/files/upload_session_test.cpp)
+  target_include_directories(wos_upload_session_test PRIVATE uwp/files)
+  target_compile_features(wos_upload_session_test PRIVATE cxx_std_17)
+  add_test(NAME wos_upload_session_test COMMAND wos_upload_session_test)
+endif()
