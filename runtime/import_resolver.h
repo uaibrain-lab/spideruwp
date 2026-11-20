@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,31 @@ inline bool canonical_library(const std::string& input, std::string& output) {
 }
 class ImportResolver {
 public:
+    struct Binding {
+        std::string library;
+        std::uint16_t ordinal;
+        ImportFunction function;
+    };
+    // Validate the entire generated import binding set before publication.
+    // Failure must never expose a partially registered guest API table.
+    bool register_batch(const std::vector<Binding>& bindings) {
+        if (frozen_ || bindings.empty()) return false;
+        std::unordered_set<ImportKey, ImportKeyHash> pending;
+        std::vector<std::pair<ImportKey, ImportFunction>> validated;
+        validated.reserve(bindings.size());
+        for (const auto& binding : bindings) {
+            std::string name;
+            if (!binding.function || !canonical_library(binding.library, name)) return false;
+            ImportKey key{std::move(name), binding.ordinal};
+            if (functions_.count(key) || !pending.insert(key).second) return false;
+            validated.emplace_back(std::move(key), binding.function);
+        }
+        auto next = functions_;
+        next.reserve(next.size() + validated.size());
+        for (const auto& entry : validated) next.emplace(entry.first, entry.second);
+        functions_.swap(next);
+        return true;
+    }
     bool register_implementation(const std::string& library, std::uint16_t ordinal, ImportFunction fn) {
         std::string name;
         if (!fn || !canonical_library(library, name) || frozen_) return false;
