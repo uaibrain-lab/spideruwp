@@ -381,3 +381,9 @@
 
 ## 2026-11-20 — recompilation pipeline
 - Fixed recompile_local.ps1 to actually invoke XenonAnalyse, verify TOML [main] paths against the SHA-verified user XEX, and require private output paths outside repository (2efab52). Not executed with PowerShell or upstream toolchain in this run; no generated C++ or game boot.
+
+
+## Files agent — 2026-11-20: upload quota accounting
+- Added portable `src/uwp/files/upload_quota.h` and `upload_quota_test.cpp` for uint64 total reservation/release, >5 GiB, zero/overflow and capacity-change rejection. CTest target registered.
+- Standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror` test passed (`UPLOAD_QUOTA_OK`); **not** a full checkout/CTest, MSVC WindowsStore or Xbox run.
+- This is a single-threaded accounting primitive, not real disk-space probing or quota enforcement. HTTP handlers must synchronize it, reserve before opening staging, release on cancel/failure, reconcile disk usage after restart and subtract a free-space safety margin. No LAN server or runtime integration claimed.
