@@ -356,3 +356,8 @@ G6 Instalação: NÃO INICIADO
 - Added `src/uwp/files/upload_commit_gate.h` and regression test to both projects independently; CMake/CTest target added. Policy rejects zero total, incomplete byte count, missing/mismatched SHA-256 evidence, missing durable flush and unverified destination before promotion. Includes >5 GiB and UINT64_MAX synthetic cases.
 - Executed standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test locally: `UPLOAD_COMMIT_GATE_OK`. **Not** a full repository checkout/CTest, WindowsStore build or Xbox test.
 - This is a pure policy gate, **not** a SHA-256 implementation, filesystem adapter, atomic rename, HTTP listener or proof of verified evidence. Do not trust booleans supplied by clients; only the server-side trusted storage/hash adapter may populate them. Next: integrate SHA-256 + durable Windows/UWP handles, reparse-safe containment and atomic promotion, then LAN listener.
+
+## 2026-11-20 — import coverage regression
+- `ImportResolver::missing_imports` now deduplicates repeated invalid library/ordinal keys as well as valid normalized keys; invalid entries still remain missing and never count as coverage.
+- Regression added for repeated `bad/path` import. Commits `7c98bc0`, `837650d`.
+- Source updated via GitHub; CMake/CTest and UWP/Series S hardware **not executed in this run**. No new evidence of complete licensed guest source or reproducible Web of Shadows build; G0/G1 remain blocked.
