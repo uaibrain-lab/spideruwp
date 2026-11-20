@@ -310,3 +310,8 @@
 - Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
 - This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
 - Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
+
+## 2026-11-20 — Release test correctness
+- Upload offset regression now uses unconditional checks rather than `assert`, so Release CTest cannot silently skip assertions (`f1e5c68`).
+- Import resolver test target explicitly undefines `NDEBUG` (`c625e3a`); its existing checks already run unconditionally.
+- Tests not executed this round; no Xbox or game runtime validation.
