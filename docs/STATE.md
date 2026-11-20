@@ -489,3 +489,9 @@ G6 Instalação: NÃO INICIADO
 - Added `src/uwp/files/upload_quota_lease.h` and `upload_quota_lease_test.cpp` plus CTest registration. Move-only RAII reservation releases quota on scope exit, cancellation/reset and move-assignment, preventing leaks in ordinary error paths; synthetic 6 GiB reservation covered.
 - Compiled and ran equivalent standalone C++17 source with Linux GCC `-O2 -Wall -Wextra -Werror`: `UPLOAD_QUOTA_LEASE_OK`. Not a checkout-wide CTest, WindowsStore x64 build, or Xbox test.
 - Caller must serialize access and ensure quota outlives leases. Not integrated into HTTP/storage; no actual disk-space measurement, persistent crash recovery, LAN service, or game execution. Next: safe handle-based staging and trusted disk budget accounting.
+
+## 2026-11-20 — correção de bloqueio XEXP e validação da toolchain
+- SHA-256 da cópia privada `/default.xex` conferido no container: `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`. Não publicado.
+- Corrigida expressão regular PowerShell que buscava `patch_file_path` com `\\s` literal, deixando de reconhecer XEXP. O gate agora usa `\s` corretamente e rejeita `patched_file_path` isolado. Commits `680d44d` e `c75be82`.
+- Verificado upstream hedge-dev/XenonRecomp: README confirma XenonAnalyse XEX→TOML, XenonRecomp TOML+ppc_context.h→C++, dependência de runtime e Clang 18+. OldestBen/WOSRECOMP relata 33 switch sites com fluxo incorreto e ausência de renderização real.
+- Ambiente observado: Clang 17, sem pwsh, sem XenonAnalyse/XenonRecomp; git remoto via terminal falha DNS. PowerShell, análise e codegen NÃO executados; correção revisada estaticamente. Próximo gate: toolchain Clang 18+ e ferramentas executáveis, config específica e correção de fluxo dos switches.
