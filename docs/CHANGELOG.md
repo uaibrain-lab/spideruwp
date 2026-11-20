@@ -206,3 +206,8 @@
 - `CMakeLists.txt`: target opt-in `wos_uwp_launcher`; workflow `baseline.yml`: job de build WindowsStore x64 para o launcher.
 - `docs/FRONTEND.md`: requisito funcional, estratégia LAN e controles de segurança; Microsoft registra que FolderPicker não funciona no Xbox UWP. Código do Jadyx consultado sob GPL-3.0-or-later; nada copiado.
 - **Código publicado, mas não compilado nem executado em UWP/Xbox; portal LAN e movimentação de arquivos ainda não implementados.** Sem gameplay, arquivos comerciais ou mudanças em gtauwp.
+
+
+## 2026-11-19 — Rodada 36: gate de imports por ordinal
+- Criado `scripts/check_import_coverage.py` com relatório por biblioteca, contagem de ordinais efetivamente implementados e código de saída 0/1/2 (completo/incompleto/erro). Uma contagem agregada não é aceita como evidência de função implementada.
+- Criado `tests/test_import_coverage.py` com oito testes sintéticos. Testes/CI ainda não executados nesta rodada. Nenhum material comercial versionado; sem afirmação de boot ou gameplay.
