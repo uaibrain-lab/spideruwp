@@ -413,3 +413,7 @@ G6 Instalação: NÃO INICIADO
 - **Published only, not compiled or executed** with MSVC/WindowsStore x64 or on Xbox. No CMake target yet; header is not wired to the HTTP endpoint.
 - **Not safe for untrusted LAN input**: caller must supply a trusted app-owned absolute staging path; parent-directory reparse races, authenticated sessions, restart recovery, SHA-256 promotion and atomic rename remain unimplemented. A partial write or flush failure requires abandoning/quarantining the staging file; never retry as if unchanged. Never use this as proof of a working portal or game runtime.
 - Next: WindowsStore compilation smoke, handle-based containment of each parent, failure-injection tests, persistent offset recovery, authenticated upload handler and trusted hash/promotion.
+
+## 2026-11-20 — D3D12 execution smoke adapter selection
+- `runtime/d3d12_execution_smoke.cpp` now searches hardware adapters for ROV support before falling back to the first D3D12-capable adapter; GPU submission and memory-budget reporting use the selected adapter. Commit `5e6ca0d`.
+- Source-level change only: no MSVC/WindowsStore build, CTest, GPU execution, or Series S evidence in this round. Missing rebuildable licensed game source remains the main gate.
