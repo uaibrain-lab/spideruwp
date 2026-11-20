@@ -527,3 +527,10 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 - Commit 8a5ab10: scripts/recompile_local.ps1 agora registra tamanho/mtime dos C++ existentes antes da execução final do XenonRecomp e exige pelo menos um arquivo novo/modificado; evita falso positivo de codegen sobre saída antiga.
 - Conferidos upstream hedge-dev/XenonRecomp README, XenonAnalyse/main.cpp e XenonRecomp/main.cpp: assinaturas de CLI [XEX, TOML] e [TOML, PPC header] correspondem ao script. O upstream afirma expressamente que não fornece runtime.
 - Ambiente Linux: clang++/cmake/git presentes, pwsh ausente; git ls-remote falhou por DNS. XEX local já materializado, mas não foi executado codegen nem compilação. A alteração PowerShell permanece não testada em Windows.
+
+
+## Files agent — 20/11/2026: admissão integrada de upload
+- Implementados `src/uwp/files/upload_admission.h` e teste independente `upload_admission_test.cpp`, com alvo CTest. A admissão consulta o volume de staging autorizado a cada solicitação, aplica margem de segurança e contabiliza leases concorrentes; falha fechada quando o probe falha ou a capacidade cai abaixo das reservas existentes.
+- Publicação no GitHub confirmada. **Novo teste ainda não executado em checkout**, nem compilado com WindowsStore x64 ou Xbox. Executar CTest antes de habilitar funcionalidade.
+- Limites importantes: snapshots do filesystem não reservam blocos físicos; leases representam bytes pendentes, sem rastreamento do que já foi efetivamente gravado; processos externos, writes concorrentes, crash recovery, symlinks ancestrais e contenção por handles continuam não resolvidos. Não expor o Portal LAN.
+- Próximo: integrar quota a escrita durável real e rastrear bytes pendentes/gravados, reconciliar staging após crash e validar APIs AppContainer. Iniciar jogo continua desabilitado.
