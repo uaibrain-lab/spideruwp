@@ -168,3 +168,9 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_verify_staged_file_test COMMAND wos_verify_staged_file_test)
 endif()
+
+# Portable sequential upload offset policy; no UWP or network runtime implied.
+if(BUILD_TESTING)
+  add_executable(test_upload_offset_guard tests/upload_offset_guard_test.cpp)
+  add_test(NAME upload_offset_guard COMMAND test_upload_offset_guard)
+endif()
