@@ -27,10 +27,10 @@ inline HttpUploadError http_upload_preflight(std::string_view raw,std::uint64_t 
   if(raw.size()>8192||raw.size()<4||raw.substr(raw.size()-4)!="\r\n\r\n")return HttpUploadError::malformed;
   auto first=raw.find("\r\n");
   if(first==std::string_view::npos||raw.substr(0,first)!="PUT /upload HTTP/1.1")return HttpUploadError::unsupported;
-  HttpUploadInfo tmp{};unsigned seen=0;
+  HttpUploadInfo tmp{};unsigned seen=0;bool host_seen=false, auth_seen=false, connection_seen=false;
   for(std::size_t pos=first+2;pos<raw.size()-2;){
     auto end=raw.find("\r\n",pos);if(end==std::string_view::npos)return HttpUploadError::malformed;
-    if(end==pos)break;
+    if(end==pos){if(end!=raw.size()-2)return HttpUploadError::malformed;break;}
     auto line=raw.substr(pos,end-pos);pos=end+2;
     if(line.empty()||line[0]==' '||line[0]=='\t')return HttpUploadError::malformed;
     auto colon=line.find(':');if(colon==std::string_view::npos||colon==0)return HttpUploadError::malformed;
@@ -42,12 +42,14 @@ inline HttpUploadError http_upload_preflight(std::string_view raw,std::uint64_t 
     if(http_key(key,"content-length")){bit=1;target=&tmp.length;}
     else if(http_key(key,"x-upload-offset")){bit=2;target=&tmp.offset;}
     else if(http_key(key,"x-upload-total")){bit=4;target=&tmp.total;}
-    else if(http_key(key,"host")||http_key(key,"authorization")||http_key(key,"connection"))continue;
+    else if(http_key(key,"host")){if(host_seen)return HttpUploadError::duplicate;host_seen=true;continue;}
+    else if(http_key(key,"authorization")){if(auth_seen)return HttpUploadError::duplicate;auth_seen=true;continue;}
+    else if(http_key(key,"connection")){if(connection_seen)return HttpUploadError::duplicate;connection_seen=true;continue;}
     else return HttpUploadError::unsupported;
     if(seen&bit)return HttpUploadError::duplicate;
     seen|=bit;if(!http_decimal(val,*target))return HttpUploadError::number;
   }
-  if(seen!=7)return HttpUploadError::malformed;
+  if(seen!=7||!host_seen)return HttpUploadError::malformed;
   if(validate_chunk({tmp.offset,tmp.length,tmp.total,committed})!=ChunkError::ok)return HttpUploadError::range;
   out=tmp;return HttpUploadError::ok;
 }
