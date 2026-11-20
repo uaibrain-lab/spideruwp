@@ -45,3 +45,8 @@
 - [ ] Com controle do Xbox, navegar por pastas autorizadas, selecionar e reabrir a mesma pasta após encerrar/reiniciar.
 - [ ] Transferir legalmente um arquivo de teste **sintético** de 5 GiB por LAN com progresso, checksum e falha/reinício, sem exceder RAM. Não é necessário distribuir assets do jogo para demonstrar isso.
 - [ ] Somente então habilitar Iniciar jogo mediante integração PPC/ReXGlue e validação de assets legítimos. Nenhuma alegação de gameplay até teste real.
+
+## 2026-11-19 — Agente Files: validação de nomes LAN
+- Implementados `uwp/files/safe_filename.h` e `uwp/files/safe_filename_test.cpp`, validador C++17 puro para nomes de arquivo individuais, recusando separadores, traversal, caracteres de controle, nomes de dispositivos Windows, sufixos problemáticos e UTF-16 surrogate. Sem dados de jogos ou dependências pagas.
+- CMake registra teste portátil sob BUILD_TESTING; execução sugerida: `cmake -S . -B build-files -DBUILD_TESTING=ON && cmake --build build-files && ctest --test-dir build-files --output-on-failure` (em Windows multi-config usar `-C Debug`). **Testes e compilação não foram executados nesta rodada**; somente código e integração publicados no GitHub.
+- Este é um filtro preliminar, NÃO um servidor HTTP nem uma prova de segurança completa. Próximo: verificar diretórios reais e reparse points no momento de abrir, limitar upload e integrar a validação ao handler de escrita; depois implementar streaming/pareamento. Não habilitar início de jogo.
