@@ -472,3 +472,9 @@ G6 Instalação: NÃO INICIADO
 - Biblioteca materializada em container privado: default.xex 14.528.512 bytes; SHA-256 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c; XEX2, PE data offset 0x3000, entry 0x82B15E38, image base 0x82000000. Não enviar payload ao Git.
 - Commit 2efab52 corrige scripts/recompile_local.ps1: executa XenonAnalyse de verdade antes do XenonRecomp, resolve paths [main] e bloqueia output dentro do repo. Código ainda NÃO executado em PowerShell; nenhum C++ gerado nesta rodada.
 - Ambiente Linux disponível tem git/cmake/g++, mas não XenonAnalyse/XenonRecomp e DNS GitHub indisponível no shell; GitHub connector permite editar fonte, mas não baixar/compilar toda a toolchain automaticamente. Próximo gate: compilar upstream em Windows/Clang e rodar o pipeline local contra o XEX verificado.
+
+
+## Files agent — 2026-11-20: upload quota accounting
+- Added portable `src/uwp/files/upload_quota.h` and `upload_quota_test.cpp` for uint64 total reservation/release, >5 GiB, zero/overflow and capacity-change rejection. CTest target registered.
+- Standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror` test passed (`UPLOAD_QUOTA_OK`); **not** a full checkout/CTest, MSVC WindowsStore or Xbox run.
+- This is a single-threaded accounting primitive, not real disk-space probing or quota enforcement. HTTP handlers must synchronize it, reserve before opening staging, release on cancel/failure, reconcile disk usage after restart and subtract a free-space safety margin. No LAN server or runtime integration claimed.
