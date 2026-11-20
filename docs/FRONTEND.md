@@ -140,3 +140,9 @@
 - `src/uwp/files/file_action_gate.h` e teste C++17 isolado: recusa caminhos relativos com traversal, separadores Windows, caracteres perigosos, destino existente, movimentação de pasta para seu descendente e exclusão/movimentação sem confirmação; CTest registrado.
 - Fixture equivalente executada em Linux com GCC `-std=c++17 -Wall -Wextra -Werror -O2`: `FILE_ACTION_GATE_OK`. Código publicado no GitHub; **CTest do checkout, MSVC/WindowsStore e Xbox não executados**.
 - Política somente lexical; ainda não cobre nomes reservados Windows, Unicode normalizado, symlinks/reparse, TOCTOU ou I/O. **Não conectar diretamente a input LAN**. Próximo: substituir validação lexical por resolução segura sob handles de pasta autorizados e ligar à interface de controle. Iniciar jogo continua desabilitado.
+
+
+### Files agent — 2026-11-20: Windows filename collision hardening
+- Updated `src/uwp/files/file_action_gate.h` to reject reserved Windows device basenames (CON/PRN/AUX/NUL/COM1-9/LPT1-9, including extensions) and case-insensitive source/destination aliases or directory self-descendants. Regression cases added in `file_action_gate_test.cpp`.
+- Executed reconstructed local equivalent on Linux: `g++ -std=c++17 -Wall -Wextra -Werror -O2 file_action_gate_test.cpp -o test && ./test` => `FILE_ACTION_GATE_OK`. **Exact GitHub commit not built**, nor WindowsStore x64/Series S tested.
+- This remains a lexical gate, not an AppContainer-safe filesystem implementation: Unicode/case-folding, reparse points, TOCTOU, handle confinement and safe rename still require Windows/UWP integration. No game boot enabled.
