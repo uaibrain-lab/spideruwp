@@ -401,3 +401,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Atualizar probe D3D12 para procurar ROV em todos os adaptadores de hardware, sem confundir primeiro device D3D12 com único candidato.
 - [ ] Compilar e testar em Windows com adaptadores múltiplos e em WindowsStore x64; nenhuma execução comprovada nesta rodada.
 - [ ] Reproduzir fonte integral e runtime Web of Shadows licenciado antes de qualquer promoção de G0/G1/G4.
+
+
+## Files agent — 2026-11-20: Windows handle-backed staging prototype
+- Added `src/uwp/files/windows_durable_stage.h`: `CreateFile2(CREATE_NEW)` with exclusive sharing, direct handle write, offset/size checks and `FlushFileBuffers` before advancing the committed byte count. It rejects a reparse-point/directory target after opening.
+- **Published only, not compiled or executed** with MSVC/WindowsStore x64 or on Xbox. No CMake target yet; header is not wired to the HTTP endpoint.
+- **Not safe for untrusted LAN input**: caller must supply a trusted app-owned absolute staging path; parent-directory reparse races, authenticated sessions, restart recovery, SHA-256 promotion and atomic rename remain unimplemented. A partial write or flush failure requires abandoning/quarantining the staging file; never retry as if unchanged. Never use this as proof of a working portal or game runtime.
+- Next: WindowsStore compilation smoke, handle-based containment of each parent, failure-injection tests, persistent offset recovery, authenticated upload handler and trusted hash/promotion.
