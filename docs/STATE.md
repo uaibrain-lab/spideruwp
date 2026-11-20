@@ -384,3 +384,9 @@ G6 Instalação: NÃO INICIADO
 - `ImportResolver::freeze_if_complete` agora rejeita ordinais repetidos após normalização de caixa, inclusive quando todos os ordinais estão implementados. O estado permanece mutável em caso de falha.
 - Regressão adicionada em `runtime/import_resolver_test.cpp`. Commits `6d3bc822` e `02585f4e`.
 - **Teste não executado nesta rodada**: alteração confirmada pelo GitHub, mas não há log de CMake/CTest ou compilação WindowsStore x64. A integridade e completude do manifesto real de Web of Shadows continuam sem prova; G0–G4 bloqueados.
+
+## Files agent — 2026-11-20: sequential upload offset guard
+- Added `src/uwp/files/upload_offset_guard.h` and `tests/upload_offset_guard_test.cpp`: bounded 4 MiB sequential chunks, rejects offset mismatch, invalid sizes, overflow and writes beyond declared total; covers synthetic 6 GiB upload.
+- Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
+- This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
+- Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
