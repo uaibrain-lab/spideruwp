@@ -286,3 +286,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Adicionar quatro testes sintéticos de regressão.
 - [ ] Executar testes no CI e corrigir falhas reais; validar extração legítima dos ordinais e ligação com símbolos de runtime implementados.
 - [ ] Comprovar geração C++ guest, link WindowsStore x64, D3D12/ROV e execução em Series S com evidência de hardware.
+
+## Files agent — 19/11/2026: upload range gate
+- Added `uwp/files/upload_range.h`: pure C++17 validator for strictly sequential resumable upload chunks, maximum 4 MiB per request, uint64 offsets/totals (>5 GiB), overflow, zero-length, overrun and already-completed uploads. No game data.
+- Extended existing filename regression binary to cover chunk cases. Spider UWP also replaces `assert` with always-active `CHECK` so Release/NDEBUG cannot silently bypass tests.
+- GitHub commits confirm publication, **not execution**: no CTest or WindowsStore x64 build run in this agent environment. Validation is not yet wired to an HTTP handler; no LAN server, authentication, file I/O, disk quota, reparse-point checks, streaming or Xbox deployment claimed.
+- Next: implement authenticated handler + staging file with safe open/append and atomic promotion, wire this validator before writes, execute CTest and hardware tests.
