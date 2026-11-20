@@ -1,0 +1,31 @@
+#include "import_resolver.h"
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+static std::uint64_t implemented(const std::uint64_t* args, std::size_t count) {
+    return count && args ? args[0] + 1 : 0;
+}
+static void check(bool condition, const char* message) {
+    if (!condition) { std::cerr << message << '\n'; std::exit(1); }
+}
+int main() {
+    wos::ImportResolver resolver;
+    check(!resolver.covers({}), "empty requirements cannot imply coverage");
+    check(!resolver.register_implementation("xboxkrnl.exe", 1, nullptr), "null function");
+    check(!resolver.register_implementation("../xam.xex", 1, implemented), "path traversal");
+    check(!resolver.register_implementation("xam/xex", 1, implemented), "slash");
+    check(resolver.register_implementation("XboxKrnl.EXE", 42, implemented), "registration");
+    check(!resolver.register_implementation("xboxkrnl.exe", 42, implemented), "case-insensitive duplicate");
+    check(resolver.resolve("XBOXKRNL.EXE", 42) == implemented, "resolve by ordinal");
+    check(resolver.resolve("xboxkrnl.exe", 43) == nullptr, "unknown ordinal fail closed");
+    check(resolver.resolve("xam.xex", 42) == nullptr, "wrong library fail closed");
+    check(resolver.covers({{"xboxkrnl.exe", 42}}), "verified requirement");
+    check(!resolver.covers({{"xboxkrnl.exe", 42}, {"xam.xex", 3}}), "partial coverage");
+    const std::uint64_t arg = 7;
+    check(resolver.resolve("xboxkrnl.exe", 42)(&arg, 1) == 8, "actual dispatch");
+    resolver.freeze();
+    check(resolver.frozen(), "frozen state");
+    check(!resolver.register_implementation("xam.xex", 3, implemented), "immutable after freeze");
+    check(resolver.implemented_count() == 1, "registered count");
+    std::cout << "WOS_IMPORT_RESOLVER_TEST_OK\n";
+}
