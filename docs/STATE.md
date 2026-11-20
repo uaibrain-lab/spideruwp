@@ -337,3 +337,8 @@ G6 Instalação: NÃO INICIADO
 - **Teste efetivamente executado** em cópia local do código: `g++ -std=c++17 -Wall -Wextra -Werror -O2 pairing_gate_test.cpp -o test && ./test` => `PAIRING_GATE_TEST_OK`. Não é checkout completo do GitHub, nem build WindowsStore x64.
 - **Segurança:** o construtor apenas valida o FORMATO dos segredos; não gera aleatoriedade nem mede entropia. O adaptador UWP deverá gerar códigos/tokens usando CSPRNG do SO (por exemplo BCryptGenRandom), proteger a entrega do token, limitar requisições por IP/tempo e não registrar segredos. Não expor o servidor HTTP antes disso; LAN HTTP sem TLS não garante sigilo contra observadores da rede.
 - Pendentes: listener HTTP, autenticação por requisição, filesystem Windows/UWP com criação exclusiva, prevenção de reparse, SHA-256, persistência/retomada, promoção atômica, UX e validação Xbox. Botão de iniciar jogo continua bloqueado.
+
+## 2026-11-20 — inventário de ordinais ausentes
+- `runtime/import_resolver.h` agora expõe `missing_imports`, que retorna pares biblioteca/ordinal não resolvidos, deduplica nomes normalizados e conserva entradas de biblioteca inválida como faltantes. `covers` utiliza esse inventário sem aprovar lista vazia.
+- Regressões sintéticas adicionadas em `runtime/import_resolver_test.cpp`; commits `09d00b7`, `4ef0e39`, `bea97f0`. **Não houve compilação/CTest nesta rodada**; verificar no CI/checkout.
+- O recurso não cria bindings reais. Ordinais individuais do XEX, fonte completa licenciada, build WindowsStore x64, D3D12 em hardware e gameplay seguem sem comprovação.
