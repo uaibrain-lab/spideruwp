@@ -374,3 +374,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - GitHub source publication confirmed; **CTest, MSVC/WindowsStore x64 and Xbox execution NOT performed in this round**. The test source has not been executed yet.
 - The expected digest must come from an authenticated trusted transfer manifest, not untrusted claims. This verifier does not secure path opening, prevent reparse-point races, guarantee durable writes, perform atomic rename or provide HTTP. Never expose it as a secure LAN upload path without a Windows handle-based adapter.
 - Next: execute full checkout CTest, use handle-based WindowsStore storage with exclusive creation/reparse checks and FlushFileBuffers, then integrate trusted digest verification with the promotion gate.
+
+## 2026-11-20 — validação de manifesto de imports
+- [x] Rejeitar duplicatas normalizadas no gate de congelamento do ImportResolver; regressão adicionada.
+- [ ] Executar CMake/CTest Debug e Release e registrar logs, incluindo Windows MSVC.
+- [ ] Obter manifesto integral autenticado do executável legalmente fornecido, verificar licenças e integrar ao dispatcher real ReXGlue.
+- [ ] Comprovar build WindowsStore x64, D3D12 e execução no Series S; nenhum gate de gameplay aprovado.
