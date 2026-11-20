@@ -263,3 +263,8 @@
 ## 2026-11-20 — relatório nativo de imports ausentes
 - Adicionado `ImportResolver::missing_imports` para enumerar imports não resolvidos por biblioteca e ordinal, com deduplicação case-insensitive e fail-closed para nomes inválidos; `covers` usa o mesmo mecanismo.
 - Adicionados testes de regressão; commits `09d00b7`, `4ef0e39`, `bea97f0`. Publicação verificada pelo GitHub; execução dos testes, compilação UWP e hardware não verificadas.
+
+## Files agent — 2026-11-20: bounded HTTP upload header preflight
+- Added `uwp/files/http_upload_preflight.h` and synthetic regression test; exact PUT /upload HTTP/1.1, max 8192-byte header, explicit Content-Length/offset/total, duplicate detection, uint64 overflow rejection, and existing 4 MiB sequential chunk gate. Rejects Transfer-Encoding, unknown headers and ambiguous framing. CTest target registered.
+- A similar strict-parser prototype was compiled and executed with Linux GCC C++17 (-Wall -Wextra -Werror), yielding HTTP_UPLOAD_HEADERS_TEST_OK. **The exact committed implementation and its CTest target have not yet been executed**; WindowsStore x64 and Series S untested.
+- Not an HTTP server: no socket listener, authentication, request-body consumption, SHA-256, durable staging or AppContainer path containment. Do not expose to untrusted LAN traffic until these layers exist. Launch remains disabled until game runtime integration.
