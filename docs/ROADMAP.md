@@ -509,3 +509,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added `src/uwp/files/disk_budget_policy.h` and `disk_budget_policy_test.cpp`; registered dedicated CTest target. Computes a conservative new-upload capacity from trusted volume free bytes, minimum reserve and percentage reserve with overflow-safe uint64 arithmetic. Existing staging is already reflected in free bytes and is not double-counted.
 - **Executed standalone Linux GCC C++17 `-O2 -Wall -Wextra -Werror`: `DISK_BUDGET_POLICY_OK`.** This was a local source-equivalent test, NOT checkout-wide CTest, WindowsStore x64 or Xbox execution.
 - Not integrated with a real UWP free-space API, active leases or HTTP handlers. Must query actual free bytes immediately before reservation and reconcile staged files on restart; concurrent writes and other apps can still consume space. No gameplay enabled.
+
+## 20/11/2026 — integridade da imagem recompilada
+- [x] Bloquear uso de patched_file_path obsoleto em relação ao XEX/XEXP de origem (commit 3686c65).
+- [ ] Validar script PowerShell no Windows com ferramentas reais; sem teste nesta rodada.
+- [ ] Compilar XenonAnalyse/XenonRecomp Clang 18+ e gerar C++ real da versão 41560815 / 638BF87A.
