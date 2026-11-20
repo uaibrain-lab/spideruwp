@@ -345,3 +345,9 @@
 ## 2026-11-20 — Telemetria de orçamento D3D12
 - Probe DXGI agora informa headroom saturado e estado over-budget sem underflow unsigned (commit `7c6c36f`).
 - Código publicado; build WindowsStore, execução D3D12 e hardware não testados. Não há prova de gameplay.
+
+
+### Frontend/files — 2026-11-20: exact-length durable staging close
+- `src/uwp/files/windows_durable_stage.h`: `flush_and_close(expected_total)` now rejects incomplete transfers, re-reads the persisted file length from the Windows handle, flushes and checks `CloseHandle` before reporting completion. `expected_total` must come from an authenticated server-side manifest. A length mismatch remains appendable; an I/O failure poisons the stage.
+- Code published via GitHub; **no MSVC/WindowsStore x64 build, CTest or Xbox test performed in this round**. Existing callers must migrate from zero-argument `flush_and_close()` before enabling the adapter.
+- This is NOT verified promotion: SHA-256, parent-directory reparse-safe containment, atomic rename, authenticated HTTP listener, cleanup and recovery remain blocked. Do not enable Play without actual game runtime integration.
