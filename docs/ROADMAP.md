@@ -454,3 +454,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] **Executar** CMake/CTest Debug+Release e MSVC e preservar logs. Fonte publicada não equivale a teste aprovado.
 - [ ] Substituir adaptador experimental por integração validada com ReXGlue real e código guest completo, cuja origem/licença e build reproduzível precisam ser comprovados.
 - [ ] Medir memória real e D3D12/ROV em WindowsStore x64 e Xbox Series S. G0–G5 seguem bloqueados.
+
+## Rodada 20/11 — preparação de recompilação local
+- [x] Adicionar scripts/recompile_local.ps1 com verificação SHA-256 do XEX, pré-requisitos e execução explícita do XenonRecomp com -Run.
+- [ ] Executar XenonAnalyse e produzir TOML de jump tables específico da mídia; configurar corretamente caminhos TOML.
+- [ ] Executar XenonRecomp com o XEX do usuário e compilar C++ gerado. Sem XEX montado nesta sessão, não houve recompilação.
