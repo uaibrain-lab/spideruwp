@@ -331,3 +331,7 @@
 - **Published only, not compiled or executed** with MSVC/WindowsStore x64 or on Xbox. No CMake target yet; header is not wired to the HTTP endpoint.
 - **Not safe for untrusted LAN input**: caller must supply a trusted app-owned absolute staging path; parent-directory reparse races, authenticated sessions, restart recovery, SHA-256 promotion and atomic rename remain unimplemented. A partial write or flush failure requires abandoning/quarantining the staging file; never retry as if unchanged. Never use this as proof of a working portal or game runtime.
 - Next: WindowsStore compilation smoke, handle-based containment of each parent, failure-injection tests, persistent offset recovery, authenticated upload handler and trusted hash/promotion.
+
+## 2026-11-20 — GPU execution probe adapter choice
+- Updated `runtime/d3d12_execution_smoke.cpp` to prefer a ROV-capable hardware adapter, with a first-D3D12-device fallback for diagnostics. The selected adapter is also used for the memory-budget query and actual command submission.
+- Commit `5e6ca0d`. Source edit verified via GitHub; Windows SDK build, CTest, GPU execution and Xbox Series S tests not run. No gameplay claims.
