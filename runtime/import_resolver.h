@@ -85,7 +85,7 @@ public:
         for (const auto& item : required) {
             std::string normalized;
             if (!canonical_library(item.library, normalized)) {
-                missing.push_back(item);
+                if (seen.insert(item).second) missing.push_back(item);
                 continue;
             }
             ImportKey key{std::move(normalized), item.ordinal};
