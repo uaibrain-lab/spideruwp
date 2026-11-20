@@ -320,3 +320,7 @@
 - Added `src/uwp/files/upload_path_guard.h` and `tests/test_upload_path_guard.cpp`: ASCII relative paths only; rejects dot segments, reserved Windows devices, controls, separators and overlong segments.
 - Registered `upload_path_guard` in CTest. Standalone reconstructed GCC C++17 -O2 -Wall -Wextra -Werror test: `UPLOAD_PATH_GUARD_OK`. Full checkout CTest, WindowsStore x64 and Xbox NOT tested.
 - Lexical filtering is NOT sufficient against symlink/reparse races. HTTP not integrated. Next: handle-based AppContainer containment, authenticated streaming staging and verified atomic promotion. Start Game remains disabled pending runtime integration.
+
+## 2026-11-20 — probe ROV multi-GPU
+- Alterado runtime/d3d12_rov_probe.cpp: varredura de hardware prioriza device com ROV e preserva fallback para relatório negativo. Commits 57930a6 e 2613203.
+- Sem build ou execução verificados; não há demonstração de UWP, Xbox ou gameplay.
