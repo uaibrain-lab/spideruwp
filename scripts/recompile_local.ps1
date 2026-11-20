@@ -42,7 +42,7 @@ if (-not [string]::Equals($configXex, $Xex, [StringComparison]::OrdinalIgnoreCas
 }
 # XenonRecomp applies an optional XEXP patch and can write patched_file_path.
 # XenonAnalyse must analyze the SAME image that XenonRecomp recompiles.
-$hasPatch = [regex]::IsMatch($main.Groups[1].Value, '(?m)^\\s*patch_file_path\\s*=')
+$hasPatch = [regex]::IsMatch($main.Groups[1].Value, '(?m)^\s*patch_file_path\s*=')
 $analysisXex = $Xex
 if ($hasPatch) {
  $patchFile = Get-MainPath 'patch_file_path'
