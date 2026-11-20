@@ -98,9 +98,20 @@ try {
  & $XenonAnalyse $analysisXex $switchFile
  if ($LASTEXITCODE -ne 0) { throw "XenonAnalyse failed: exit $LASTEXITCODE" }
  if (-not (Test-Path -LiteralPath $switchFile -PathType Leaf)) { throw "XenonAnalyse did not create $switchFile" }
+ # A successful exit code alone is insufficient: XenonRecomp may leave pre-existing
+ # output untouched. Require at least one newly created or modified C++ file.
+ $before = @{}
+ Get-ChildItem -LiteralPath $outDir -Filter '*.cpp' -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+  $before[$_.FullName] = "$($_.Length):$($_.LastWriteTimeUtc.Ticks)"
+ }
  & $XenonRecomp $Config $PpcContext
  if ($LASTEXITCODE -ne 0) { throw "XenonRecomp failed: exit $LASTEXITCODE" }
  $generated = @(Get-ChildItem -LiteralPath $outDir -Filter '*.cpp' -File -Recurse -ErrorAction SilentlyContinue)
  if ($generated.Count -eq 0) { throw "XenonRecomp returned success but generated no C++ in $outDir" }
- Write-Host "CODEGEN_COMPLETED: $($generated.Count) C++ files (not yet compiled, linked or boot-tested)."
+ $changed = @($generated | Where-Object {
+  $fingerprint = "$($_.Length):$($_.LastWriteTimeUtc.Ticks)"
+  -not $before.ContainsKey($_.FullName) -or $before[$_.FullName] -ne $fingerprint
+ })
+ if ($changed.Count -eq 0) { throw "XenonRecomp exited successfully but no C++ files changed; refusing to report stale output as new codegen." }
+ Write-Host "CODEGEN_COMPLETED: $($generated.Count) C++ files; $($changed.Count) created/updated in this invocation (not yet compiled, linked or boot-tested)."
 } finally { Pop-Location }
