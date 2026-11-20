@@ -175,3 +175,10 @@
 - Novo `src/uwp/files/volume_budget_probe.h` usa `std::filesystem::space` sobre diretório de staging autorizado e aplica `disk_budget_policy.h`; recusa caminho vazio, diretório inexistente e symlink no componente final.
 - Teste `volume_budget_probe_test.cpp` registrado no CTest. GCC C++17 Linux: teste isolado equivalente executado, `VOLUME_BUDGET_PROBE_OK`. Não é teste do checkout publicado nem build WindowsStore.
 - Não é reserva atômica, não impede troca de ancestrais/reparse points, nem garante suporte `std::filesystem` em UWP Xbox. Integrar à quota concorrente e verificar acesso por handle Windows antes de expor LAN.
+
+
+## Files agent — 20/11/2026: admissão integrada de upload
+- Implementados `src/uwp/files/upload_admission.h` e teste independente `upload_admission_test.cpp`, com alvo CTest. A admissão consulta o volume de staging autorizado a cada solicitação, aplica margem de segurança e contabiliza leases concorrentes; falha fechada quando o probe falha ou a capacidade cai abaixo das reservas existentes.
+- Publicação no GitHub confirmada. **Novo teste ainda não executado em checkout**, nem compilado com WindowsStore x64 ou Xbox. Executar CTest antes de habilitar funcionalidade.
+- Limites importantes: snapshots do filesystem não reservam blocos físicos; leases representam bytes pendentes, sem rastreamento do que já foi efetivamente gravado; processos externos, writes concorrentes, crash recovery, symlinks ancestrais e contenção por handles continuam não resolvidos. Não expor o Portal LAN.
+- Próximo: integrar quota a escrita durável real e rastrear bytes pendentes/gravados, reconciliar staging após crash e validar APIs AppContainer. Iniciar jogo continua desabilitado.
