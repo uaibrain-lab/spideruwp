@@ -448,3 +448,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Comprovar fonte completa, licença e build do runtime Web of Shadows; validar UWP/D3D12 no Series S. Gates continuam bloqueados.
 
 - [x] Adicionar política lexical portátil para operações do gerenciador e teste CTest; [ ] conectar à UI e a operações de filesystem com handles seguros.
+
+## 2026-11-20 — adapter de tradução PPC (sem runtime de jogo)
+- [x] Adicionar tradução de endereço guest para ponteiro host com bounds e backing emprestado; testar no código-fonte os casos de alias, limites e overflow.
+- [ ] **Executar** CMake/CTest Debug+Release e MSVC e preservar logs. Fonte publicada não equivale a teste aprovado.
+- [ ] Substituir adaptador experimental por integração validada com ReXGlue real e código guest completo, cuja origem/licença e build reproduzível precisam ser comprovados.
+- [ ] Medir memória real e D3D12/ROV em WindowsStore x64 e Xbox Series S. G0–G5 seguem bloqueados.
