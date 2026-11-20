@@ -304,3 +304,9 @@
 - `runtime/import_resolver.h`: fail closed on repeated case-normalized required imports during `freeze_if_complete`.
 - `runtime/import_resolver_test.cpp`: regression for duplicate manifest and non-frozen state.
 - Published changes; CMake/CTest, UWP x64, hardware and gameplay not tested in this round.
+
+## Files agent — 2026-11-20: sequential upload offset guard
+- Added `src/uwp/files/upload_offset_guard.h` and `tests/upload_offset_guard_test.cpp`: bounded 4 MiB sequential chunks, rejects offset mismatch, invalid sizes, overflow and writes beyond declared total; covers synthetic 6 GiB upload.
+- Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
+- This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
+- Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
