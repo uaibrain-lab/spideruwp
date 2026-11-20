@@ -341,3 +341,7 @@
 - Source change published through GitHub; **no MSVC/WindowsStore build, CTest, failure-injection execution or Xbox validation performed**. Invalid input alone does not poison an otherwise healthy session.
 - This does **not** remove the partial staging file, guarantee parent-directory containment, implement authenticated HTTP, recover across process restart or provide atomic promotion. The owner must quarantine/delete failed staging objects; never expose to untrusted LAN yet.
 - Next: WindowsStore compilation and injected partial-write/flush-failure tests, handle-based parent containment, trusted SHA-256 verification and atomic promotion.
+
+## 2026-11-20 — Telemetria de orçamento D3D12
+- Probe DXGI agora informa headroom saturado e estado over-budget sem underflow unsigned (commit `7c6c36f`).
+- Código publicado; build WindowsStore, execução D3D12 e hardware não testados. Não há prova de gameplay.
