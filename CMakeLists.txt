@@ -135,7 +135,7 @@ endif()
 
 # Portable fail-closed upload promotion evidence policy (not filesystem I/O).
 if(BUILD_TESTING)
-  add_executable(wos_upload_commit_gate_test uwp/files/upload_commit_gate_test.cpp)
+  add_executable(wos_upload_commit_gate_test src/uwp/files/upload_commit_gate_test.cpp)
   target_compile_features(wos_upload_commit_gate_test PRIVATE cxx_std_17)
   if(MSVC)
     target_compile_options(wos_upload_commit_gate_test PRIVATE /W4 /WX)
