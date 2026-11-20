@@ -399,3 +399,9 @@
 
 ## 2026-11-20 — XEXP regex fix
 - Fixed PowerShell regex to actually detect `patch_file_path` in `[main]`; reject orphan `patched_file_path`. Commits `680d44d`, `c75be82`. Verified statically only, no PowerShell runtime available. Confirmed private XEX SHA-256 locally; no codegen or gameplay claim.
+
+
+## Files agent — 2026-11-20: concurrent reservation budget
+- Added `src/uwp/files/concurrent_upload_budget.h` and independent regression `concurrent_upload_budget_test.cpp`. Mutex serializes capacity/reservation updates; move-only leases release reservations on scope exit; shared ownership prevents use-after-free when the budget owner is destroyed before a lease. 64-bit synthetic 6 GiB and UINT64_MAX boundaries, capacity shrink and 12-thread contention are covered in test source.
+- Registered CMake/CTest target with Threads::Threads. **Source and CMake published to GitHub; test execution, integrated CTest, WindowsStore x64 build and Xbox validation NOT performed in this run.** This is per-process accounting only, not actual filesystem free-space enforcement or crash recovery.
+- Next: trusted free-space probing with reserve margin; wire reservation to durable staging, cancellation and HTTP sessions; reconcile persisted staged files on startup. Keep Start Game disabled until real game runtime.
