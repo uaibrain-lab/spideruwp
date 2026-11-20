@@ -33,6 +33,17 @@ public:
     ~Lease() { reset(); }
     explicit operator bool() const noexcept { return state_ != nullptr; }
     std::uint64_t bytes() const noexcept { return bytes_; }
+    // Call ONLY after a trusted storage adapter has durably flushed these bytes.
+    // The volume's next free-space probe already accounts for written bytes;
+    // retaining their quota would double-count them. Invalid calls are inert.
+    bool release_written(std::uint64_t durable_bytes) noexcept {
+      if (!state_ || durable_bytes == 0) return false;
+      std::lock_guard<std::mutex> lock(state_->mutex);
+      if (durable_bytes > bytes_) return false;
+      bytes_ -= durable_bytes;
+      state_->reserved -= durable_bytes;
+      return true;
+    }
     void reset() noexcept {
       if (!state_) return;
       {
