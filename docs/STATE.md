@@ -379,3 +379,8 @@ G6 Instalação: NÃO INICIADO
 - GitHub source publication confirmed; **CTest, MSVC/WindowsStore x64 and Xbox execution NOT performed in this round**. The test source has not been executed yet.
 - The expected digest must come from an authenticated trusted transfer manifest, not untrusted claims. This verifier does not secure path opening, prevent reparse-point races, guarantee durable writes, perform atomic rename or provide HTTP. Never expose it as a secure LAN upload path without a Windows handle-based adapter.
 - Next: execute full checkout CTest, use handle-based WindowsStore storage with exclusive creation/reparse checks and FlushFileBuffers, then integrate trusted digest verification with the promotion gate.
+
+## 2026-11-20 — manifesto de imports sem duplicatas
+- `ImportResolver::freeze_if_complete` agora rejeita ordinais repetidos após normalização de caixa, inclusive quando todos os ordinais estão implementados. O estado permanece mutável em caso de falha.
+- Regressão adicionada em `runtime/import_resolver_test.cpp`. Commits `6d3bc822` e `02585f4e`.
+- **Teste não executado nesta rodada**: alteração confirmada pelo GitHub, mas não há log de CMake/CTest ou compilação WindowsStore x64. A integridade e completude do manifesto real de Web of Shadows continuam sem prova; G0–G4 bloqueados.
