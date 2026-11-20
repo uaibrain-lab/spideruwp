@@ -441,3 +441,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Provar diretório raiz próprio e ancestry sem reparse/race via handles; só então mover o stage verificado com operação de publicação atômica e sem sobrescrita.
 - [ ] Conectar HTTP autenticado/pairing, rotas com bounds, recuperação de uploads e testes LAN de arquivos grandes; validar no Xbox Series S.
 - O botão de jogar deve ficar desativado até runtime **do respectivo jogo** estar comprovadamente integrado.
+
+## 20/11/2026 — teste de endereço extremo
+- [x] Adicionar regressões para acesso ao último byte do espaço PPC de 32 bits e rejeitar operações que ultrapassem o limite.
+- [ ] Executar CMake/CTest (Debug/Release) e verificar o novo teste em compilador real; commit não é evidência de execução.
+- [ ] Comprovar fonte completa, licença e build do runtime Web of Shadows; validar UWP/D3D12 no Series S. Gates continuam bloqueados.
