@@ -386,3 +386,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
 - This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
 - Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
+
+## 2026-11-20 — Regressões confiáveis em Release
+- [x] Remover `assert` dependente de `NDEBUG` de `upload_offset_guard_test.cpp`; teste não pode aprovar sem verificar condições.
+- [ ] Executar CMake/CTest Debug e Release e coletar logs; validar compilação WindowsStore x64 em SDK público.
+- [ ] Demonstrar árvore integral/licenciada e build reproduzível do guest Web of Shadows antes de promover gates de runtime/gameplay.
