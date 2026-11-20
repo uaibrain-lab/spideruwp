@@ -396,3 +396,6 @@
 - Added `src/uwp/files/upload_quota_lease.h` and `upload_quota_lease_test.cpp` plus CTest registration. Move-only RAII reservation releases quota on scope exit, cancellation/reset and move-assignment, preventing leaks in ordinary error paths; synthetic 6 GiB reservation covered.
 - Compiled and ran equivalent standalone C++17 source with Linux GCC `-O2 -Wall -Wextra -Werror`: `UPLOAD_QUOTA_LEASE_OK`. Not a checkout-wide CTest, WindowsStore x64 build, or Xbox test.
 - Caller must serialize access and ensure quota outlives leases. Not integrated into HTTP/storage; no actual disk-space measurement, persistent crash recovery, LAN service, or game execution. Next: safe handle-based staging and trusted disk budget accounting.
+
+## 2026-11-20 — XEXP regex fix
+- Fixed PowerShell regex to actually detect `patch_file_path` in `[main]`; reject orphan `patched_file_path`. Commits `680d44d`, `c75be82`. Verified statically only, no PowerShell runtime available. Confirmed private XEX SHA-256 locally; no codegen or gameplay claim.
