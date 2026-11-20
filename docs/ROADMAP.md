@@ -408,3 +408,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - **Published only, not compiled or executed** with MSVC/WindowsStore x64 or on Xbox. No CMake target yet; header is not wired to the HTTP endpoint.
 - **Not safe for untrusted LAN input**: caller must supply a trusted app-owned absolute staging path; parent-directory reparse races, authenticated sessions, restart recovery, SHA-256 promotion and atomic rename remain unimplemented. A partial write or flush failure requires abandoning/quarantining the staging file; never retry as if unchanged. Never use this as proof of a working portal or game runtime.
 - Next: WindowsStore compilation smoke, handle-based containment of each parent, failure-injection tests, persistent offset recovery, authenticated upload handler and trusted hash/promotion.
+
+## 2026-11-20 — D3D12 execution adapter consistency
+- [x] Prefer a hardware adapter reporting ROV in the actual GPU execution smoke, retaining first D3D12 hardware fallback for diagnostics.
+- [ ] Compile with public Windows SDK and execute on multi-adapter Windows hardware; then WindowsStore x64 and Series S. No hardware execution demonstrated.
+- [ ] Obtain licensed complete source tree and reproducible game build; G0/G1 remain blocked.
