@@ -461,3 +461,9 @@ G6 Instalação: NÃO INICIADO
 - Adicionado scripts/recompile_local.ps1: preflight SHA-256 para a mídia anteriormente identificada e invocação opt-in do XenonRecomp; nenhuma mídia é incluída no Git.
 - Atenção: script não gera automaticamente configuração WoS, jump tables ou binário jogável. XenonAnalyse, XenonRecomp, ppc_context.h e TOML completo devem ser fornecidos pelo operador. Parâmetro OutputDir é apenas proteção básica; revisar caminhos TOML antes da execução.
 - Sem arquivo default.xex acessível nesta sessão; NÃO houve execução do recompiler, compilação de C++ gerado ou teste UWP/Xbox. Próximo: análise e codegen reais com mídia local e toolchain verificada.
+
+
+### Files agent — 2026-11-20: Windows filename collision hardening
+- Updated `src/uwp/files/file_action_gate.h` to reject reserved Windows device basenames (CON/PRN/AUX/NUL/COM1-9/LPT1-9, including extensions) and case-insensitive source/destination aliases or directory self-descendants. Regression cases added in `file_action_gate_test.cpp`.
+- Executed reconstructed local equivalent on Linux: `g++ -std=c++17 -Wall -Wextra -Werror -O2 file_action_gate_test.cpp -o test && ./test` => `FILE_ACTION_GATE_OK`. **Exact GitHub commit not built**, nor WindowsStore x64/Series S tested.
+- This remains a lexical gate, not an AppContainer-safe filesystem implementation: Unicode/case-folding, reparse points, TOCTOU, handle confinement and safe rename still require Windows/UWP integration. No game boot enabled.
