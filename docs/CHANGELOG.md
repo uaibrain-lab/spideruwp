@@ -246,3 +246,8 @@
 
 ## 2026-11-20 — Files staging prototype
 - Added `uwp/files/staging_file.h` and `staging_file_test.cpp`, CTest target. Isolated Linux GCC C++17 synthetic test passed; production UWP/LAN security and crash durability remain unimplemented.
+
+## 2026-11-20 — runtime: registro de importações em lote
+- `ImportResolver::register_batch` valida todo o conjunto de bindings antes de publicar, rejeita duplicatas case-insensitive e conflitos preexistentes e preserva estado em falha.
+- Testes sintéticos de atomicidade e freeze adicionados. Commits `1fbb538`, `387b4b9`.
+- Publicado no GitHub; **sem build/CTest ou teste Xbox comprovado nesta rodada**. Não há APIs Xbox implementadas nem gameplay. Nenhum conteúdo comercial ou alteração em gtauwp.
