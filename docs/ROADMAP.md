@@ -413,3 +413,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Prefer a hardware adapter reporting ROV in the actual GPU execution smoke, retaining first D3D12 hardware fallback for diagnostics.
 - [ ] Compile with public Windows SDK and execute on multi-adapter Windows hardware; then WindowsStore x64 and Series S. No hardware execution demonstrated.
 - [ ] Obtain licensed complete source tree and reproducible game build; G0/G1 remain blocked.
+
+## Files — 2026-11-20: fail-closed durable staging
+- `src/uwp/files/windows_durable_stage.h` now permanently poisons the session after an OS file-size, seek, write or flush failure, closes its handle, and rejects further writes/finalization; one object cannot be reopened after a successful create. This prevents blindly retrying after a partial write or failed durable flush.
+- Source change published through GitHub; **no MSVC/WindowsStore build, CTest, failure-injection execution or Xbox validation performed**. Invalid input alone does not poison an otherwise healthy session.
+- This does **not** remove the partial staging file, guarantee parent-directory containment, implement authenticated HTTP, recover across process restart or provide atomic promotion. The owner must quarantine/delete failed staging objects; never expose to untrusted LAN yet.
+- Next: WindowsStore compilation and injected partial-write/flush-failure tests, handle-based parent containment, trusted SHA-256 verification and atomic promotion.
