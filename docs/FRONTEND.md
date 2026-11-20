@@ -61,3 +61,9 @@
 - Added a standalone C++17 `upload_session.h` and `upload_session_test.cpp` under the project's own UWP files tree. A state machine binds a validated single filename to a declared 64-bit total (maximum 64 GiB), checks sequential chunk offsets, advances committed bytes **only when the caller explicitly confirms a durable write**, and rejects premature/double finalization, replays and invalid sizes. Existing 4 MiB chunk limit is reused.
 - Registered a dedicated CTest executable in CMake. **Executed locally in a Linux C++17 test harness with g++ -std=c++17 -Wall -Wextra -Werror: PASS** (using copies of existing upload_range.h and safe_filename.h). GitHub Actions/WindowsStore x64 compilation and CTest in a checkout are **not verified**.
 - This is **NOT** an HTTP portal or filesystem write path. It holds state only in memory; no resume across restarts, authentication, hashing, staging, atomic rename, storage containment, symlink/reparse protection, AppContainer I/O, Xbox packaging or gameplay is claimed. Next: implement a safe staging-file adapter with durable writes and crash recovery, then authenticated LAN transport and Xbox tests.
+
+
+## 20/11/2026 — gravação de staging portátil (protótipo)
+- Novo `uwp/files/staging_file.h` conecta a sessão de upload a um arquivo temporário, grava blocos sequenciais e impede finalização incompleta; teste `staging_file_test.cpp` verifica bytes e rejeição de caminho preexistente.
+- GCC C++17 Linux: teste isolado equivalente executado com sucesso (`STAGING_FILE_TEST_OK`); **não é CTest do checkout GitHub**.
+- **Não conectar a tráfego LAN não confiável:** verificação de caminho seguida de abertura possui janela TOCTOU, flush de C++ não é fsync, não há contenção de diretório nem promoção atômica, SHA-256, autenticação ou recuperação. Próxima prioridade: adaptador Windows/UWP com handle exclusivo, proteção reparse, flush durável e rename seguro.
