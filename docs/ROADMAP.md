@@ -267,3 +267,11 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] Implementar servidor HTTP LAN próprio no UWP, sem cópia de código GPL do Jadyx, com pairing, upload de arquivos grandes por streaming, checksums, quotas, limites de memória, path safety, cancelamento, e testes reais de rede.
 - [ ] Implementar cópia/movimentação/remoção com confirmação e suporte a fontes de mídia realmente acessíveis em Xbox UWP. Não presumir `FolderPicker`, acesso a `D:\` ou USB.
 - [ ] Conectar botão **Iniciar jogo** ao carregador real PPC/ReXGlue, somente após validações; sem fonte recompilável e testes de hardware G0–G5 permanecem bloqueados.
+
+
+## Rodada 36 — gate de cobertura de imports (19/11/2026)
+- [x] Criar verificador de cobertura por ordinal e testes sintéticos, sem falso positivo por mera contagem de imports (`scripts/check_import_coverage.py`).
+- [ ] Executar testes novos no CI e corrigir qualquer falha observada.
+- [ ] Obter mapa de ordinais por biblioteca da revisão legítima do XEX, sem enviar o executável ou dados proprietários ao repositório.
+- [ ] Integrar manifesto gerado a partir de funções realmente implementadas no runtime; a cobertura zero atual é intencional e não prova compatibilidade.
+- [ ] Recompilar código guest, ligar ao runtime x64, compilar WindowsStore e validar em hardware.
