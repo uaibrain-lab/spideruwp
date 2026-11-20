@@ -390,3 +390,9 @@ G6 Instalação: NÃO INICIADO
 - Standalone GCC C++17 `-O2 -Wall -Wextra -Werror` test passed: `UPLOAD_OFFSET_GUARD_OK`. This was a reconstructed local source test, not repository CTest or WindowsStore x64.
 - This guard is **not** an HTTP server or a storage lock: production must serialize writes, derive persisted offset from trusted disk metadata, and verify authenticated session, SHA-256, durable flush, reparse-safe containment and atomic promotion before enabling LAN uploads.
 - Next: run integrated CTest, implement handle-based Windows/UWP staging and authenticated listener. No Xbox gameplay evidence.
+
+## 2026-11-20 — Testes Release com verificação ativa
+- `tests/upload_offset_guard_test.cpp`: substituídos `assert` por checagens executáveis em Release (`NDEBUG`), evitando falsos positivos quando CTest roda com otimizações.
+- `CMakeLists.txt`: flags `/UNDEBUG` e `-UNDEBUG` no alvo import resolver (defesa adicional; este teste já usa `check`).
+- Commits `c625e3a`, `f1e5c68`; mudanças exclusivamente em spideruwp. **Compilação/CTest ainda não executados nesta rodada**; nenhuma prova de UWP, D3D12 no Series S ou gameplay.
+- Próximo: executar CTest Debug/Release em checkout íntegro; priorizar fontes guest completas e build WindowsStore x64 reproduzível.
