@@ -10,6 +10,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "verify_open_stage.h"
+#include <array>
 #include <cstdint>
 #include <string>
 #include <limits>
@@ -60,6 +62,11 @@ class DurableStage final {
   }
   std::uint64_t committed() const noexcept { return committed_; }
   bool poisoned() const noexcept { return poisoned_; }
+  // Becomes true only after SHA-256 verification of the same locked handle and
+  // a successful final flush/close. This is NOT proof of destination containment.
+  bool verified_for_promotion() const noexcept {
+    return verified_ && !poisoned_ && handle_ == INVALID_HANDLE_VALUE;
+  }
   // A successful close is NOT upload promotion: the caller must still verify
   // SHA-256 and atomically publish from a trusted app-owned staging directory.
   // Never accept a caller-provided total without an authenticated manifest.
@@ -76,6 +83,39 @@ class DurableStage final {
     if (!CloseHandle(h)) { poisoned_ = true; return false; }
     return true;
   }
+  // Hash the *same* exclusively opened file that accepted the uploads.
+  // No pathname re-open or client-provided "hash verified" boolean is trusted.
+  // A digest mismatch/read error poisons the stage; never promote its path.
+  // expected_total/digest MUST come from an authenticated server-side manifest.
+  bool verify_and_close(std::uint64_t expected_total,
+                        const std::array<std::uint8_t, 32>& expected_sha256) noexcept {
+    if (handle_ == INVALID_HANDLE_VALUE || poisoned_ || !expected_total ||
+        committed_ != expected_total) return false;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(handle_, &size) || size.QuadPart < 0 ||
+        static_cast<std::uint64_t>(size.QuadPart) != expected_total) return fail();
+    LARGE_INTEGER beginning{};
+    if (!SetFilePointerEx(handle_, beginning, nullptr, FILE_BEGIN)) return fail();
+    struct HandleReader {
+      HANDLE handle;
+      std::int64_t read(std::uint8_t* buffer, std::size_t capacity) noexcept {
+        if (capacity > 64u * 1024u) return -1;
+        DWORD received = 0;
+        if (!ReadFile(handle, buffer, static_cast<DWORD>(capacity), &received, nullptr))
+          return -1;
+        return static_cast<std::int64_t>(received);
+      }
+    };
+    HandleReader reader{handle_};
+    if (uwp_files::verify_open_stage(reader, expected_total, expected_sha256) !=
+        uwp_files::OpenStageVerifyError::ok) return fail();
+    if (!FlushFileBuffers(handle_)) return fail();
+    HANDLE h = handle_;
+    handle_ = INVALID_HANDLE_VALUE;
+    if (!CloseHandle(h)) { poisoned_ = true; return false; }
+    verified_ = true;
+    return true;
+  }
   void close() noexcept {
     if (handle_ != INVALID_HANDLE_VALUE) { CloseHandle(handle_); handle_ = INVALID_HANDLE_VALUE; }
   }
@@ -85,5 +125,6 @@ class DurableStage final {
   std::uint64_t committed_ = 0;
   bool started_ = false;
   bool poisoned_ = false;
+  bool verified_ = false;
 };
 } // namespace lan_upload
