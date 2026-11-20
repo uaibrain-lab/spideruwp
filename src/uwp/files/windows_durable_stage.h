@@ -43,7 +43,7 @@ class DurableStage final {
   }
   bool append(std::uint64_t offset, const void* data, std::uint32_t length) noexcept {
     if (handle_ == INVALID_HANDLE_VALUE || !data || !length || length > 4u*1024u*1024u ||
-        offset != committed_ || offset > UINT64_MAX - length) return false;
+        offset != committed_ || offset > static_cast<std::uint64_t>(INT64_MAX) - length) return false;
     LARGE_INTEGER end{};
     if (!GetFileSizeEx(handle_, &end) || end.QuadPart < 0 ||
         static_cast<std::uint64_t>(end.QuadPart) != committed_) return false;
