@@ -351,3 +351,10 @@
 - `src/uwp/files/windows_durable_stage.h`: `flush_and_close(expected_total)` now rejects incomplete transfers, re-reads the persisted file length from the Windows handle, flushes and checks `CloseHandle` before reporting completion. `expected_total` must come from an authenticated server-side manifest. A length mismatch remains appendable; an I/O failure poisons the stage.
 - Code published via GitHub; **no MSVC/WindowsStore x64 build, CTest or Xbox test performed in this round**. Existing callers must migrate from zero-argument `flush_and_close()` before enabling the adapter.
 - This is NOT verified promotion: SHA-256, parent-directory reparse-safe containment, atomic rename, authenticated HTTP listener, cleanup and recovery remain blocked. Do not enable Play without actual game runtime integration.
+
+
+## 2026-11-20 — Files: SHA-256 e close no mesmo HANDLE
+- Publicados `verify_open_stage.h` (streaming 64 KiB, truncamento/extra/digest), `verify_open_stage_test.cpp` (inclui 200 KiB real), `windows_durable_stage_test.cpp`, `windows_stage_compile.cpp`; CMake/CTest integrado.
+- `windows_durable_stage.h` ganhou `verify_and_close(total,digest)` que verifica pelo HANDLE original e, após flush/close, marca `verified_for_promotion()`. Hash divergente/falha de leitura poison da sessão; fechamento antigo não permite a marcação.
+- GCC C++17: CTest Debug 1/1, Release 1/1, ASan/UBSan `VERIFY_OPEN_STAGE_TEST_OK` no **workspace isolado**. Nenhuma compilação Windows/MSVC, execução WindowsStore, pacote Xbox nem portal HTTP de ponta a ponta foi verificada.
+- Continua pendente ancestry segura, contenção por handle, digest de origem confiável, rename atômico e testes Xbox. Não modificar runtime do jogo ou incluir arquivos comerciais.
