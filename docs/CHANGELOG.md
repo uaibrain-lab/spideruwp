@@ -378,3 +378,6 @@
 - Updated `src/uwp/files/file_action_gate.h` to reject reserved Windows device basenames (CON/PRN/AUX/NUL/COM1-9/LPT1-9, including extensions) and case-insensitive source/destination aliases or directory self-descendants. Regression cases added in `file_action_gate_test.cpp`.
 - Executed reconstructed local equivalent on Linux: `g++ -std=c++17 -Wall -Wextra -Werror -O2 file_action_gate_test.cpp -o test && ./test` => `FILE_ACTION_GATE_OK`. **Exact GitHub commit not built**, nor WindowsStore x64/Series S tested.
 - This remains a lexical gate, not an AppContainer-safe filesystem implementation: Unicode/case-folding, reparse points, TOCTOU, handle confinement and safe rename still require Windows/UWP integration. No game boot enabled.
+
+## 2026-11-20 — recompilation pipeline
+- Fixed recompile_local.ps1 to actually invoke XenonAnalyse, verify TOML [main] paths against the SHA-verified user XEX, and require private output paths outside repository (2efab52). Not executed with PowerShell or upstream toolchain in this run; no generated C++ or game boot.
