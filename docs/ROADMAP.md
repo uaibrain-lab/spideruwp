@@ -280,3 +280,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Implementados `uwp/files/safe_filename.h` e `uwp/files/safe_filename_test.cpp`, validador C++17 puro para nomes de arquivo individuais, recusando separadores, traversal, caracteres de controle, nomes de dispositivos Windows, sufixos problemáticos e UTF-16 surrogate. Sem dados de jogos ou dependências pagas.
 - CMake registra teste portátil sob BUILD_TESTING; execução sugerida: `cmake -S . -B build-files -DBUILD_TESTING=ON && cmake --build build-files && ctest --test-dir build-files --output-on-failure` (em Windows multi-config usar `-C Debug`). **Testes e compilação não foram executados nesta rodada**; somente código e integração publicados no GitHub.
 - Este é um filtro preliminar, NÃO um servidor HTTP nem uma prova de segurança completa. Próximo: verificar diretórios reais e reparse points no momento de abrir, limitar upload e integrar a validação ao handler de escrita; depois implementar streaming/pareamento. Não habilitar início de jogo.
+
+## Rodada 37 — rigor do gate de imports (19/11/2026)
+- [x] Rejeitar duplicações case-insensitive de bibliotecas no manifesto, ordinais suportados duplicados, tipos inválidos e ordinais fora do intervalo de 16 bits.
+- [x] Adicionar quatro testes sintéticos de regressão.
+- [ ] Executar testes no CI e corrigir falhas reais; validar extração legítima dos ordinais e ligação com símbolos de runtime implementados.
+- [ ] Comprovar geração C++ guest, link WindowsStore x64, D3D12/ROV e execução em Series S com evidência de hardware.
