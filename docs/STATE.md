@@ -467,3 +467,8 @@ G6 Instalação: NÃO INICIADO
 - Updated `src/uwp/files/file_action_gate.h` to reject reserved Windows device basenames (CON/PRN/AUX/NUL/COM1-9/LPT1-9, including extensions) and case-insensitive source/destination aliases or directory self-descendants. Regression cases added in `file_action_gate_test.cpp`.
 - Executed reconstructed local equivalent on Linux: `g++ -std=c++17 -Wall -Wextra -Werror -O2 file_action_gate_test.cpp -o test && ./test` => `FILE_ACTION_GATE_OK`. **Exact GitHub commit not built**, nor WindowsStore x64/Series S tested.
 - This remains a lexical gate, not an AppContainer-safe filesystem implementation: Unicode/case-folding, reparse points, TOCTOU, handle confinement and safe rename still require Windows/UWP integration. No game boot enabled.
+
+## 2026-11-20 — XEX real recuperado; correção de pipeline
+- Biblioteca materializada em container privado: default.xex 14.528.512 bytes; SHA-256 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c; XEX2, PE data offset 0x3000, entry 0x82B15E38, image base 0x82000000. Não enviar payload ao Git.
+- Commit 2efab52 corrige scripts/recompile_local.ps1: executa XenonAnalyse de verdade antes do XenonRecomp, resolve paths [main] e bloqueia output dentro do repo. Código ainda NÃO executado em PowerShell; nenhum C++ gerado nesta rodada.
+- Ambiente Linux disponível tem git/cmake/g++, mas não XenonAnalyse/XenonRecomp e DNS GitHub indisponível no shell; GitHub connector permite editar fonte, mas não baixar/compilar toda a toolchain automaticamente. Próximo gate: compilar upstream em Windows/Clang e rodar o pipeline local contra o XEX verificado.
