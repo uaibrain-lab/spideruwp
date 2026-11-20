@@ -419,3 +419,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Source change published through GitHub; **no MSVC/WindowsStore build, CTest, failure-injection execution or Xbox validation performed**. Invalid input alone does not poison an otherwise healthy session.
 - This does **not** remove the partial staging file, guarantee parent-directory containment, implement authenticated HTTP, recover across process restart or provide atomic promotion. The owner must quarantine/delete failed staging objects; never expose to untrusted LAN yet.
 - Next: WindowsStore compilation and injected partial-write/flush-failure tests, handle-based parent containment, trusted SHA-256 verification and atomic promotion.
+
+## Diagnóstico de orçamento DXGI — 20/11/2026
+- [x] Calcular headroom sem underflow e sinalizar CurrentUsage acima do Budget no probe D3D12.
+- [ ] Compilar e executar o probe com Windows SDK e validar saída real; medir orçamento e pressão de memória no AppContainer do Series S.
+- [ ] Obter fontes completas licenciadas e build reproduzível do runtime real antes de declarar execução de Web of Shadows.
