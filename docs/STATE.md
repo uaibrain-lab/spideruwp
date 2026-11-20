@@ -296,3 +296,9 @@ G6 Instalação: NÃO INICIADO
 - Endurecido `scripts/check_import_coverage.py`: rejeita nomes duplicados de biblioteca no manifesto ignorando caixa, ordinais implementados duplicados, entradas inválidas mesmo em bibliotecas não utilizadas e ordinais fora de 0..65535. Evita que ordem de chaves JSON altere artificialmente a cobertura reportada.
 - Quatro testes sintéticos novos em `tests/test_import_coverage.py`. **Publicados, mas não executados nesta rodada**; CI pendente. Nenhum dado comercial usado.
 - Continua sem prova de cobertura real: metadata do XEX ainda não contém ordinais individuais e o manifesto de bindings não está conectado a funções comprovadamente implementadas. Nenhum runtime PPC, gameplay, build UWP ou execução Xbox comprovado.
+
+## Files agent — 19/11/2026: upload range gate
+- Added `uwp/files/upload_range.h`: pure C++17 validator for strictly sequential resumable upload chunks, maximum 4 MiB per request, uint64 offsets/totals (>5 GiB), overflow, zero-length, overrun and already-completed uploads. No game data.
+- Extended existing filename regression binary to cover chunk cases. Spider UWP also replaces `assert` with always-active `CHECK` so Release/NDEBUG cannot silently bypass tests.
+- GitHub commits confirm publication, **not execution**: no CTest or WindowsStore x64 build run in this agent environment. Validation is not yet wired to an HTTP handler; no LAN server, authentication, file I/O, disk quota, reparse-point checks, streaming or Xbox deployment claimed.
+- Next: implement authenticated handler + staging file with safe open/append and atomic promotion, wire this validator before writes, execute CTest and hardware tests.
