@@ -514,3 +514,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Bloquear uso de patched_file_path obsoleto em relação ao XEX/XEXP de origem (commit 3686c65).
 - [ ] Validar script PowerShell no Windows com ferramentas reais; sem teste nesta rodada.
 - [ ] Compilar XenonAnalyse/XenonRecomp Clang 18+ e gerar C++ real da versão 41560815 / 638BF87A.
+
+
+### Files agent — 20/11/2026
+- [x] Implementar consulta portátil de espaço livre de staging e teste sintético/temporário isolado.
+- [ ] Validar build WindowsStore x64 e acesso AppContainer; proteger toda cadeia de diretórios por handles contra reparse e TOCTOU.
+- [ ] Conectar probe ao orçamento concorrente, staging durável e Portal LAN autenticado.
