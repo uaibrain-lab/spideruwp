@@ -654,3 +654,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## Files — 2026-11-21: bounded chunk pump
 - Added `src/uwp/files/upload_chunk_pump.h` and synthetic regression; registered `wos_upload_chunk_pump` CTest target. Pump caps per-read buffer at 64 KiB, validates 4 MiB chunk ceiling and 64-bit range, rejects short reads and failed durable-write callbacks. Caller owns authentication, serialization, disk handles, durability and progress persistence.
 - **Publication only:** no compiler/CTest/WindowsStore x64/Xbox execution verified this round. No HTTP listener or LAN upload enabled. Next: integrate with trusted storage adapter and authenticated transport; verify CTest and durable disk semantics before exposure.
+
+## 21/11/2026 — identidade da mídia antes de codegen
+- [x] Implementar leitor de cabeçalho XEX2 e teste sintético para SHA-256/Title ID/Media ID, sem extrair conteúdo comercial.
+- [x] Verificar no XEX privado: SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`, Title ID `41560815`, Media ID `638BF87A`.
+- [ ] Executar suíte do repositório, obter XenonAnalyse/XenonRecomp e realizar codegen real + compilação local. Nenhum gate de jogo promovido.
