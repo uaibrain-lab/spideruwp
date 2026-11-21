@@ -21,6 +21,8 @@ def inspect_xex(path):
         if key == 0x00040006:
             if execution is not None:
                 raise ValueError("Duplicate execution info")
+            if value < 24 + count * 8:
+                raise ValueError("Execution info overlaps optional header table")
             if value > len(data) - 24:
                 raise ValueError("Truncated execution info")
             execution = data[value:value + 24]
