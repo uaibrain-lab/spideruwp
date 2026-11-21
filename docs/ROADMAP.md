@@ -643,3 +643,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - `src/uwp/files/http_request_limits.h` rejects missing/invalid/overflow Content-Length, duplicate Content-Length, Transfer-Encoding conflicts, zero-size bodies and chunks exceeding 4 MiB. `http_request_limits_test.cpp` adds boundary regressions.
 - Isolated C++17 GCC test executed with `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `HTTP_REQUEST_LIMITS_TEST_OK`. No integrated CTest, WindowsStore x64, Xbox or HTTP listener tested.
 - Security boundary remains incomplete: HTTP header parser must detect duplicates and Transfer-Encoding before calling the gate; request-body streaming, authenticated session, durable staging, SHA-256 and atomic promotion are not connected. Portal LAN stays disabled; Start Game stays disabled.
+
+
+### Files/frontend — 2026-11-21: composed upload chunk preflight
+- Added `src/uwp/files/upload_chunk_gate.h` and `upload_chunk_gate_test.cpp`, combining the existing strict Content-Length framing gate with the HTTP Content-Range parser and sequential durable offset check. Rejects transfer encoding, duplicate length, inconsistent range/total, oversized chunks and uint64 overflow; accepts synthetic >5 GiB totals without allocating data. The output remains unchanged on failure.
+- Registered `wos_upload_chunk_gate` in CMake/CTest. Source and test committed through GitHub; **compilation/CTest not executed in this round**. No claim of WindowsStore x64, Xbox validation, HTTP listener, durable file writes or gameplay.
+- Next: wire this pure preflight behind authenticated LAN request handling, then implement Windows/UWP staging with exclusive handles, flush, SHA-256, reparse checks, atomic promotion and recovery. Keep Start Game disabled until real game runtime integration.
