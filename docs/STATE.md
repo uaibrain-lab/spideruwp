@@ -678,3 +678,8 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Added `src/uwp/files/win_staging_handle.h` and Windows-only smoke test. Borrowed, exclusively owned Windows file HANDLE: verify regular/non-reparse file, exact EOF, bounded append, FlushFileBuffers, durable truncate rollback. No user-controlled path is opened by this adapter.
 - Windows-only CMake/CTest smoke is registered; **not compiled or run**. No WindowsStore x64 or Series S proof. This is a storage primitive, not a complete upload handler.
 - Next: AppContainer-authorized root opening with no reparse traversal, lifetime ownership/locking, HTTP session integration, SHA-256 and crash-safe promotion. Launch remains disabled.
+
+## Files — 2026-11-21: staging transaction bridge
+- Added `src/uwp/files/staging_transaction_bridge.h` and `staging_transaction_bridge_test.cpp` to connect the bounded upload transaction to an exclusive durable staging handle; refuses mismatched file size, rolls back failed writes, and distinguishes rollback failure requiring quarantine.
+- Isolated Linux GCC C++17 mock test passed (`STAGING_TRANSACTION_BRIDGE_TEST_OK`) using a locally reconstructed transaction dependency; **the exact GitHub checkout, CTest, MSVC WindowsStore x64 and Xbox have not been tested**. Test source is not yet registered in CMake.
+- Next: register CTest, validate with real WindowsStore handles, secure root containment and exclusive ownership, persist offsets, then authenticated HTTP handler. Portal LAN and game launch remain disabled.
