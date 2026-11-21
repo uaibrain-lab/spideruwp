@@ -315,3 +315,11 @@ if(BUILD_TESTING)
   target_compile_features(wos_durable_upload_progress_test PRIVATE cxx_std_17)
   add_test(NAME wos_durable_upload_progress_test COMMAND wos_durable_upload_progress_test)
 endif()
+
+
+# Files: fail-closed recovery manifest/staging size reconciliation.
+if(BUILD_TESTING)
+  add_executable(wos_upload_recovery_policy tests/upload_recovery_policy_test.cpp)
+  target_compile_features(wos_upload_recovery_policy PRIVATE cxx_std_17)
+  add_test(NAME wos_upload_recovery_policy COMMAND wos_upload_recovery_policy)
+endif()
