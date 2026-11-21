@@ -514,3 +514,10 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_upload_quarantine_regression COMMAND wos_upload_quarantine_regression)
 endif()
+
+# Windows-only smoke for persistent fail-closed upload quarantine marker.
+if(WIN32 AND BUILD_TESTING)
+  add_executable(wos_windows_quarantine_marker_test tests/windows_quarantine_marker_test.cpp)
+  target_compile_features(wos_windows_quarantine_marker_test PRIVATE cxx_std_17)
+  add_test(NAME wos_windows_quarantine_marker COMMAND wos_windows_quarantine_marker_test)
+endif()
