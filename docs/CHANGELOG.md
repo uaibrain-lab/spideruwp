@@ -553,3 +553,10 @@
 ## 21/11/2026
 - Adicionado verificador de metadados XEX2 (`scripts/inspect_xex_metadata.py`) e testes sintéticos, para conferir identidade da mídia antes da recompilação privada.
 - Hash, Title ID e Media ID da mídia materializada conferidos em container; sem extração, codegen ou compilação do jogo. Git HTTPS indisponível por DNS.
+
+
+## Files agent — 2026-11-21: cancelamento cooperativo do pump
+- `src/uwp/files/upload_chunk_pump.h`: callback opcional de cancelamento verificado antes de cada leitura e antes de cada gravação; novo resultado `PumpResult::cancelled`. A assinatura anterior permanece compatível.
+- `upload_chunk_pump_test.cpp`: regressões para cancelamento antes do I/O, entre blocos e entre leitura/gravação; CMake já registra o teste existente.
+- **Código e testes publicados, execução ainda não comprovada nesta rodada.** Não há listener LAN nem integração de cancelamento ao socket/arquivo; em falhas/cancelamento o adaptador futuro deve truncar/descartar o chunk parcial antes de permitir retomada, pois o pump não desfaz gravações.
+- Próximo: adaptador de staging UWP com handles exclusivos, flush durável, rollback e cancelamento coordenado; depois handler HTTP autenticado e validação WindowsStore x64/Series S.
