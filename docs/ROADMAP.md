@@ -675,3 +675,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## 2026-11-21 — XEX metadata validation
 - [x] Reject overlapping execution-info pointer into optional-header directory and add synthetic regressions; isolated regression executed locally.
 - [ ] Highest priority: obtain and compile open XenonAnalyse/XenonRecomp tools, privately process verified XEX, generate and compile PPC-derived C++ with logs. GitHub HTTPS DNS unavailable in container; no codegen yet.
+
+## Files agent — 2026-11-21: Windows HANDLE staging adapter
+- Added `src/uwp/files/win_staging_handle.h` and Windows-only smoke test. Borrowed, exclusively owned Windows file HANDLE: verify regular/non-reparse file, exact EOF, bounded append, FlushFileBuffers, durable truncate rollback. No user-controlled path is opened by this adapter.
+- Windows-only CMake/CTest smoke is registered; **not compiled or run**. No WindowsStore x64 or Series S proof. This is a storage primitive, not a complete upload handler.
+- Next: AppContainer-authorized root opening with no reparse traversal, lifetime ownership/locking, HTTP session integration, SHA-256 and crash-safe promotion. Launch remains disabled.
