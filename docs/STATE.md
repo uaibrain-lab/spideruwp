@@ -635,3 +635,9 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 
 ### Files agent — 2026-11-21
 Publicado validador portátil de cabeçalho HTTP Content-Range para upload retomável, incluindo offsets de 64 bits (>5 GiB), corpo máximo de 4 MiB, rejeição de overflow e ranges inconsistentes. Teste **isolado** GCC C++17 + ASan/UBSan passou (`CONTENT_RANGE_TEST_OK`); CTest do repositório, WindowsStore x64 e Xbox **não executados**. Parser ainda não ligado ao servidor HTTP ou disco. Não habilitar Portal LAN nem Iniciar jogo.
+
+
+## Files agent — 2026-11-21: HTTP framing gate
+- `src/uwp/files/http_request_limits.h` rejects missing/invalid/overflow Content-Length, duplicate Content-Length, Transfer-Encoding conflicts, zero-size bodies and chunks exceeding 4 MiB. `http_request_limits_test.cpp` adds boundary regressions.
+- Isolated C++17 GCC test executed with `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `HTTP_REQUEST_LIMITS_TEST_OK`. No integrated CTest, WindowsStore x64, Xbox or HTTP listener tested.
+- Security boundary remains incomplete: HTTP header parser must detect duplicates and Transfer-Encoding before calling the gate; request-body streaming, authenticated session, durable staging, SHA-256 and atomic promotion are not connected. Portal LAN stays disabled; Start Game stays disabled.
