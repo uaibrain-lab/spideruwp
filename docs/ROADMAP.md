@@ -671,3 +671,7 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added `src/uwp/files/upload_chunk_transaction.h` and regression test: accepts only the expected durable offset, pumps at most 4 MiB with 64 KiB memory, publishes progress only after complete success, and invokes rollback on read/write/cancel failures. A failed rollback is explicitly quarantined via `rollback_failed`; callers must not resume.
 - CMake/CTest target: `wos_upload_chunk_transaction`. Publication is not evidence of compilation; WindowsStore x64, AppContainer, actual storage truncation/fsync, authenticated HTTP and Series S remain unverified.
 - Next: implement an AppContainer StorageFile adapter with verified truncate + flush semantics and test interruption/restart; keep LAN listener and Start Game disabled until their independent gates pass.
+
+## 2026-11-21 — XEX metadata validation
+- [x] Reject overlapping execution-info pointer into optional-header directory and add synthetic regressions; isolated regression executed locally.
+- [ ] Highest priority: obtain and compile open XenonAnalyse/XenonRecomp tools, privately process verified XEX, generate and compile PPC-derived C++ with logs. GitHub HTTPS DNS unavailable in container; no codegen yet.
