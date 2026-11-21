@@ -508,3 +508,8 @@
 
 ## 2026-11-21 — diagnóstico de processamento XEX
 - Confirmado no código upstream XenonUtils o suporte implementado para criptografia normal e compressão básica XEX2; evita pressupor necessidade de extrator separado. SHA-256 da mídia privada conferido novamente. Nenhuma execução de ferramenta de recompilação, geração C++, build ou teste de hardware realizada.
+
+
+## Frontend/files — 2026-11-21: synchronized staging admission
+- Added `src/uwp/files/upload_reservations.h` and `tests/upload_reservations_test.cpp`, plus CTest registration. Atomic in-process admission combines trusted free-space/quota snapshot with per-session reservations under one mutex. Covers duplicate IDs, limits, release and 16-thread contention.
+- **Published, not compiled or run in this round.** No WindowsStore x64, Xbox, LAN listener or gameplay validation. Snapshots must be server-derived and refreshed; this is not a durable disk reservation or a protection against other processes/writers, restarts, reparse points or TOCTOU. Keep LAN and Start Game disabled.
