@@ -25,10 +25,17 @@ int main() {
   CHECK(!budget.confirm_durable(1,1));
   CHECK(budget.acquire(1,1,s)==SpaceDecision::invalid_request);
 
+  std::uint64_t outstanding = 999;
+  CHECK(budget.remaining_for(1,outstanding) && outstanding==0);
+  CHECK(budget.remaining_for(2,outstanding) && outstanding==450);
+  CHECK(!budget.remaining_for(999,outstanding) && outstanding==450);
+  CHECK(budget.cancel(2,outstanding) && outstanding==450);
+  CHECK(!budget.cancel(2,outstanding));
+  CHECK(budget.reserved()==0);
   CHECK(budget.release(1));
   CHECK(!budget.release(1));
   CHECK(budget.acquire(3,450,s)==SpaceDecision::allow);
-  CHECK(budget.release(2) && budget.release(3));
+  CHECK(!budget.release(2) && budget.release(3));
   UploadReservations parallel(100);
   SpaceSnapshot tight{100,0,100,0,0,true};
   std::atomic<int> accepted{0};
