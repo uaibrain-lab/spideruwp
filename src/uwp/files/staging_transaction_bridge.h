@@ -23,7 +23,17 @@ TransactionResult write_staging_chunk(Storage& storage, const ChunkAdmission& ch
     return true;
   };
   auto rollback = [&](std::uint64_t offset) { return storage.rollback_durable(offset); };
-  return transact_upload_chunk(chunk, durable_offset, reader, writer, rollback,
-                               cancelled, new_offset);
+  const auto result = transact_upload_chunk(chunk, durable_offset, reader, writer, rollback,
+                                            cancelled, new_offset);
+  if (result != TransactionResult::committed) return result;
+  // A storage adapter must not acknowledge a complete chunk while exposing
+  // an unexpected file size. Never publish an offset on such a mismatch.
+  std::uint64_t confirmed_size = 0;
+  if (!storage.size(confirmed_size) || confirmed_size != new_offset) {
+    new_offset = durable_offset;
+    return storage.rollback_durable(durable_offset)
+        ? TransactionResult::write_failure : TransactionResult::rollback_failed;
+  }
+  return TransactionResult::committed;
 }
 } // namespace uwp_files
