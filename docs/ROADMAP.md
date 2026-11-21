@@ -637,3 +637,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Parser estrito de Content-Range e validação de offset sequencial, total declarado e corpo <= 4 MiB; teste portátil isolado com GCC/ASan/UBSan passou.
 - [ ] Conectar parser ao servidor HTTP autenticado e ao staging durável; validar bytes efetivamente recebidos, hash e recuperação.
 - [ ] Executar CTest integral, WindowsStore x64 e teste LAN no Series S.
+
+
+## Files agent — 2026-11-21: HTTP framing gate
+- `src/uwp/files/http_request_limits.h` rejects missing/invalid/overflow Content-Length, duplicate Content-Length, Transfer-Encoding conflicts, zero-size bodies and chunks exceeding 4 MiB. `http_request_limits_test.cpp` adds boundary regressions.
+- Isolated C++17 GCC test executed with `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `HTTP_REQUEST_LIMITS_TEST_OK`. No integrated CTest, WindowsStore x64, Xbox or HTTP listener tested.
+- Security boundary remains incomplete: HTTP header parser must detect duplicates and Transfer-Encoding before calling the gate; request-body streaming, authenticated session, durable staging, SHA-256 and atomic promotion are not connected. Portal LAN stays disabled; Start Game stays disabled.
