@@ -688,3 +688,8 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Registered `wos_staging_transaction_bridge` in root CMake with C++17 and strict warnings, using the existing `src/uwp/files/staging_transaction_bridge_test.cpp` and in-memory fake storage.
 - Commit 4768e713; **registration only**: no CMake configure/build/CTest run verified in this round, no WindowsStore x64 or Xbox validation. No HTTP listener or game runtime enabled.
 - Next: execute the real checkout CMake/CTest target, then integrate the bridge with authorized staging handles and durable metadata before LAN exposure.
+
+## Files agent — 2026-11-21: post-write staging size invariant
+- `staging_transaction_bridge.h` now re-reads staging size after a reported successful chunk and rejects mismatches or failed size queries; attempts durable rollback and never advertises the new offset on mismatch.
+- Extended `staging_transaction_bridge_test.cpp` with simulated false size acknowledgement and rollback failure. **Tests not executed in this round**; WindowsStore x64 and Xbox unverified.
+- Remaining: authenticated HTTP listener, real AppContainer path containment, durable metadata recovery, SHA-256 verification and atomic promotion. Portal unavailable; launch remains disabled.
