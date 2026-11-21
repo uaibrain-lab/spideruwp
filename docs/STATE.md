@@ -683,3 +683,8 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Added `src/uwp/files/staging_transaction_bridge.h` and `staging_transaction_bridge_test.cpp` to connect the bounded upload transaction to an exclusive durable staging handle; refuses mismatched file size, rolls back failed writes, and distinguishes rollback failure requiring quarantine.
 - Isolated Linux GCC C++17 mock test passed (`STAGING_TRANSACTION_BRIDGE_TEST_OK`) using a locally reconstructed transaction dependency; **the exact GitHub checkout, CTest, MSVC WindowsStore x64 and Xbox have not been tested**. Test source is not yet registered in CMake.
 - Next: register CTest, validate with real WindowsStore handles, secure root containment and exclusive ownership, persist offsets, then authenticated HTTP handler. Portal LAN and game launch remain disabled.
+
+### 2026-11-21 — CTest bridge registration (frontend/files)
+- Registered `wos_staging_transaction_bridge` in root CMake with C++17 and strict warnings, using the existing `src/uwp/files/staging_transaction_bridge_test.cpp` and in-memory fake storage.
+- Commit 4768e713; **registration only**: no CMake configure/build/CTest run verified in this round, no WindowsStore x64 or Xbox validation. No HTTP listener or game runtime enabled.
+- Next: execute the real checkout CMake/CTest target, then integrate the bridge with authorized staging handles and durable metadata before LAN exposure.
