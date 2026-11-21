@@ -659,3 +659,10 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [x] Implementar leitor de cabeçalho XEX2 e teste sintético para SHA-256/Title ID/Media ID, sem extrair conteúdo comercial.
 - [x] Verificar no XEX privado: SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`, Title ID `41560815`, Media ID `638BF87A`.
 - [ ] Executar suíte do repositório, obter XenonAnalyse/XenonRecomp e realizar codegen real + compilação local. Nenhum gate de jogo promovido.
+
+
+## Files agent — 2026-11-21: cancelamento cooperativo do pump
+- `src/uwp/files/upload_chunk_pump.h`: callback opcional de cancelamento verificado antes de cada leitura e antes de cada gravação; novo resultado `PumpResult::cancelled`. A assinatura anterior permanece compatível.
+- `upload_chunk_pump_test.cpp`: regressões para cancelamento antes do I/O, entre blocos e entre leitura/gravação; CMake já registra o teste existente.
+- **Código e testes publicados, execução ainda não comprovada nesta rodada.** Não há listener LAN nem integração de cancelamento ao socket/arquivo; em falhas/cancelamento o adaptador futuro deve truncar/descartar o chunk parcial antes de permitir retomada, pois o pump não desfaz gravações.
+- Próximo: adaptador de staging UWP com handles exclusivos, flush durável, rollback e cancelamento coordenado; depois handler HTTP autenticado e validação WindowsStore x64/Series S.
