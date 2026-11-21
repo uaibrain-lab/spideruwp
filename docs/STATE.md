@@ -572,3 +572,6 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 - Added `src/uwp/files/lan_session_gate.h` and `tests/lan_session_gate_test.cpp`: in-memory single-token authorization with 1-hour maximum TTL, monotonic-time rollback rejection, constant-work token comparison, expiry and explicit revocation. No secrets or game assets committed.
 - Code published but the exact test was **not executed** in this run. No HTTP listener, CSPRNG integration, UWP build or Xbox hardware validation. Do not expose a LAN endpoint yet; game launch remains disabled.
 - Next: register test in CMake, execute CTest, integrate OS CSPRNG and enforce per-request authentication in an actual AppContainer listener.
+
+## Files update — 2026-11-21
+- Added independent LAN token codec with CNG-backed 256-bit generation on Windows, strict hex parsing and regression test registration. No WindowsStore build or Xbox validation yet. No HTTP listener; do not expose portal or enable game launch.
