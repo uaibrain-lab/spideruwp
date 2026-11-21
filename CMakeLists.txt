@@ -94,6 +94,17 @@ if(WOS_BUILD_UWP_LAUNCHER)
     VERBATIM)
 endif()
 
+# Offline synthetic APPX allowlist test for the separate XAML launcher.
+# No commercial payloads, Windows SDK, signing certificate or Xbox required.
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME spideruwp_launcher_layout_synthetic
+      COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+              -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_uwp_launcher_layout.py" -v)
+  endif()
+endif()
+
 # Standalone portable LAN filename security regression (no UWP SDK needed).
 if(BUILD_TESTING)
   add_executable(wos_safe_filename_test uwp/files/safe_filename_test.cpp)
