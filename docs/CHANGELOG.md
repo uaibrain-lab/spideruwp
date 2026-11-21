@@ -472,3 +472,11 @@
 ## 2026-11-21 — Files: LAN token codec
 - Added C++17 `lan_token_codec.h` using Windows CNG `BCryptGenRandom` (no insecure RNG fallback), 256-bit lowercase-hex encoding and strict fail-closed decoding.
 - Added standalone regression test and CMake/CTest target; **tests not executed in this run**. WindowsStore x64, Xbox hardware, HTTP integration and gameplay remain unverified.
+
+
+### 2026-11-21 — FRONTEND/FILES: primeiro fluxo integrado de gerenciador Xbox
+- Código: `uwp/WosLauncherApp.cpp` (commit `199470b`); CMake: `f568756`.
+- O shell XAML existente agora permite criar subpastas dentro de ApplicationData.LocalFolder, navegar de volta e renomear/excluir itens enumerados por StorageFolder com ContentDialog de confirmação. Nomes novos passam por validação UTF-8 estrita e file_action_gate.h; nenhuma rota absoluta fornecida pelo cliente é usada.
+- Teste EXECUTADO nesta rodada: reprodução local fiel de `file_action_gate.h` e `file_action_gate_test.cpp` com GCC 14.2 Linux, `-std=c++17 -O2 -Wall -Wextra -Werror`, resultado `FILE_ACTION_GATE_OK`. **Não foi CTest executado a partir do checkout GitHub**, nem compilação do novo código XAML.
+- **Sem prova de compilação ou execução WindowsStore x64, pacote APPX ou hardware Xbox.** Portal LAN desabilitado; Iniciar jogo desabilitado; nenhuma operação de jogo, runtime, shader, PPC ou D3D12 modificada. As ações têm efeito apenas quando o launcher for compilado/instalado e recebem objetos StorageFolder/IStorageItem do armazenamento próprio do AppContainer.
+- Próximos passos: Compilar o launcher /ZW em WindowsStore x64, testar foco e ContentDialog com controle no Series S, adicionar copiar/mover, gerenciamento de espaço e portal LAN somente após proteção segura contra reparse points.
