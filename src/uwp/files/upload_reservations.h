@@ -29,6 +29,19 @@ class UploadReservations {
     reserved_ += remaining;
     return SpaceDecision::allow;
   }
+  // Call only after the storage adapter confirms bytes durably written.
+  // Remaining bytes are still reserved; failed/duplicate acknowledgements
+  // must never release quota. No disk-space snapshot is inferred here.
+  bool confirm_durable(std::uint64_t id, std::uint64_t bytes) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = entries_.find(id);
+    if (it == entries_.end() || bytes == 0 || bytes > it->second)
+      return false;
+    it->second -= bytes;
+    reserved_ -= bytes;
+    // Retain the entry at zero until explicit release to reject ID reuse.
+    return true;
+  }
   bool release(std::uint64_t id) {
     std::lock_guard<std::mutex> lock(mu_);
     const auto it = entries_.find(id);
