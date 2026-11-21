@@ -68,6 +68,7 @@ if(WOS_BUILD_UWP_LAUNCHER)
   add_executable(wos_uwp_launcher WIN32
     uwp/WosLauncherApp.cpp runtime/d3d12_execution_smoke.cpp)
   target_sources(wos_uwp_launcher PRIVATE src/uwp/files/windows_stage_compile.cpp)
+  target_include_directories(wos_uwp_launcher PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_compile_features(wos_uwp_launcher PRIVATE cxx_std_17)
   set_source_files_properties(uwp/WosLauncherApp.cpp PROPERTIES COMPILE_OPTIONS "/ZW")
   target_compile_definitions(wos_uwp_launcher PRIVATE WOS_D3D12_NO_DESKTOP_MAIN)
