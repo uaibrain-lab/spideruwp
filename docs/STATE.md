@@ -652,3 +652,8 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 ## Files — 2026-11-21: bounded chunk pump
 - Added `src/uwp/files/upload_chunk_pump.h` and synthetic regression; registered `wos_upload_chunk_pump` CTest target. Pump caps per-read buffer at 64 KiB, validates 4 MiB chunk ceiling and 64-bit range, rejects short reads and failed durable-write callbacks. Caller owns authentication, serialization, disk handles, durability and progress persistence.
 - **Publication only:** no compiler/CTest/WindowsStore x64/Xbox execution verified this round. No HTTP listener or LAN upload enabled. Next: integrate with trusted storage adapter and authenticated transport; verify CTest and durable disk semantics before exposure.
+
+## 21/11/2026 — verificação privada de metadados XEX2
+- Adicionado `scripts/inspect_xex_metadata.py` e fixture sintética `tests/test_inspect_xex_metadata.py`; parser lê somente cabeçalho, SHA-256, Title ID e Media ID, sem extrair código.
+- Mídia da Biblioteca rematerializada e conferida localmente: 14.528.512 bytes, SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`, Title ID `41560815`, Media ID `638BF87A`, 15 cabeçalhos opcionais.
+- Validação independente da lógica do parser executada no container; suíte nova ainda não executada no checkout. Git HTTPS para github.com continua falhando por DNS. XenonAnalyse/XenonRecomp não compilados; nenhum C++ de jogo gerado ou compilado; nenhuma prova UWP/Xbox. Próximo gate: obter toolchain íntegra, executar análise/codegen privados e compilar saída.
