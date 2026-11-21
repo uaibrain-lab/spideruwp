@@ -532,3 +532,9 @@
 - Teste isolado Linux GCC C++17 com warnings como erros, ASan e UBSan: `CONTENT_RANGE_TEST_OK` (sem assets comerciais).
 - Rejeita range malformado, overflow uint64, total divergente, offset não sequencial e corpo acima de 4 MiB; suporta valores superiores a 5 GiB.
 - **Não** é servidor HTTP, escrita durável, build UWP ou teste Xbox. Integração de rede/staging permanece pendente.
+
+
+## Files agent — 2026-11-21: HTTP framing gate
+- `src/uwp/files/http_request_limits.h` rejects missing/invalid/overflow Content-Length, duplicate Content-Length, Transfer-Encoding conflicts, zero-size bodies and chunks exceeding 4 MiB. `http_request_limits_test.cpp` adds boundary regressions.
+- Isolated C++17 GCC test executed with `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `HTTP_REQUEST_LIMITS_TEST_OK`. No integrated CTest, WindowsStore x64, Xbox or HTTP listener tested.
+- Security boundary remains incomplete: HTTP header parser must detect duplicates and Transfer-Encoding before calling the gate; request-body streaming, authenticated session, durable staging, SHA-256 and atomic promotion are not connected. Portal LAN stays disabled; Start Game stays disabled.
