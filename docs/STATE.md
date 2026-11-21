@@ -551,3 +551,8 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 ## Files agent — 2026-11-20: durable upload progress accounting
 - Added `src/uwp/files/durable_upload_progress.h` and `tests/durable_upload_progress_test.cpp`; registered CTest. A move-only quota lease now tracks a sequential durable-byte offset, rejects out-of-order/zero/overflow acknowledgments and releases pending reservation only when the trusted caller explicitly acknowledges durable storage. Synthetic regression covers 6 GiB, cancellation and invalid leases.
 - **Code published; test execution not verified in this run.** This component cannot verify that a caller really flushed data. Do not connect directly to untrusted HTTP input. Still missing Windows AppContainer handle-based durable writes, authenticated LAN server, restart reconciliation, atomic promotion, WindowsStore x64 build and Series S testing. Gameplay remains disabled.
+
+
+## Files agent — 2026-11-20: recovery reconciliation
+- Published `src/uwp/files/upload_recovery_policy.h` and `tests/upload_recovery_policy_test.cpp`, CTest registration. Fail-closed decision for mismatched manifest durable offset vs trusted staging size, missing authentication/handle verification and invalid totals; >5 GiB synthetic fixture. Tests not executed in this round.
+- Next: secure Windows/UWP handle-based staging, authenticated persistent manifests, recovery cleanup, CTest and Xbox validation. No LAN listener/gameplay enabled.
