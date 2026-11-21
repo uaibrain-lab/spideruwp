@@ -25,7 +25,7 @@ class LauncherLayoutTest(unittest.TestCase):
         pe = bytearray(0x100)
         pe[:2] = b"MZ"
         pe[0x3c:0x40] = (0x80).to_bytes(4, "little")
-        pe[0x80:0x86] = b"PE\\x00\\x00\\x64\\x86"
+        pe[0x80:0x86] = b"PE\x00\x00\x64\x86"
         (self.root / "wos_uwp_launcher.exe").write_bytes(pe)
 
     def test_valid_synthetic_amd64(self):
@@ -39,7 +39,7 @@ class LauncherLayoutTest(unittest.TestCase):
     def test_rejects_non_amd64(self):
         path = self.root / "wos_uwp_launcher.exe"
         pe = bytearray(path.read_bytes())
-        pe[0x84:0x86] = b"\\x4c\\x01"
+        pe[0x84:0x86] = b"\x4c\x01"
         path.write_bytes(pe)
         with self.assertRaises(ValueError):
             verify(self.root)
