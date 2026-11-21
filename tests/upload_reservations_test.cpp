@@ -14,6 +14,17 @@ int main() {
   CHECK(budget.acquire(2,451,s)==SpaceDecision::quota_exceeded);
   CHECK(budget.acquire(2,450,s)==SpaceDecision::allow);
   CHECK(budget.reserved()==900);
+  CHECK(!budget.confirm_durable(99,1));
+  CHECK(!budget.confirm_durable(1,0));
+  CHECK(!budget.confirm_durable(1,451));
+  CHECK(budget.confirm_durable(1,200));
+  CHECK(budget.reserved()==700);
+  CHECK(!budget.confirm_durable(1,251));
+  CHECK(budget.confirm_durable(1,250));
+  CHECK(budget.reserved()==450);
+  CHECK(!budget.confirm_durable(1,1));
+  CHECK(budget.acquire(1,1,s)==SpaceDecision::invalid_request);
+
   CHECK(budget.release(1));
   CHECK(!budget.release(1));
   CHECK(budget.acquire(3,450,s)==SpaceDecision::allow);
