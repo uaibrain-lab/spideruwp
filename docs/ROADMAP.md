@@ -569,3 +569,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added `src/uwp/files/lan_session_gate.h` and `tests/lan_session_gate_test.cpp`: in-memory single-token authorization with 1-hour maximum TTL, monotonic-time rollback rejection, constant-work token comparison, expiry and explicit revocation. No secrets or game assets committed.
 - Code published but the exact test was **not executed** in this run. No HTTP listener, CSPRNG integration, UWP build or Xbox hardware validation. Do not expose a LAN endpoint yet; game launch remains disabled.
 - Next: register test in CMake, execute CTest, integrate OS CSPRNG and enforce per-request authentication in an actual AppContainer listener.
+
+## Files agent next gates (2026-11-21)
+- [x] Add strict LAN bearer-token codec and CNG generator source with portable parser tests (tests registered, execution pending).
+- [ ] Compile WindowsStore x64 with public SDK and validate CNG availability in AppContainer; run CTest.
+- [ ] Wire secure token generation to pairing/session lifecycle and HTTP authentication; prevent tokens in logs/URLs.
+- [ ] Integrate authenticated streaming/staging with safe handles, crash recovery and SHA-256.
