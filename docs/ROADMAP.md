@@ -614,3 +614,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - [ ] **Executar** esse caminho com o XEX privado e confirmar que a imagem PowerPC é válida; inspeção de fonte não prova execução.
 - [ ] Construir XenonAnalyse/XenonRecomp e executar codegen/compilação real; ambiente atual não resolve github.com pelo terminal.
 - G0/G1 continuam bloqueados; nenhum gameplay, UWP ou hardware comprovado.
+
+
+## Frontend/files — 2026-11-21: synchronized staging admission
+- Added `src/uwp/files/upload_reservations.h` and `tests/upload_reservations_test.cpp`, plus CTest registration. Atomic in-process admission combines trusted free-space/quota snapshot with per-session reservations under one mutex. Covers duplicate IDs, limits, release and 16-thread contention.
+- **Published, not compiled or run in this round.** No WindowsStore x64, Xbox, LAN listener or gameplay validation. Snapshots must be server-derived and refreshed; this is not a durable disk reservation or a protection against other processes/writers, restarts, reparse points or TOCTOU. Keep LAN and Start Game disabled.
