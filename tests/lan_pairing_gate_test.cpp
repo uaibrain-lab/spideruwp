@@ -13,6 +13,12 @@ int main() {
   CHECK(!gate.authenticate(key, 0));
   CHECK(!gate.arm(key, 0, 0));
   CHECK(!gate.arm(key, UINT64_MAX, 2));
+  LanPairingGate::Secret zero{};
+  CHECK(!gate.arm(zero, 100, 10));
+  CHECK(!gate.arm(key, 100, 300001));
+  CHECK(gate.arm(key, 100, 10));
+  CHECK(!gate.authenticate(key, 99));
+  CHECK(!gate.authenticate(key, 101));
   CHECK(gate.arm(key, 100, 10));
   CHECK(!gate.authenticate(wrong, 101));
   CHECK(!gate.authenticate(wrong, 102));
