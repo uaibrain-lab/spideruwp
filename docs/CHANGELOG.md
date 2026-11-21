@@ -526,3 +526,9 @@
 - GitHub publication verified; **new tests not executed** in this run. These methods manage only in-memory accounting: the storage adapter must independently cancel writes, close handles, remove staging safely and reconcile trusted disk snapshots; neither method proves durable recovery after restart. No LAN server or WindowsStore x64/Xbox validation. Start Game remains disabled.
 
 - 2026-11-21 Files: `recovery_plan.h` + teste C++17/CTest; política conservadora de recuperação de uploads interrompidos. Teste isolado GCC 17 PASS; CTest integrado, MSVC e Xbox não executados.
+
+## 2026-11-21 — Files: validação de Content-Range retomável
+- Adicionados `src/uwp/files/content_range.h` e `content_range_test.cpp`; CMake registra alvo CTest independente.
+- Teste isolado Linux GCC C++17 com warnings como erros, ASan e UBSan: `CONTENT_RANGE_TEST_OK` (sem assets comerciais).
+- Rejeita range malformado, overflow uint64, total divergente, offset não sequencial e corpo acima de 4 MiB; suporta valores superiores a 5 GiB.
+- **Não** é servidor HTTP, escrita durável, build UWP ou teste Xbox. Integração de rede/staging permanece pendente.
