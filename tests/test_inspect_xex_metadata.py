@@ -36,6 +36,12 @@ class XexMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Truncated execution"):
             self.inspect(self.make_xex(offset=80))
 
+    def test_execution_info_overlaps_optional_directory(self):
+        for offset in (24, 28, 31):
+            with self.subTest(offset=offset):
+                with self.assertRaisesRegex(ValueError, "overlaps optional header"):
+                    self.inspect(self.make_xex(offset=offset))
+
     def test_truncated_header_table(self):
         blob = self.make_xex()
         struct.pack_into(">I", blob, 20, 1000)
