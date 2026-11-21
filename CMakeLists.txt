@@ -483,3 +483,10 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_upload_chunk_transaction COMMAND wos_upload_chunk_transaction_test)
 endif()
+
+# Files: Windows borrowed HANDLE durable append/truncate smoke; no path opening.
+if(BUILD_TESTING AND WIN32)
+  add_executable(wos_win_staging_handle_test src/uwp/files/win_staging_handle_test.cpp)
+  target_compile_features(wos_win_staging_handle_test PRIVATE cxx_std_17)
+  add_test(NAME wos_win_staging_handle COMMAND wos_win_staging_handle_test)
+endif()
