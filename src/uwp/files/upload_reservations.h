@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+// Atomic in-process admission against trusted disk/quota snapshots.
+// NOT a durable disk reservation; caller must serialize all local writers
+// and refresh disk state before accepting each upload.
+#include "staging_space_gate.h"
+#include <cstdint>
+#include <mutex>
+#include <unordered_map>
+namespace uwp_files {
+class UploadReservations {
+ public:
+  explicit UploadReservations(std::uint64_t max_inflight) : max_inflight_(max_inflight) {}
+  UploadReservations(const UploadReservations&) = delete;
+  UploadReservations& operator=(const UploadReservations&) = delete;
+  SpaceDecision acquire(std::uint64_t id, std::uint64_t remaining,
+                        SpaceSnapshot trusted) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (id == 0 || remaining == 0 || entries_.count(id))
+      return SpaceDecision::invalid_request;
+    if (remaining > max_inflight_ - reserved_)
+      return SpaceDecision::quota_exceeded;
+    if (trusted.reserved_bytes > UINT64_MAX - reserved_)
+      return SpaceDecision::quota_exceeded;
+    trusted.reserved_bytes += reserved_;
+    const auto decision = admit_staged_upload(trusted, remaining);
+    if (decision != SpaceDecision::allow) return decision;
+    entries_.emplace(id, remaining);
+    reserved_ += remaining;
+    return SpaceDecision::allow;
+  }
+  bool release(std::uint64_t id) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = entries_.find(id);
+    if (it == entries_.end()) return false;
+    reserved_ -= it->second;
+    entries_.erase(it);
+    return true;
+  }
+  std::uint64_t reserved() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return reserved_;
+  }
+ private:
+  const std::uint64_t max_inflight_;
+  mutable std::mutex mu_;
+  std::uint64_t reserved_ = 0;
+  std::unordered_map<std::uint64_t, std::uint64_t> entries_;
+};
+} // namespace uwp_files
