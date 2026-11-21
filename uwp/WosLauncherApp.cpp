@@ -11,6 +11,8 @@
 #include <windows.ui.xaml.media.h>
 #include <ppltasks.h>
 #include <string>
+#include <vector>
+#include "uwp/files/file_action_gate.h"
 
 using namespace Platform;
 using namespace Windows::ApplicationModel::Activation;
@@ -58,6 +60,14 @@ protected:
         screen->Children->Append(folder_button_);
         screen->Children->Append(ButtonFor(L"Gerenciador de arquivos", ref new RoutedEventHandler(
             this, &LauncherApp::OnFiles)));
+        screen->Children->Append(ButtonFor(L"Voltar uma pasta", ref new RoutedEventHandler(
+            this, &LauncherApp::OnBack)));
+        name_input_ = ref new TextBox();
+        name_input_->Header = L"Nome de subpasta ou novo nome";
+        name_input_->PlaceholderText = L"Nome (sem barras)";
+        screen->Children->Append(name_input_);
+        screen->Children->Append(ButtonFor(L"Criar subpasta", ref new RoutedEventHandler(
+            this, &LauncherApp::OnNewFolder)));
         screen->Children->Append(ButtonFor(L"Usar pasta atual para o jogo", ref new RoutedEventHandler(
             this, &LauncherApp::OnSelectCurrent)));
         screen->Children->Append(ButtonFor(L"Voltar a raiz do aplicativo", ref new RoutedEventHandler(
@@ -116,6 +126,8 @@ private:
     Button^ play_;
     Button^ gpu_;
     Button^ folder_button_;
+    TextBox^ name_input_;
+    std::vector<StorageFolder^> history_;
 
     static TextBlock^ Label(String^ value, double size) {
         auto label = ref new TextBlock();
@@ -135,6 +147,8 @@ private:
     }
 
     void Navigate(StorageFolder^ folder) {
+        if (!folder) return;
+        if (current_ && current_ != folder) history_.push_back(current_);
         current_ = folder;
         listing_->Children->Clear();
         location_->Text = (ref new String(L"Gerenciador: ")) + folder->Path;
@@ -148,7 +162,14 @@ private:
                             ref new RoutedEventHandler([this, item](Object^, RoutedEventArgs^) {
                                 Navigate(item);
                             }));
-                        listing_->Children->Append(button);
+                        auto row = ref new StackPanel();
+                        row->Orientation = Orientation::Horizontal;
+                        row->Children->Append(button);
+                        row->Children->Append(ButtonFor(L"Renomear", ref new RoutedEventHandler(
+                            [this, item](Object^, RoutedEventArgs^) { Rename(item); })));
+                        row->Children->Append(ButtonFor(L"Excluir", ref new RoutedEventHandler(
+                            [this, item](Object^, RoutedEventArgs^) { Delete(item); })));
+                        listing_->Children->Append(row);
                     }
                 } catch (Exception^) {
                     if (folder == current_)
@@ -162,13 +183,100 @@ private:
                     auto files = pending.get();
                     if (folder != current_) return;
                     for (auto item : files) {
-                        listing_->Children->Append(Label((ref new String(L"[Arquivo] ")) + item->Name, 15));
+                        auto row = ref new StackPanel();
+                        row->Orientation = Orientation::Horizontal;
+                        row->Children->Append(Label((ref new String(L"[Arquivo] ")) + item->Name, 15));
+                        row->Children->Append(ButtonFor(L"Renomear", ref new RoutedEventHandler(
+                            [this, item](Object^, RoutedEventArgs^) { Rename(item); })));
+                        row->Children->Append(ButtonFor(L"Excluir", ref new RoutedEventHandler(
+                            [this, item](Object^, RoutedEventArgs^) { Delete(item); })));
+                        listing_->Children->Append(row);
                     }
                 } catch (Exception^) {
                     if (folder == current_)
                         status_->Text = L"Falha ao enumerar arquivos autorizados.";
                 }
             }, task_continuation_context::use_current());
+    }
+
+    // Input is one direct child name, never an absolute or client-supplied path.
+    static bool SafeLeaf(String^ value) {
+        if (!value || !value->Length()) return false;
+        const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value->Data(), static_cast<int>(value->Length()), nullptr, 0, nullptr, nullptr);
+        if (size <= 0) return false;
+        std::string utf8(static_cast<size_t>(size), '\0');
+        if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value->Data(), static_cast<int>(value->Length()), &utf8[0], size,
+            nullptr, nullptr) != size) return false;
+        return utf8.find('/') == std::string::npos && files_ui::safe_relative(utf8);
+    }
+
+    void Rename(IStorageItem^ item) {
+        auto requested = name_input_->Text;
+        if (!SafeLeaf(requested)) {
+            status_->Text = L"Nome invalido; digite um nome sem barras.";
+            return;
+        }
+        auto confirm = ref new ContentDialog();
+        confirm->Title = L"Renomear item?";
+        confirm->Content = (ref new String(L"Renomear: ")) + item->Name;
+        confirm->PrimaryButtonText = L"Renomear";
+        confirm->SecondaryButtonText = L"Cancelar";
+        create_task(confirm->ShowAsync()).then(
+            [this, item, requested](task<ContentDialogResult> pending) {
+                try {
+                    if (pending.get() != ContentDialogResult::Primary) return;
+                    create_task(item->RenameAsync(requested, NameCollisionOption::FailIfExists)).then(
+                        [this](task<void> done) {
+                            try { done.get(); status_->Text = L"Item renomeado."; Navigate(current_); }
+                            catch (Exception^) { status_->Text = L"Falha ao renomear."; }
+                        }, task_continuation_context::use_current());
+                } catch (Exception^) { status_->Text = L"Renomeacao cancelada."; }
+            }, task_continuation_context::use_current());
+    }
+
+    void Delete(IStorageItem^ item) {
+        auto confirm = ref new ContentDialog();
+        confirm->Title = L"Confirmar exclusao permanente";
+        confirm->Content = (ref new String(L"Excluir: ")) + item->Name;
+        confirm->PrimaryButtonText = L"Excluir";
+        confirm->SecondaryButtonText = L"Cancelar";
+        create_task(confirm->ShowAsync()).then(
+            [this, item](task<ContentDialogResult> pending) {
+                try {
+                    if (pending.get() != ContentDialogResult::Primary) return;
+                    create_task(item->DeleteAsync(StorageDeleteOption::PermanentDelete)).then(
+                        [this](task<void> done) {
+                            try { done.get(); status_->Text = L"Item excluido."; Navigate(current_); }
+                            catch (Exception^) { status_->Text = L"Falha ao excluir."; }
+                        }, task_continuation_context::use_current());
+                } catch (Exception^) { status_->Text = L"Exclusao cancelada."; }
+            }, task_continuation_context::use_current());
+    }
+
+    void OnNewFolder(Object^, RoutedEventArgs^) {
+        const auto requested = name_input_->Text;
+        if (!SafeLeaf(requested)) {
+            status_->Text = L"Nome de subpasta invalido.";
+            return;
+        }
+        create_task(current_->CreateFolderAsync(requested, CreationCollisionOption::FailIfExists)).then(
+            [this](task<StorageFolder^> done) {
+                try { done.get(); status_->Text = L"Subpasta criada."; Navigate(current_); }
+                catch (Exception^) { status_->Text = L"Falha ao criar subpasta."; }
+            }, task_continuation_context::use_current());
+    }
+
+    void OnBack(Object^, RoutedEventArgs^) {
+        if (history_.empty()) {
+            Navigate(root_);
+            return;
+        }
+        auto previous = history_.back();
+        history_.pop_back();
+        current_ = previous;
+        Navigate(previous);
     }
 
     void OnCreateFolder(Object^, RoutedEventArgs^) {
@@ -187,6 +295,8 @@ private:
     }
 
     void OnFiles(Object^, RoutedEventArgs^) {
+        history_.clear();
+        current_ = root_;
         Navigate(root_);
     }
 
