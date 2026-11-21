@@ -42,6 +42,27 @@ class UploadReservations {
     // Retain the entry at zero until explicit release to reject ID reuse.
     return true;
   }
+  // Trusted recovery adapter may inspect remaining reservation under lock.
+  // A zero remaining value is valid for an active completed session.
+  // Never derive durable offsets from this in-memory counter after a restart.
+  bool remaining_for(std::uint64_t id, std::uint64_t& out) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = entries_.find(id);
+    if (it == entries_.end()) return false;
+    out = it->second;
+    return true;
+  }
+  // Cancellation returns outstanding bytes and releases them atomically;
+  // storage cleanup MUST happen separately, and may fail after this call.
+  bool cancel(std::uint64_t id, std::uint64_t& outstanding) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = entries_.find(id);
+    if (it == entries_.end()) return false;
+    outstanding = it->second;
+    reserved_ -= it->second;
+    entries_.erase(it);
+    return true;
+  }
   bool release(std::uint64_t id) {
     std::lock_guard<std::mutex> lock(mu_);
     const auto it = entries_.find(id);
