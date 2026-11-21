@@ -250,3 +250,8 @@
 ## Frontend/files — 2026-11-21: orçamento de transferências em andamento
 - `src/uwp/files/inflight_budget.h` implementa contabilidade sincronizada por identificador, rejeitando duplicatas, excesso de limite e liberações repetidas; teste concorrente sintético `inflight_budget_test.cpp` registrado no CTest.
 - Publicado no GitHub, mas **não compilado nem executado nesta rodada**. É limite de bytes em andamento dentro de um processo, NÃO reserva física de disco, staging persistente, servidor HTTP, proteção de caminhos ou garantia de segurança em reinício. Integração com adaptador real e validação MSVC/WindowsStore x64/Series S continuam pendentes. Iniciar jogo permanece desabilitado.
+
+
+## Frontend/files — 2026-11-21: synchronized staging admission
+- Added `src/uwp/files/upload_reservations.h` and `tests/upload_reservations_test.cpp`, plus CTest registration. Atomic in-process admission combines trusted free-space/quota snapshot with per-session reservations under one mutex. Covers duplicate IDs, limits, release and 16-thread contention.
+- **Published, not compiled or run in this round.** No WindowsStore x64, Xbox, LAN listener or gameplay validation. Snapshots must be server-derived and refreshed; this is not a durable disk reservation or a protection against other processes/writers, restarts, reparse points or TOCTOU. Keep LAN and Start Game disabled.
