@@ -468,3 +468,7 @@
 - Added `src/uwp/files/lan_session_gate.h` and `tests/lan_session_gate_test.cpp`: in-memory single-token authorization with 1-hour maximum TTL, monotonic-time rollback rejection, constant-work token comparison, expiry and explicit revocation. No secrets or game assets committed.
 - Code published but the exact test was **not executed** in this run. No HTTP listener, CSPRNG integration, UWP build or Xbox hardware validation. Do not expose a LAN endpoint yet; game launch remains disabled.
 - Next: register test in CMake, execute CTest, integrate OS CSPRNG and enforce per-request authentication in an actual AppContainer listener.
+
+## 2026-11-21 — Files: LAN token codec
+- Added C++17 `lan_token_codec.h` using Windows CNG `BCryptGenRandom` (no insecure RNG fallback), 256-bit lowercase-hex encoding and strict fail-closed decoding.
+- Added standalone regression test and CMake/CTest target; **tests not executed in this run**. WindowsStore x64, Xbox hardware, HTTP integration and gameplay remain unverified.
