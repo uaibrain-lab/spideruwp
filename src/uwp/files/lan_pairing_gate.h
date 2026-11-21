@@ -18,15 +18,20 @@ class LanPairingGate {
            std::uint64_t lifetime_ms) noexcept {
     std::lock_guard<std::mutex> lock(mu_);
     clear_locked();
-    if (lifetime_ms == 0 || lifetime_ms > UINT64_MAX - now_ms) return false;
+    if (lifetime_ms == 0 || lifetime_ms > 300000 ||
+        lifetime_ms > UINT64_MAX - now_ms) return false;
+    std::uint8_t nonzero = 0;
+    for (const auto byte : secret) nonzero |= byte;
+    if (nonzero == 0) return false;
     secret_ = secret;
+    issued_at_ = now_ms;
     deadline_ = now_ms + lifetime_ms;
     armed_ = true;
     return true;
   }
   bool authenticate(const Secret& candidate, std::uint64_t now_ms) noexcept {
     std::lock_guard<std::mutex> lock(mu_);
-    if (!armed_ || now_ms >= deadline_) { clear_locked(); return false; }
+    if (!armed_ || now_ms < issued_at_ || now_ms >= deadline_) { clear_locked(); return false; }
     std::uint8_t difference = 0;
     for (std::size_t i = 0; i < secret_.size(); ++i)
       difference |= static_cast<std::uint8_t>(secret_[i] ^ candidate[i]);
@@ -46,12 +51,14 @@ class LanPairingGate {
   void clear_locked() noexcept {
     secret_.fill(0);
     deadline_ = 0;
+    issued_at_ = 0;
     attempts_ = 0;
     armed_ = false;
   }
   std::mutex mu_;
   Secret secret_{};
   std::uint64_t deadline_ = 0;
+  std::uint64_t issued_at_ = 0;
   std::uint32_t attempts_ = 0;
   std::uint32_t max_attempts_;
   bool armed_ = false;
