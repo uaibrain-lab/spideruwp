@@ -568,3 +568,8 @@
 
 ## Spider runtime — 2026-11-21: XEX execution-info overlap validation
 - Prevented metadata parser from accepting an execution-info offset pointing into the optional-header directory; added three synthetic regression cases. Isolated Python regression passed and private original XEX identity revalidated. No XenonRecomp build/codegen or Xbox execution.
+
+## Files agent — 2026-11-21: Windows HANDLE staging adapter
+- Added `src/uwp/files/win_staging_handle.h` and Windows-only smoke test. Borrowed, exclusively owned Windows file HANDLE: verify regular/non-reparse file, exact EOF, bounded append, FlushFileBuffers, durable truncate rollback. No user-controlled path is opened by this adapter.
+- Windows-only CMake/CTest smoke is registered; **not compiled or run**. No WindowsStore x64 or Series S proof. This is a storage primitive, not a complete upload handler.
+- Next: AppContainer-authorized root opening with no reparse traversal, lifetime ownership/locking, HTTP session integration, SHA-256 and crash-safe promotion. Launch remains disabled.
