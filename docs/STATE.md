@@ -657,3 +657,10 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Adicionado `scripts/inspect_xex_metadata.py` e fixture sintética `tests/test_inspect_xex_metadata.py`; parser lê somente cabeçalho, SHA-256, Title ID e Media ID, sem extrair código.
 - Mídia da Biblioteca rematerializada e conferida localmente: 14.528.512 bytes, SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`, Title ID `41560815`, Media ID `638BF87A`, 15 cabeçalhos opcionais.
 - Validação independente da lógica do parser executada no container; suíte nova ainda não executada no checkout. Git HTTPS para github.com continua falhando por DNS. XenonAnalyse/XenonRecomp não compilados; nenhum C++ de jogo gerado ou compilado; nenhuma prova UWP/Xbox. Próximo gate: obter toolchain íntegra, executar análise/codegen privados e compilar saída.
+
+
+## Files agent — 2026-11-21: cancelamento cooperativo do pump
+- `src/uwp/files/upload_chunk_pump.h`: callback opcional de cancelamento verificado antes de cada leitura e antes de cada gravação; novo resultado `PumpResult::cancelled`. A assinatura anterior permanece compatível.
+- `upload_chunk_pump_test.cpp`: regressões para cancelamento antes do I/O, entre blocos e entre leitura/gravação; CMake já registra o teste existente.
+- **Código e testes publicados, execução ainda não comprovada nesta rodada.** Não há listener LAN nem integração de cancelamento ao socket/arquivo; em falhas/cancelamento o adaptador futuro deve truncar/descartar o chunk parcial antes de permitir retomada, pois o pump não desfaz gravações.
+- Próximo: adaptador de staging UWP com handles exclusivos, flush durável, rollback e cancelamento coordenado; depois handler HTTP autenticado e validação WindowsStore x64/Series S.
