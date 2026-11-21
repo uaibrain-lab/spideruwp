@@ -632,3 +632,6 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 
 ## Files — 2026-11-21: plano de recuperação fail-closed
 - `src/uwp/files/recovery_plan.h` e teste sintético: rejeitam metadados não autenticados, arquivos fora do diretório autorizado, handles não exclusivos, tamanhos inconsistentes e tails não confirmados. Só permitem retomar offsets duráveis exatos; upload completo requer verificação de hash antes da promoção. Teste isolado GCC C++17 `-Wall -Wextra -Werror -O2`: `RECOVERY_PLAN_TEST_OK`. CMake/CTest registrado, mas suíte integrada, MSVC WindowsStore e Xbox não executados. Ainda não há leitura de metadados persistentes, truncamento seguro ou integração com servidor LAN; não habilitar portal ou jogo.
+
+### Files agent — 2026-11-21
+Publicado validador portátil de cabeçalho HTTP Content-Range para upload retomável, incluindo offsets de 64 bits (>5 GiB), corpo máximo de 4 MiB, rejeição de overflow e ranges inconsistentes. Teste **isolado** GCC C++17 + ASan/UBSan passou (`CONTENT_RANGE_TEST_OK`); CTest do repositório, WindowsStore x64 e Xbox **não executados**. Parser ainda não ligado ao servidor HTTP ou disco. Não habilitar Portal LAN nem Iniciar jogo.
