@@ -25,5 +25,18 @@ int main() {
   check(committed == 0);
   check(pump_upload_chunk({0, 7, 7}, reader, [](const unsigned char*, std::size_t) { return false; }, committed) == PumpResult::write_failure);
   check(committed == 0);
+  const auto before_reads = reads, before_writes = writes;
+  check(pump_upload_chunk(chunk, reader, writer, committed, [] { return true; }) == PumpResult::cancelled);
+  check(committed == 0 && reads == before_reads && writes == before_writes);
+  std::size_t polls = 0;
+  check(pump_upload_chunk(chunk, reader, writer, committed,
+        [&] { return ++polls == 3; }) == PumpResult::cancelled);
+  check(committed == 65536 && reads == before_reads + 2 && writes == before_writes + 1);
+  // Cancellation between read and write must not write the just-read buffer.
+  polls = 0;
+  const auto writes_before = writes;
+  check(pump_upload_chunk(chunk, reader, writer, committed,
+        [&] { return ++polls == 2; }) == PumpResult::cancelled);
+  check(committed == 0 && writes == writes_before);
   std::puts("UPLOAD_CHUNK_PUMP_OK");
 }
