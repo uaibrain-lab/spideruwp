@@ -632,3 +632,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - GitHub publication verified; **new tests not executed** in this run. These methods manage only in-memory accounting: the storage adapter must independently cancel writes, close handles, remove staging safely and reconcile trusted disk snapshots; neither method proves durable recovery after restart. No LAN server or WindowsStore x64/Xbox validation. Start Game remains disabled.
 
 - [ ] Integrar `src/uwp/files/recovery_plan.h` ao adaptador de staging Windows/UWP com metadados autenticados, contenção real, handle exclusivo e recuperação durável; depois validar em Series S.
+
+### Files / Portal LAN — Content-Range (21/11/2026)
+- [x] Parser estrito de Content-Range e validação de offset sequencial, total declarado e corpo <= 4 MiB; teste portátil isolado com GCC/ASan/UBSan passou.
+- [ ] Conectar parser ao servidor HTTP autenticado e ao staging durável; validar bytes efetivamente recebidos, hash e recuperação.
+- [ ] Executar CTest integral, WindowsStore x64 e teste LAN no Series S.
