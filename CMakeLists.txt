@@ -73,6 +73,25 @@ if(WOS_BUILD_UWP_LAUNCHER)
   set_source_files_properties(uwp/WosLauncherApp.cpp PROPERTIES COMPILE_OPTIONS "/ZW")
   target_compile_definitions(wos_uwp_launcher PRIVATE WOS_D3D12_NO_DESKTOP_MAIN)
   target_link_libraries(wos_uwp_launcher PRIVATE d3d12 dxgi windowsapp)
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "WOS_BUILD_UWP_LAUNCHER requires WindowsStore x64")
+  endif()
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  set(WOS_LAUNCHER_LAYOUT "${CMAKE_CURRENT_BINARY_DIR}/wos-uwp-launcher-layout")
+  add_custom_command(TARGET wos_uwp_launcher POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${WOS_LAUNCHER_LAYOUT}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:wos_uwp_launcher>" "${WOS_LAUNCHER_LAYOUT}/wos_uwp_launcher.exe"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/uwp/LauncherAppxManifest.xml"
+            "${WOS_LAUNCHER_LAYOUT}/AppxManifest.xml"
+    COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_launcher_assets.py"
+            "${WOS_LAUNCHER_LAYOUT}/Assets"
+    COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/verify_launcher_layout.py"
+            "${WOS_LAUNCHER_LAYOUT}"
+    VERBATIM)
 endif()
 
 # Standalone portable LAN filename security regression (no UWP SDK needed).
