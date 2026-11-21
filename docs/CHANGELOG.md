@@ -493,3 +493,10 @@
 - Implementação `uwp/WosLauncherApp.cpp` em commit `f5c82d127`: selecionar um `StorageFile` enumerado pelo AppContainer, navegar até outra pasta da própria árvore local, copiar com `CopyAsync` ou mover com `MoveAsync` após confirmação em `ContentDialog`. Ambos usam `NameCollisionOption::FailIfExists`; arquivos não são sobrescritos. A origem não é fornecida como string por HTTP.
 - Operações condicionadas ao launcher opt-in `-DWOS_BUILD_UWP_LAUNCHER=ON`, **sem execução comprovada no WindowsStore x64/Xbox**. Não existem barra de progresso granular, pausa/cancelamento, hash, resume >5 GiB ou isolamento seguro contra reparse points ancestrais; não usar como Portal LAN e não aceitar caminhos remotos. A validação do SDK e do console é o próximo gate.
 - As ações são restritas a objetos `StorageFolder`/`StorageFile` obtidos por navegação pela pasta privada do app; o botão Iniciar jogo e o Portal LAN permanecem desabilitados.
+
+
+## Frontend/files — 2026-11-21: reserva de espaço para staging
+- Adicionados `src/uwp/files/staging_space_gate.h` e `staging_space_gate_test.cpp`: política de admissão de uploads baseada em espaço livre, reservas simultâneas, quota, uso e margem de segurança; aritmética por subtração evita overflow de uint64, incluindo arquivos maiores que 5 GiB.
+- Código publicado; **compilação, CTest do checkout, WindowsStore x64 e Series S não verificados nesta rodada**. O teste fonte é uma regressão sintética ainda pendente de execução.
+- O futuro servidor deve obter dados confiáveis do sistema de arquivos, reservar espaço atomicamente sob lock entre sessões e atualizar reservas em cancelamento/recuperação; este gate isolado não aloca disco, não faz autenticação, não implementa listener nem garante ausência de corridas.
+- Próximo: ligar ao adaptador de staging com reservas sincronizadas, compilar em WindowsStore e executar testes de falha/concorrência. Botão Iniciar jogo permanece bloqueado.
