@@ -68,6 +68,8 @@ protected:
         screen->Children->Append(name_input_);
         screen->Children->Append(ButtonFor(L"Criar subpasta", ref new RoutedEventHandler(
             this, &LauncherApp::OnNewFolder)));
+        screen->Children->Append(ButtonFor(L"Colar arquivo na pasta atual", ref new RoutedEventHandler(
+            this, &LauncherApp::OnPaste)));
         screen->Children->Append(ButtonFor(L"Usar pasta atual para o jogo", ref new RoutedEventHandler(
             this, &LauncherApp::OnSelectCurrent)));
         screen->Children->Append(ButtonFor(L"Voltar a raiz do aplicativo", ref new RoutedEventHandler(
@@ -128,6 +130,8 @@ private:
     Button^ folder_button_;
     TextBox^ name_input_;
     std::vector<StorageFolder^> history_;
+    StorageFile^ clipboard_;
+    bool move_clipboard_ = false;
 
     static TextBlock^ Label(String^ value, double size) {
         auto label = ref new TextBlock();
@@ -186,6 +190,18 @@ private:
                         auto row = ref new StackPanel();
                         row->Orientation = Orientation::Horizontal;
                         row->Children->Append(Label((ref new String(L"[Arquivo] ")) + item->Name, 15));
+                        row->Children->Append(ButtonFor(L"Copiar", ref new RoutedEventHandler(
+                            [this, item](Object^, RoutedEventArgs^) {
+                                clipboard_ = item;
+                                move_clipboard_ = false;
+                                status_->Text = L"Arquivo escolhido para copiar. Abra o destino e escolha Colar.";
+                            })));
+                        row->Children->Append(ButtonFor(L"Mover", ref new RoutedEventHandler(
+                            [this, item](Object^, RoutedEventArgs^) {
+                                clipboard_ = item;
+                                move_clipboard_ = true;
+                                status_->Text = L"Arquivo escolhido para mover. Abra o destino e escolha Colar.";
+                            })));
                         row->Children->Append(ButtonFor(L"Renomear", ref new RoutedEventHandler(
                             [this, item](Object^, RoutedEventArgs^) { Rename(item); })));
                         row->Children->Append(ButtonFor(L"Excluir", ref new RoutedEventHandler(
@@ -252,6 +268,46 @@ private:
                             catch (Exception^) { status_->Text = L"Falha ao excluir."; }
                         }, task_continuation_context::use_current());
                 } catch (Exception^) { status_->Text = L"Exclusao cancelada."; }
+            }, task_continuation_context::use_current());
+    }
+
+    void OnPaste(Object^, RoutedEventArgs^) {
+        auto file = clipboard_;
+        auto destination = current_;
+        if (!file || !destination) {
+            status_->Text = L"Escolha primeiro um arquivo para copiar ou mover.";
+            return;
+        }
+        if (!move_clipboard_) {
+            status_->Text = L"Copiando arquivo no armazenamento privado...";
+            create_task(file->CopyAsync(destination, file->Name,
+                NameCollisionOption::FailIfExists)).then(
+                [this](task<StorageFile^> pending) {
+                    try { pending.get(); status_->Text = L"Arquivo copiado."; Navigate(current_); }
+                    catch (Exception^) { status_->Text = L"Falha ao copiar (destino existente ou sem espaco)."; }
+                }, task_continuation_context::use_current());
+            return;
+        }
+        auto confirm = ref new ContentDialog();
+        confirm->Title = L"Mover arquivo?";
+        confirm->Content = (ref new String(L"O original sera removido da pasta de origem: ")) + file->Name;
+        confirm->PrimaryButtonText = L"Mover";
+        confirm->SecondaryButtonText = L"Cancelar";
+        create_task(confirm->ShowAsync()).then(
+            [this, file, destination](task<ContentDialogResult> pending) {
+                try {
+                    if (pending.get() != ContentDialogResult::Primary) return;
+                    create_task(file->MoveAsync(destination, file->Name,
+                        NameCollisionOption::FailIfExists)).then(
+                        [this, file](task<void> done) {
+                            try {
+                                done.get();
+                                if (clipboard_ == file) clipboard_ = nullptr;
+                                status_->Text = L"Arquivo movido.";
+                                Navigate(current_);
+                            } catch (Exception^) { status_->Text = L"Falha ao mover arquivo."; }
+                        }, task_continuation_context::use_current());
+                } catch (Exception^) { status_->Text = L"Movimentacao cancelada."; }
             }, task_continuation_context::use_current());
     }
 
