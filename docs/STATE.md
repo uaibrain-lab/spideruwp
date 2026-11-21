@@ -566,3 +566,9 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 ### Files agent — 2026-11-20: LAN pairing hardening
 - `lan_pairing_gate.h`: reject all-zero secret, pairing lifetime above 300000 ms, and authentication timestamps earlier than issuance; fail closed and revoke on clock rollback. Regression cases added in `tests/lan_pairing_gate_test.cpp`.
 - GitHub source commits published; tests **not executed in this round**. No claim of WindowsStore x64 build, Xbox deployment, secure random generation, HTTP listener or gameplay. Next: OS CSPRNG integration and authenticated request/session layer.
+
+
+### Files agent — 2026-11-21: revocable LAN session gate
+- Added `src/uwp/files/lan_session_gate.h` and `tests/lan_session_gate_test.cpp`: in-memory single-token authorization with 1-hour maximum TTL, monotonic-time rollback rejection, constant-work token comparison, expiry and explicit revocation. No secrets or game assets committed.
+- Code published but the exact test was **not executed** in this run. No HTTP listener, CSPRNG integration, UWP build or Xbox hardware validation. Do not expose a LAN endpoint yet; game launch remains disabled.
+- Next: register test in CMake, execute CTest, integrate OS CSPRNG and enforce per-request authentication in an actual AppContainer listener.
