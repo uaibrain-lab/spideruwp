@@ -619,3 +619,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## Frontend/files — 2026-11-21: synchronized staging admission
 - Added `src/uwp/files/upload_reservations.h` and `tests/upload_reservations_test.cpp`, plus CTest registration. Atomic in-process admission combines trusted free-space/quota snapshot with per-session reservations under one mutex. Covers duplicate IDs, limits, release and 16-thread contention.
 - **Published, not compiled or run in this round.** No WindowsStore x64, Xbox, LAN listener or gameplay validation. Snapshots must be server-derived and refreshed; this is not a durable disk reservation or a protection against other processes/writers, restarts, reparse points or TOCTOU. Keep LAN and Start Game disabled.
+
+
+## Files agent — 2026-11-21: durable quota reconciliation
+- `UploadReservations::confirm_durable(id, bytes)` now atomically reduces the reserved *remaining* bytes only after a trusted storage adapter reports durable progress. Zero, unknown IDs, over-acknowledgement and reuse of a completed-but-not-released ID fail closed. Explicit `release(id)` is still required after completion/cancellation.
+- Extended `tests/upload_reservations_test.cpp` with boundary and duplicate cases. Code and tests published via GitHub API; **no CMake/CTest or WindowsStore x64 execution verified in this round**.
+- Still an in-process accounting primitive, **not** physical disk reservation, crash recovery, HTTP listener, SHA-256 verification or Xbox validation. Next: wire into real UWP durable staging writes, refresh volume snapshots and test concurrent cancellation/restarts. Launch game remains disabled.
