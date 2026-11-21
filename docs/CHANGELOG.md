@@ -593,3 +593,8 @@
 - `staging_transaction_bridge.h` now reads back staging size after any reported successful rollback, both after a failed chunk and after a post-write size mismatch. A storage adapter falsely reporting truncation success returns `rollback_failed` instead of permitting resume.
 - `staging_transaction_bridge_test.cpp` adds regression cases for a lying rollback adapter on both failure paths. Tests are committed but **not executed** in this round; no WindowsStore x64 or Xbox verification.
 - Next: run real checkout CTest and Windows handle tests; quarantine failed transactions, implement authenticated HTTP transport and durable recovery. Portal LAN and game launch remain disabled.
+
+## Files — 2026-11-21: trusted quarantine marker recovery gate
+- `src/uwp/files/upload_recovery_policy.h`: recovery now rejects an already-quarantined upload even if the persisted offset and staging size match. Optional parameter defaults to false for existing callers; the future persistent recovery coordinator MUST supply the trusted marker state and must not rely on that default.
+- Added `src/uwp/files/upload_recovery_policy_test.cpp` and a dedicated CTest target. Local Linux GCC C++17 -Wall -Wextra -Werror -O2 test with reconstructed equivalent source: `UPLOAD_RECOVERY_QUARANTINE_OK`. The published checkout CTest, WindowsStore x64 and Series S have NOT been executed.
+- Remaining blocker: persist and authenticate the quarantine marker atomically, wire it into actual restart recovery, implement safe AppContainer storage/HTTP authentication; no LAN server or gameplay enabled.
