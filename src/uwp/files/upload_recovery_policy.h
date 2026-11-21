@@ -14,8 +14,12 @@ inline RecoveryDecision reconcile_upload(std::uint64_t declared_total,
                                          std::uint64_t manifest_durable,
                                          std::uint64_t staged_size,
                                          bool manifest_authenticated,
-                                         bool staging_handle_verified) noexcept {
-  if (!manifest_authenticated || !staging_handle_verified ||
+                                         bool staging_handle_verified,
+                                         bool quarantine_marker_present = false) noexcept {
+  // Once quarantined, an upload must never be resumed automatically, even if
+  // its manifest and staging file later appear to match. Manual cleanup is
+  // required. The marker must be read from trusted server-side storage.
+  if (quarantine_marker_present || !manifest_authenticated || !staging_handle_verified ||
       declared_total == 0 || manifest_durable > declared_total ||
       staged_size > declared_total || staged_size != manifest_durable)
     return {false, true, 0};
