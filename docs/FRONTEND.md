@@ -269,3 +269,6 @@
 
 ## Files — 2026-11-21: plano de recuperação fail-closed
 - `src/uwp/files/recovery_plan.h` e teste sintético: rejeitam metadados não autenticados, arquivos fora do diretório autorizado, handles não exclusivos, tamanhos inconsistentes e tails não confirmados. Só permitem retomar offsets duráveis exatos; upload completo requer verificação de hash antes da promoção. Teste isolado GCC C++17 `-Wall -Wextra -Werror -O2`: `RECOVERY_PLAN_TEST_OK`. CMake/CTest registrado, mas suíte integrada, MSVC WindowsStore e Xbox não executados. Ainda não há leitura de metadados persistentes, truncamento seguro ou integração com servidor LAN; não habilitar portal ou jogo.
+
+### 2026-11-21 — Validação HTTP Content-Range
+`src/uwp/files/content_range.h` analisa estritamente `bytes first-last/total` em uint64 e recusa overflow, wildcard, formato ambíguo, offsets fora da sequência e divergência entre tamanho do corpo e range anunciado. `content_range_test.cpp` foi compilado e executado isoladamente em Linux GCC C++17 com `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `CONTENT_RANGE_TEST_OK`. Alvo CTest adicionado; **não executado no checkout integral nem em WindowsStore**. Ainda falta integrar ao listener autenticado e ao staging. Nenhuma transferência LAN real comprovada.
