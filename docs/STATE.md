@@ -556,3 +556,8 @@ Consulta de espaço físico por `std::filesystem::space` adicionada com polític
 ## Files agent — 2026-11-20: recovery reconciliation
 - Published `src/uwp/files/upload_recovery_policy.h` and `tests/upload_recovery_policy_test.cpp`, CTest registration. Fail-closed decision for mismatched manifest durable offset vs trusted staging size, missing authentication/handle verification and invalid totals; >5 GiB synthetic fixture. Tests not executed in this round.
 - Next: secure Windows/UWP handle-based staging, authenticated persistent manifests, recovery cleanup, CTest and Xbox validation. No LAN listener/gameplay enabled.
+
+## Frontend/files — 2026-11-20: single-use LAN pairing gate
+- Added `src/uwp/files/lan_pairing_gate.h` and `tests/lan_pairing_gate_test.cpp`; registered CTest target. A mutex serializes attempts; pairing expires at a caller-provided monotonic deadline, revokes after bounded failed attempts, and accepts a valid 256-bit token only once. Token comparison checks all bytes; the caller must generate the token using a platform CSPRNG and never log it.
+- Published to GitHub; **the exact test has NOT been compiled or executed in this round**. No WindowsStore x64, Xbox or HTTP listener test. This is an isolated pairing policy, not an authenticated HTTP server. The caller must enforce per-IP throttling, session authorization, secure monotonic time, and no untrusted input paths before exposing LAN endpoints.
+- Next: compile/execute full CTest, integrate platform CSPRNG and a revocable HTTP session with request size/time limits, then handle-safe staging and SHA-256 promotion. Game start remains disabled.
