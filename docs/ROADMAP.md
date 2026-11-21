@@ -630,3 +630,5 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## Files agent — 2026-11-21: synchronized cancellation / remaining quota
 - `src/uwp/files/upload_reservations.h` now provides `remaining_for` (read under mutex) and `cancel` (atomic release and outstanding-byte report). `tests/upload_reservations_test.cpp` covers completed-but-active IDs, unknown IDs, cancellation idempotence and quota release.
 - GitHub publication verified; **new tests not executed** in this run. These methods manage only in-memory accounting: the storage adapter must independently cancel writes, close handles, remove staging safely and reconcile trusted disk snapshots; neither method proves durable recovery after restart. No LAN server or WindowsStore x64/Xbox validation. Start Game remains disabled.
+
+- [ ] Integrar `src/uwp/files/recovery_plan.h` ao adaptador de staging Windows/UWP com metadados autenticados, contenção real, handle exclusivo e recuperação durável; depois validar em Series S.
