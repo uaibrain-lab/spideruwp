@@ -6,8 +6,8 @@
 #define CHECK(x) do { if (!(x)) std::abort(); } while (0)
 struct FakeStorage {
  std::vector<unsigned char> data;
- bool fail_write=false, fail_rollback=false;
- bool size(std::uint64_t& n) { n=data.size(); return true; }
+ bool fail_write=false, fail_rollback=false, lie_size=false;
+ bool size(std::uint64_t& n) { n=data.size(); if(lie_size && !data.empty()) --n; return true; }
  bool append_durable(std::uint64_t offset,const void* p,std::uint32_t n) {
    if(offset!=data.size()) return false;
    if(fail_write) { data.push_back(7); return false; }
@@ -24,6 +24,13 @@ int main(){
  CHECK(offset==100000 && s.data.size()==100000 && s.data.back()==42);
  CHECK(uwp_files::write_staging_chunk(s,chunk,0,read,no,offset)==uwp_files::TransactionResult::rejected);
  s.data.clear(); s.fail_write=true;
+ CHECK(uwp_files::write_staging_chunk(s,chunk,0,read,no,offset)==uwp_files::TransactionResult::write_failure);
+ CHECK(s.data.empty() && offset==0);
+ s.fail_rollback=true;
+ CHECK(uwp_files::write_staging_chunk(s,chunk,0,read,no,offset)==uwp_files::TransactionResult::rollback_failed);
+ CHECK(offset==0 && !s.data.empty());
+ s.fail_write=false; s.fail_rollback=false; s.data.clear();
+ s.lie_size=true;
  CHECK(uwp_files::write_staging_chunk(s,chunk,0,read,no,offset)==uwp_files::TransactionResult::write_failure);
  CHECK(s.data.empty() && offset==0);
  s.fail_rollback=true;
