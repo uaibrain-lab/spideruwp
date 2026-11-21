@@ -669,3 +669,7 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Added `src/uwp/files/upload_chunk_transaction.h` and regression test: accepts only the expected durable offset, pumps at most 4 MiB with 64 KiB memory, publishes progress only after complete success, and invokes rollback on read/write/cancel failures. A failed rollback is explicitly quarantined via `rollback_failed`; callers must not resume.
 - CMake/CTest target: `wos_upload_chunk_transaction`. Publication is not evidence of compilation; WindowsStore x64, AppContainer, actual storage truncation/fsync, authenticated HTTP and Series S remain unverified.
 - Next: implement an AppContainer StorageFile adapter with verified truncate + flush semantics and test interruption/restart; keep LAN listener and Start Game disabled until their independent gates pass.
+
+## 2026-11-21 — XEX header bounds gate
+- `inspect_xex_metadata.py` now rejects execution-info pointers overlapping the optional-header directory; synthetic offsets 24, 28 and 31 rejected in isolated local Python check (`OVERLAP_REGRESSION_OK`). Original private XEX inspected successfully with SHA-256 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c, Title ID 41560815, Media ID 638BF87A. New repository unittest published but not executed as full checkout suite.
+- Git HTTPS upstream checkout remains blocked by DNS in container. No XenonAnalyse/XenonRecomp build, PPC C++ codegen, UWP runtime, or hardware boot achieved. Do not publish XEX or generated game code.
