@@ -272,3 +272,9 @@
 
 ### 2026-11-21 — Validação HTTP Content-Range
 `src/uwp/files/content_range.h` analisa estritamente `bytes first-last/total` em uint64 e recusa overflow, wildcard, formato ambíguo, offsets fora da sequência e divergência entre tamanho do corpo e range anunciado. `content_range_test.cpp` foi compilado e executado isoladamente em Linux GCC C++17 com `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `CONTENT_RANGE_TEST_OK`. Alvo CTest adicionado; **não executado no checkout integral nem em WindowsStore**. Ainda falta integrar ao listener autenticado e ao staging. Nenhuma transferência LAN real comprovada.
+
+
+## Files agent — 2026-11-21: HTTP framing gate
+- `src/uwp/files/http_request_limits.h` rejects missing/invalid/overflow Content-Length, duplicate Content-Length, Transfer-Encoding conflicts, zero-size bodies and chunks exceeding 4 MiB. `http_request_limits_test.cpp` adds boundary regressions.
+- Isolated C++17 GCC test executed with `-Wall -Wextra -Werror -O2 -fsanitize=address,undefined`: `HTTP_REQUEST_LIMITS_TEST_OK`. No integrated CTest, WindowsStore x64, Xbox or HTTP listener tested.
+- Security boundary remains incomplete: HTTP header parser must detect duplicates and Transfer-Encoding before calling the gate; request-body streaming, authenticated session, durable staging, SHA-256 and atomic promotion are not connected. Portal LAN stays disabled; Start Game stays disabled.
