@@ -673,3 +673,8 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 ## 2026-11-21 — XEX header bounds gate
 - `inspect_xex_metadata.py` now rejects execution-info pointers overlapping the optional-header directory; synthetic offsets 24, 28 and 31 rejected in isolated local Python check (`OVERLAP_REGRESSION_OK`). Original private XEX inspected successfully with SHA-256 3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c, Title ID 41560815, Media ID 638BF87A. New repository unittest published but not executed as full checkout suite.
 - Git HTTPS upstream checkout remains blocked by DNS in container. No XenonAnalyse/XenonRecomp build, PPC C++ codegen, UWP runtime, or hardware boot achieved. Do not publish XEX or generated game code.
+
+## Files agent — 2026-11-21: Windows HANDLE staging adapter
+- Added `src/uwp/files/win_staging_handle.h` and Windows-only smoke test. Borrowed, exclusively owned Windows file HANDLE: verify regular/non-reparse file, exact EOF, bounded append, FlushFileBuffers, durable truncate rollback. No user-controlled path is opened by this adapter.
+- Windows-only CMake/CTest smoke is registered; **not compiled or run**. No WindowsStore x64 or Series S proof. This is a storage primitive, not a complete upload handler.
+- Next: AppContainer-authorized root opening with no reparse traversal, lifetime ownership/locking, HTTP session integration, SHA-256 and crash-safe promotion. Launch remains disabled.
