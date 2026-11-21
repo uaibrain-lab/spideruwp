@@ -192,3 +192,8 @@
 ## Files agent — 2026-11-20: durable upload progress accounting
 - Added `src/uwp/files/durable_upload_progress.h` and `tests/durable_upload_progress_test.cpp`; registered CTest. A move-only quota lease now tracks a sequential durable-byte offset, rejects out-of-order/zero/overflow acknowledgments and releases pending reservation only when the trusted caller explicitly acknowledges durable storage. Synthetic regression covers 6 GiB, cancellation and invalid leases.
 - **Code published; test execution not verified in this run.** This component cannot verify that a caller really flushed data. Do not connect directly to untrusted HTTP input. Still missing Windows AppContainer handle-based durable writes, authenticated LAN server, restart reconciliation, atomic promotion, WindowsStore x64 build and Series S testing. Gameplay remains disabled.
+
+
+## 2026-11-20 — upload crash recovery policy
+- Added independent C++17 `upload_recovery_policy.h` and regression fixture. Reconcile only an authenticated manifest against a verified, locked staging handle and its actual size; mismatch fails closed. Does not perform secure open, manifest authentication, cleanup, or recovery I/O.
+- CTest target registered; execution pending. No WindowsStore x64/Xbox validation or LAN exposure.
