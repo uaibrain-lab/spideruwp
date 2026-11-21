@@ -22,7 +22,11 @@ TransactionResult write_staging_chunk(Storage& storage, const ChunkAdmission& ch
     next += static_cast<std::uint64_t>(count);
     return true;
   };
-  auto rollback = [&](std::uint64_t offset) { return storage.rollback_durable(offset); };
+  auto rollback = [&](std::uint64_t offset) {
+    if (!storage.rollback_durable(offset)) return false;
+    std::uint64_t verified = 0;
+    return storage.size(verified) && verified == offset;
+  };
   const auto result = transact_upload_chunk(chunk, durable_offset, reader, writer, rollback,
                                             cancelled, new_offset);
   if (result != TransactionResult::committed) return result;
@@ -31,7 +35,7 @@ TransactionResult write_staging_chunk(Storage& storage, const ChunkAdmission& ch
   std::uint64_t confirmed_size = 0;
   if (!storage.size(confirmed_size) || confirmed_size != new_offset) {
     new_offset = durable_offset;
-    return storage.rollback_durable(durable_offset)
+    return rollback(durable_offset)
         ? TransactionResult::write_failure : TransactionResult::rollback_failed;
   }
   return TransactionResult::committed;
