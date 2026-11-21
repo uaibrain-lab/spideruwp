@@ -413,3 +413,13 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_inflight_budget COMMAND wos_inflight_budget_test)
 endif()
+
+
+# Files: synchronized in-process upload admission, independent of game runtime.
+if(BUILD_TESTING)
+  find_package(Threads REQUIRED)
+  add_executable(wos_upload_reservations_test tests/upload_reservations_test.cpp)
+  target_compile_features(wos_upload_reservations_test PRIVATE cxx_std_17)
+  target_link_libraries(wos_upload_reservations_test PRIVATE Threads::Threads)
+  add_test(NAME wos_upload_reservations COMMAND wos_upload_reservations_test)
+endif()
