@@ -608,3 +608,9 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## Frontend/files — 2026-11-21: orçamento de transferências em andamento
 - `src/uwp/files/inflight_budget.h` implementa contabilidade sincronizada por identificador, rejeitando duplicatas, excesso de limite e liberações repetidas; teste concorrente sintético `inflight_budget_test.cpp` registrado no CTest.
 - Publicado no GitHub, mas **não compilado nem executado nesta rodada**. É limite de bytes em andamento dentro de um processo, NÃO reserva física de disco, staging persistente, servidor HTTP, proteção de caminhos ou garantia de segurança em reinício. Integração com adaptador real e validação MSVC/WindowsStore x64/Series S continuam pendentes. Iniciar jogo permanece desabilitado.
+
+## Evidência 21/11/2026 — caminho interno XEX
+- [x] Verificar no código-fonte de XenonUtils a presença dos caminhos `XEX_ENCRYPTION_NORMAL` e `XEX_COMPRESSION_BASIC`; a combinação do cabeçalho da mídia está implementada em `xex.cpp`.
+- [ ] **Executar** esse caminho com o XEX privado e confirmar que a imagem PowerPC é válida; inspeção de fonte não prova execução.
+- [ ] Construir XenonAnalyse/XenonRecomp e executar codegen/compilação real; ambiente atual não resolve github.com pelo terminal.
+- G0/G1 continuam bloqueados; nenhum gameplay, UWP ou hardware comprovado.
