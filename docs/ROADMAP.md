@@ -603,3 +603,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Código publicado; **compilação, CTest do checkout, WindowsStore x64 e Series S não verificados nesta rodada**. O teste fonte é uma regressão sintética ainda pendente de execução.
 - O futuro servidor deve obter dados confiáveis do sistema de arquivos, reservar espaço atomicamente sob lock entre sessões e atualizar reservas em cancelamento/recuperação; este gate isolado não aloca disco, não faz autenticação, não implementa listener nem garante ausência de corridas.
 - Próximo: ligar ao adaptador de staging com reservas sincronizadas, compilar em WindowsStore e executar testes de falha/concorrência. Botão Iniciar jogo permanece bloqueado.
+
+
+## Frontend/files — 2026-11-21: orçamento de transferências em andamento
+- `src/uwp/files/inflight_budget.h` implementa contabilidade sincronizada por identificador, rejeitando duplicatas, excesso de limite e liberações repetidas; teste concorrente sintético `inflight_budget_test.cpp` registrado no CTest.
+- Publicado no GitHub, mas **não compilado nem executado nesta rodada**. É limite de bytes em andamento dentro de um processo, NÃO reserva física de disco, staging persistente, servidor HTTP, proteção de caminhos ou garantia de segurança em reinício. Integração com adaptador real e validação MSVC/WindowsStore x64/Series S continuam pendentes. Iniciar jogo permanece desabilitado.
