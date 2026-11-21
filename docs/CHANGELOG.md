@@ -505,3 +505,6 @@
 ## Frontend/files — 2026-11-21: orçamento de transferências em andamento
 - `src/uwp/files/inflight_budget.h` implementa contabilidade sincronizada por identificador, rejeitando duplicatas, excesso de limite e liberações repetidas; teste concorrente sintético `inflight_budget_test.cpp` registrado no CTest.
 - Publicado no GitHub, mas **não compilado nem executado nesta rodada**. É limite de bytes em andamento dentro de um processo, NÃO reserva física de disco, staging persistente, servidor HTTP, proteção de caminhos ou garantia de segurança em reinício. Integração com adaptador real e validação MSVC/WindowsStore x64/Series S continuam pendentes. Iniciar jogo permanece desabilitado.
+
+## 2026-11-21 — diagnóstico de processamento XEX
+- Confirmado no código upstream XenonUtils o suporte implementado para criptografia normal e compressão básica XEX2; evita pressupor necessidade de extrator separado. SHA-256 da mídia privada conferido novamente. Nenhuma execução de ferramenta de recompilação, geração C++, build ou teste de hardware realizada.
