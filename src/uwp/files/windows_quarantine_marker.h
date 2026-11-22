@@ -34,6 +34,7 @@ inline bool quarantine_path_lexically_safe(const std::wstring& path) noexcept {
   return false;
 }
 inline bool quarantine_parent_preflight(const std::wstring& path) noexcept {
+  if (!quarantine_path_lexically_safe(path)) return false;
   const auto slash = path.find_last_of(L"\\/");
   if (slash == std::wstring::npos || slash == 0) return false;
   const std::wstring parent = path.substr(0, slash);
