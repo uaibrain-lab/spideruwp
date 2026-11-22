@@ -33,14 +33,26 @@ inline QuarantineStatus read_quarantine_marker(const std::wstring& trusted_path)
 }
 inline bool persist_quarantine_marker(const std::wstring& trusted_path) noexcept {
   if (trusted_path.empty()) return false;
-  HANDLE h = CreateFile2(trusted_path.c_str(), GENERIC_WRITE, 0, CREATE_NEW, nullptr);
+  HANDLE h = CreateFile2(trusted_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, CREATE_NEW, nullptr);
   if (h == INVALID_HANDLE_VALUE)
     return read_quarantine_marker(trusted_path) == QuarantineStatus::present;
   char value = 'Q'; DWORD written = 0;
-  const bool ok = WriteFile(h, &value, 1, &written, nullptr) && written == 1 &&
-                  FlushFileBuffers(h);
+  bool ok = WriteFile(h, &value, 1, &written, nullptr) && written == 1 &&
+            FlushFileBuffers(h);
+  // Verify the exact newly created object, not a path that could be replaced.
+  FILE_ATTRIBUTE_TAG_INFO tag{};
+  FILE_STANDARD_INFO standard{};
+  LARGE_INTEGER zero{};
+  char check = 0;
+  DWORD read = 0;
+  ok = ok && GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag)) &&
+       (tag.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0 &&
+       GetFileInformationByHandleEx(h, FileStandardInfo, &standard, sizeof(standard)) &&
+       !standard.Directory && standard.EndOfFile.QuadPart == 1 &&
+       SetFilePointerEx(h, zero, nullptr, FILE_BEGIN) &&
+       ReadFile(h, &check, 1, &read, nullptr) && read == 1 && check == 'Q';
   CloseHandle(h);
-  // Leave partial markers to block resume.
+  // Leave partial or invalid markers in place: recovery must fail closed.
   return ok;
 }
 inline bool recovery_permitted_by_marker(QuarantineStatus status) noexcept {
