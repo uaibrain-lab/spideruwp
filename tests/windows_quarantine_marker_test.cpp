@@ -53,6 +53,25 @@ int main() {
     if (read_quarantine_marker(link) != QuarantineStatus::error) return 15;
     DeleteFileW(link.c_str());
   }
+  // Missing parent is not equivalent to a missing marker.
+  const std::wstring missing = base + L".missing";
+  const std::wstring nested = missing + L"\\quarantine.marker";
+  if (read_quarantine_marker(nested) != QuarantineStatus::error) return 16;
+  if (persist_quarantine_marker(nested)) return 17;
+
+  // Ancestor reparse points must fail closed for reads AND writes. Windows
+  // may disallow creating directory symlinks without the required privilege.
+  const std::wstring real_dir = base + L".real_dir";
+  const std::wstring dir_link = base + L".dir_link";
+  if (!CreateDirectoryW(real_dir.c_str(), nullptr)) return 18;
+  if (CreateSymbolicLinkW(dir_link.c_str(), real_dir.c_str(),
+                          SYMBOLIC_LINK_FLAG_DIRECTORY)) {
+    const std::wstring through_link = dir_link + L"\\quarantine.marker";
+    if (read_quarantine_marker(through_link) != QuarantineStatus::error) return 19;
+    if (persist_quarantine_marker(through_link)) return 20;
+    RemoveDirectoryW(dir_link.c_str());
+  }
+  RemoveDirectoryW(real_dir.c_str());
   DeleteFileW(path.c_str());
   return 0;
 }
