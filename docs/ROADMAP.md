@@ -761,3 +761,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Still **not safe to expose to untrusted LAN uploads**: no atomic handle-relative directory containment, AppContainer-backed end-to-end transfer or Xbox verification. Next: Windows CTest, handle-relative containment, authenticated streaming server. Launch-game remains disabled.
 
 - [ ] Files: integrar `relative_path_gate.h` no futuro handler de operações, com contenção por handles e testes reais AppContainer; gate lexical isolado não autoriza acesso a disco.
+
+## Frontend/files — 2026-11-22: Win32 device aliases
+- Hardened `safe_filename.h` against `CONIN$`, `CONOUT$`, and the Windows-reserved superscript COM/LPT digits ¹, ², ³, including names with extensions. The relative-path gate inherits this protection through `validate_name`.
+- Added `tests/win32_device_alias_test.cpp` and registered `win32_device_alias` in CTest. Source and CMake integration published; **CTest, WindowsStore x64 and Xbox Series S not executed in this run**.
+- Next: run the repository's real CTest build on a supported host, validate WindowsStore SDK compatibility, and implement handle-based containment for untrusted LAN paths. Lexical checks alone do not authorize network uploads; Portal LAN remains unavailable and Start Game disabled pending the respective runtime.
