@@ -759,3 +759,5 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - Added `quarantine_path_lexically_safe` and enforced it in `quarantine_parent_preflight`: rejects dot/dot-dot components, empty segments, trailing dots/spaces, ADS colons, invalid Win32 characters, and non-drive-absolute paths before marker reads/creation.
 - Extended `tests/windows_quarantine_marker_test.cpp` with rejection cases; **tests added, not executed** (no Windows/MSVC/Series S build in this run). GitHub commits are publication evidence only.
 - Still **not safe to expose to untrusted LAN uploads**: no atomic handle-relative directory containment, AppContainer-backed end-to-end transfer or Xbox verification. Next: Windows CTest, handle-relative containment, authenticated streaming server. Launch-game remains disabled.
+
+- [ ] Files: integrar `relative_path_gate.h` no futuro handler de operações, com contenção por handles e testes reais AppContainer; gate lexical isolado não autoriza acesso a disco.
