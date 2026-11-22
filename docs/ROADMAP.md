@@ -731,3 +731,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - `src/uwp/files/windows_quarantine_marker.h`: criação exclusiva agora solicita handle de leitura e gravação; após `FlushFileBuffers`, valida atributos (não diretório/reparse), tamanho exato de 1 byte e conteúdo `Q` pelo **mesmo handle**, antes de informar sucesso. Marcador parcial/inválido permanece bloqueando recuperação.
 - Commit de código: d78fb0ae36ead52dbae209daa3ae2f021ca7a363. Verificação de publicação via GitHub; **nenhuma compilação/CTest/MSVC/Series S executada nesta rodada**.
 - Limites: ancestrais ainda exigem validação contra reparse points, serialização por sessão, abertura segura dentro do AppContainer e integração HTTP. Não há Portal LAN funcional nem gameplay.
+
+
+## Files agent — 2026-11-22: final-component reparse hardening
+- Updated Windows quarantine marker read to open the final reparse entry itself (FILE_FLAG_OPEN_REPARSE_POINT), preventing a symlink to a valid 'Q' file from being accepted through implicit traversal. Existing handle-based attribute and one-byte validation remains in place.
+- GitHub source change published; **not compiled or executed** in this run. Ancestor reparse containment, trusted AppContainer root, concurrency, WindowsStore x64 and Xbox tests remain pending. No HTTP server or gameplay is claimed.
