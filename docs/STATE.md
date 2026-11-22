@@ -757,3 +757,6 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Added `quarantine_path_lexically_safe` and enforced it in `quarantine_parent_preflight`: rejects dot/dot-dot components, empty segments, trailing dots/spaces, ADS colons, invalid Win32 characters, and non-drive-absolute paths before marker reads/creation.
 - Extended `tests/windows_quarantine_marker_test.cpp` with rejection cases; **tests added, not executed** (no Windows/MSVC/Series S build in this run). GitHub commits are publication evidence only.
 - Still **not safe to expose to untrusted LAN uploads**: no atomic handle-relative directory containment, AppContainer-backed end-to-end transfer or Xbox verification. Next: Windows CTest, handle-relative containment, authenticated streaming server. Launch-game remains disabled.
+
+## 2026-11-22 — Files: relative path gate
+- Novo `relative_path_gate.h` + teste sintético `relative_path_gate_test.cpp`: valida componentes UTF-16 de caminhos relativos, limite de 16 níveis/2048 unidades, sem acesso ao filesystem. Publicado no GitHub; teste GCC C++17 executado com stub simplificado de `safe_filename.h` (`RELATIVE_PATH_GATE_TEST_OK`), portanto **não valida o header exato do repositório**, CTest ou UWP. Não está conectado ao portal LAN; falta contenção por handles e integração real. Iniciar jogo permanece bloqueado.
