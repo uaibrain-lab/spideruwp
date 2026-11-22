@@ -774,3 +774,8 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 ## Files agent — 2026-11-22: canonical HTTP path boundary
 - Added `http_path_gate.h` and `http_path_gate_test.cpp` in the repository's own files module. Strict ASCII-only canonical relative URL path gate rejects percent encoding (including double encoding), query/fragment, backslash, non-ASCII and traversal before any filesystem access. The validated output is cleared on rejection.
 - Source and regression cases committed independently. **No compiler, CTest, WindowsStore x64 or Xbox execution verified in this run.** This is not a live HTTP handler, authorization, or handle-based containment. Do not expose LAN uploads until these are integrated and tested.
+
+## 2026-11-22 — XEXP bootstrap validation (runtime/recompilation)
+- `scripts/recompile_local.ps1` now rejects a bootstrap patch output that is not freshly written, is shorter than four bytes, or lacks the XEX2 signature before passing it to XenonAnalyse. Commit `050f592607effe897ab99dfad8abcd23c38fa2e1`.
+- Private Library XEX rematerialized and SHA-256 verified (`3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`). Direct Git HTTPS to XenonRecomp still fails DNS; PowerShell unavailable in Linux container, so the script change is **not execution-tested**. No XenonAnalyse, generated PPC C++, linked game, UWP build or Xbox boot proven.
+- Next: acquire open toolchain via a working environment, run real XEX patch/analysis/codegen privately, compile resulting C++ without publishing game bytes. No change to frontend or gtauwp.
