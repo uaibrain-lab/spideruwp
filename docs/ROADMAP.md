@@ -720,3 +720,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 ## Files agent — 2026-11-21: Windows quarantine transaction adapter
 - Added `src/uwp/files/windows_quarantined_staging_bridge.h`: Windows-only wiring of trusted persistent marker read/create to existing quarantined transactional staging writer; fails closed on empty marker path and on marker read errors. No game runtime changes.
 - Source published via GitHub; **not compiled or run with Windows SDK, CTest, or Xbox**. Still requires trusted path construction, directory/reparse validation, exclusive handle ownership, and a real HTTP handler. No LAN endpoint enabled; launch stays disabled.
+
+
+## Files agent — 2026-11-21: quarantine marker handle consistency
+- `src/uwp/files/windows_quarantine_marker.h` now opens the marker once and checks attributes and exact size on the opened handle before reading `Q`, eliminating the earlier path-attributes-then-open TOCTOU window. The read handle does not share delete/write; missing parent, sharing and permission failures reject recovery. Change committed independently for spideruwp.
+- **No MSVC/WindowsStore x64 compile, CTest or Xbox hardware execution in this round.** Parent path containment, concurrency serialization and authenticated LAN transport remain required. Launcher start stays disabled until genuine game runtime integration.
