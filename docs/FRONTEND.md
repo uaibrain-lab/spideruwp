@@ -374,3 +374,8 @@
 - `src/uwp/files/windows_quarantine_marker.h` now rejects marker reads/writes if any existing ancestor under a drive-rooted path cannot be opened as a real directory or is a reparse point. The check fails closed on access errors; the marker itself continues to be checked by handle.
 - This is **not atomic directory containment**: ancestors can still be replaced between checks and opens. Before enabling untrusted LAN requests, use an AppContainer-owned private root, per-upload serialization, and handle-relative containment or equivalent guarantees.
 - GitHub source updated; **no MSVC/WindowsStore x64 build, CTest, or Xbox execution in this run**. The portal and game launch remain disabled. Next: add Windows junction/symlink ancestor regressions, compile in WindowsStore, then connect authenticated HTTP storage.
+
+
+### Files agent — 2026-11-22: ancestor regression coverage
+- Extended `tests/windows_quarantine_marker_test.cpp` with missing-parent fail-closed checks and conditional directory-symlink ancestor checks for read and persist. Test scenarios added, **not executed** (Windows/MSVC/CTest/Xbox unavailable here). Symlink case runs only if Windows permits link creation.
+- Security gate remains blocked: parent preflight is not atomic handle-relative containment; do not expose LAN writes to untrusted clients. Next: Windows CTest and durable handle-bound containment, then authenticated HTTP transport. Game start remains disabled.
