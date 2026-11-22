@@ -7,8 +7,40 @@
 #include <string>
 namespace uwp_files {
 enum class QuarantineStatus { present, absent, error };
+// Validate each existing ancestor before marker access. This is a fail-closed
+// preflight, not an atomic containment guarantee: callers must hold a private
+// AppContainer root and serialize writers; directory replacement still needs
+// handle-relative operations before exposing a LAN listener.
+inline bool quarantine_parent_preflight(const std::wstring& path) noexcept {
+  const auto slash = path.find_last_of(L"\\/");
+  if (slash == std::wstring::npos || slash == 0) return false;
+  const std::wstring parent = path.substr(0, slash);
+  if (parent.size() < 3 || parent[1] != L':' ||
+      (parent[2] != L'\\' && parent[2] != L'/')) return false;
+  CREATEFILE2_EXTENDED_PARAMETERS params{};
+  params.dwSize = sizeof(params);
+  params.dwFileFlags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+  for (size_t end = 3; end <= parent.size();) {
+    const size_t next = parent.find_first_of(L"\\/", end);
+    const std::wstring component = parent.substr(0, next);
+    HANDLE h = CreateFile2(component.c_str(), FILE_READ_ATTRIBUTES,
+                           FILE_SHARE_READ, OPEN_EXISTING, &params);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    FILE_ATTRIBUTE_TAG_INFO info{};
+    const bool ok = GetFileInformationByHandleEx(
+        h, FileAttributeTagInfo, &info, sizeof(info)) &&
+        (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+        (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+    CloseHandle(h);
+    if (!ok) return false;
+    if (next == std::wstring::npos) break;
+    end = next + 1;
+  }
+  return true;
+}
+
 inline QuarantineStatus read_quarantine_marker(const std::wstring& trusted_path) noexcept {
-  if (trusted_path.empty()) return QuarantineStatus::error;
+  if (trusted_path.empty() || !quarantine_parent_preflight(trusted_path)) return QuarantineStatus::error;
   // Open once, without sharing deletion or writes: inspect the same object
   // whose contents we read, avoiding path-attribute TOCTOU.
   // Inspect the final directory entry itself, not a reparse target. Without
@@ -37,7 +69,7 @@ inline QuarantineStatus read_quarantine_marker(const std::wstring& trusted_path)
   return valid ? QuarantineStatus::present : QuarantineStatus::error;
 }
 inline bool persist_quarantine_marker(const std::wstring& trusted_path) noexcept {
-  if (trusted_path.empty()) return false;
+  if (trusted_path.empty() || !quarantine_parent_preflight(trusted_path)) return false;
   HANDLE h = CreateFile2(trusted_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, CREATE_NEW, nullptr);
   if (h == INVALID_HANDLE_VALUE)
     return read_quarantine_marker(trusted_path) == QuarantineStatus::present;
