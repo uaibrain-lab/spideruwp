@@ -24,6 +24,18 @@ int main() {
     std::cerr << "relative path regression\n";
     return 1;
   }
+  const std::u16string_view spoofed[] = {
+    u"photo\u202Egnp.exe", u"movie\u202A.mp4", u"data\u2066.bin",
+    u"image\u2069.png", u"file\u200F.txt", u"file\u061C.txt"
+  };
+  for (auto name : spoofed) {
+    if (validate_name(name) != NameError::forbidden_character ||
+        validate_relative_path(name) != RelativePathError::invalid_component) {
+      std::cerr << "bidi filename spoofing accepted\n";
+      return 1;
+    }
+  }
+  if (validate_name(u"video_legit.mp4") != NameError::ok) return 1;
   std::cout << "WIN32_DEVICE_ALIAS_TEST_OK\n";
   return 0;
 }
