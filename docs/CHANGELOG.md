@@ -664,3 +664,8 @@
 ## Files — 2026-11-22: proteção contra nomes bidirecionais falsificados
 - `safe_filename.h` agora recusa controles Unicode de direção (U+061C, U+200E/U+200F, U+202A–U+202E, U+2066–U+2069) antes de nomes serem exibidos/aceitos na interface e no futuro Portal LAN; `tests/win32_device_alias_test.cpp` cobre rejeição e nome comum permitido. O teste já está registrado no CTest existente.
 - Código e teste publicados no GitHub, mas **nenhuma compilação nem execução CTest nesta rodada**; não há evidência WindowsStore x64/Series S. Filtro lexical não substitui contenção por handles, proteção de reparse points nem autenticação HTTP. Portal LAN não operacional; Iniciar jogo desabilitado até runtime real.
+
+
+## Files agent — 2026-11-22: canonical HTTP path boundary
+- Added `http_path_gate.h` and `http_path_gate_test.cpp` in the repository's own files module. Strict ASCII-only canonical relative URL path gate rejects percent encoding (including double encoding), query/fragment, backslash, non-ASCII and traversal before any filesystem access. The validated output is cleared on rejection.
+- Source and regression cases committed independently. **No compiler, CTest, WindowsStore x64 or Xbox execution verified in this run.** This is not a live HTTP handler, authorization, or handle-based containment. Do not expose LAN uploads until these are integrated and tested.
