@@ -46,6 +46,10 @@ inline NameError validate_name(std::u16string_view name) noexcept {
     // Reject unpaired surrogate halves and all surrogate pairs until a
     // UTF-16 decoder is integrated; prevents malformed normalization.
     if (ch >= 0xD800 && ch <= 0xDFFF) return NameError::forbidden_character;
+    // Reject bidirectional overrides/isolates that can spoof file extensions in TV UI.
+    if (ch == 0x061C || ch == 0x200E || ch == 0x200F ||
+        (ch >= 0x202A && ch <= 0x202E) ||
+        (ch >= 0x2066 && ch <= 0x2069)) return NameError::forbidden_character;
   }
   if (reserved_device(name)) return NameError::reserved_device;
   return NameError::ok;
