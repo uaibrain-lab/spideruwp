@@ -652,3 +652,6 @@
 - Added `quarantine_path_lexically_safe` and enforced it in `quarantine_parent_preflight`: rejects dot/dot-dot components, empty segments, trailing dots/spaces, ADS colons, invalid Win32 characters, and non-drive-absolute paths before marker reads/creation.
 - Extended `tests/windows_quarantine_marker_test.cpp` with rejection cases; **tests added, not executed** (no Windows/MSVC/Series S build in this run). GitHub commits are publication evidence only.
 - Still **not safe to expose to untrusted LAN uploads**: no atomic handle-relative directory containment, AppContainer-backed end-to-end transfer or Xbox verification. Next: Windows CTest, handle-relative containment, authenticated streaming server. Launch-game remains disabled.
+
+## 2026-11-22 — Files: relative path gate
+- Added `relative_path_gate.h` and synthetic `relative_path_gate_test.cpp` for bounded UTF-16 relative paths (16 components, 2048 units), rejecting traversal, empty segments, Windows device names and separators. Portable GCC test with a simplified local name-validator stub passed; exact repository dependency and CTest/WindowsStore builds remain unverified. Not wired to LAN/filesystem.
