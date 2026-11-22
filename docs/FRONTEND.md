@@ -388,3 +388,8 @@
 
 ## 2026-11-22 — Files: relative path gate
 - Novo `relative_path_gate.h` + teste sintético `relative_path_gate_test.cpp`: valida componentes UTF-16 de caminhos relativos, limite de 16 níveis/2048 unidades, sem acesso ao filesystem. Publicado no GitHub; teste GCC C++17 executado com stub simplificado de `safe_filename.h` (`RELATIVE_PATH_GATE_TEST_OK`), portanto **não valida o header exato do repositório**, CTest ou UWP. Não está conectado ao portal LAN; falta contenção por handles e integração real. Iniciar jogo permanece bloqueado.
+
+## Frontend/files — 2026-11-22: Win32 device aliases
+- Hardened `safe_filename.h` against `CONIN$`, `CONOUT$`, and the Windows-reserved superscript COM/LPT digits ¹, ², ³, including names with extensions. The relative-path gate inherits this protection through `validate_name`.
+- Added `tests/win32_device_alias_test.cpp` and registered `win32_device_alias` in CTest. Source and CMake integration published; **CTest, WindowsStore x64 and Xbox Series S not executed in this run**.
+- Next: run the repository's real CTest build on a supported host, validate WindowsStore SDK compatibility, and implement handle-based containment for untrusted LAN paths. Lexical checks alone do not authorize network uploads; Portal LAN remains unavailable and Start Game disabled pending the respective runtime.
