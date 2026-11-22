@@ -402,3 +402,10 @@
 ## Files agent — 2026-11-22: canonical HTTP path boundary
 - Added `http_path_gate.h` and `http_path_gate_test.cpp` in the repository's own files module. Strict ASCII-only canonical relative URL path gate rejects percent encoding (including double encoding), query/fragment, backslash, non-ASCII and traversal before any filesystem access. The validated output is cleared on rejection.
 - Source and regression cases committed independently. **No compiler, CTest, WindowsStore x64 or Xbox execution verified in this run.** This is not a live HTTP handler, authorization, or handle-based containment. Do not expose LAN uploads until these are integrated and tested.
+
+
+## 2026-11-22 — Integração futura com launcher universal
+- Criado `integration/game_manifest.v1.json`, manifesto específico deste jogo para catálogo independente do runtime. A entrada mantém `launch_enabled=false` e importação desabilitada até validação real da mídia e integração de runtime UWP.
+- A arquitetura desejada passou a ser **launcher universal separado**, com biblioteca, gerenciador de arquivos, Portal LAN e catálogo de compatibilidade compartilhados. Este repositório mantém somente dados/adaptadores específicos do jogo; evitar ampliar a UI duplicada daqui em diante.
+- Atualização do catálogo pode ser por dados assinados/verificados; atualização do pacote UWP não deve ser anunciada como automática até comprovar uma API de instalação autorizada no Xbox Developer Mode.
+- Evidência: manifesto publicado no GitHub; **nenhum build, CTest, instalação, gameplay ou teste no console executado nesta rodada**. Próximo: contrato de integração versionado, testes de schema e launcher central quando houver repositório próprio autorizado.
