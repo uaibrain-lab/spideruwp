@@ -608,3 +608,8 @@
 - Added `src/uwp/files/quarantined_staging_write.h` and regression test, registered with CTest. Rejects uploads if quarantine marker is present or unreadable; on rollback failure invokes marker persistence and never publishes progress. The marker adapter is injected, not yet wired to Windows marker or HTTP.
 - GitHub publication is verified; integrated checkout CTest, MSVC WindowsStore x64 and Xbox execution are **not verified**. Failures to persist quarantine require the caller to abort the session and prevent recovery; no automatic recovery is implemented.
 - Next: connect trusted per-session marker path to `windows_quarantine_marker.h`, serialize writes, verify storage directory containment, and test crash/restart before enabling LAN.
+
+
+## Files agent — 2026-11-21: Windows quarantine transaction adapter
+- Added `src/uwp/files/windows_quarantined_staging_bridge.h`: Windows-only wiring of trusted persistent marker read/create to existing quarantined transactional staging writer; fails closed on empty marker path and on marker read errors. No game runtime changes.
+- Source published via GitHub; **not compiled or run with Windows SDK, CTest, or Xbox**. Still requires trusted path construction, directory/reparse validation, exclusive handle ownership, and a real HTTP handler. No LAN endpoint enabled; launch stays disabled.
