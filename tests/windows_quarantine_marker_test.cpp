@@ -16,6 +16,18 @@ int main() {
   DeleteFileW(path.c_str());
   DeleteFileW(target.c_str());
   DeleteFileW(link.c_str());
+  // Ambiguous components must be rejected before any Win32 open.
+  const std::wstring bad_paths[] = {
+      base + L"\\\\..\\\\escape.marker", base + L"\\\\.\\\\escape.marker",
+      base + L"\\\\folder.\\\\escape.marker", base + L"\\\\folder \\\\escape.marker",
+      base + L"\\\\folder:stream", base + L"\\\\\\\\double.marker",
+      base + L"\\\\trailing.", base + L"\\\\trailing "};
+  for (const auto& candidate : bad_paths) {
+    if (quarantine_path_lexically_safe(candidate)) return 21;
+    if (read_quarantine_marker(candidate) != QuarantineStatus::error) return 22;
+    if (persist_quarantine_marker(candidate)) return 23;
+  }
+  if (!quarantine_path_lexically_safe(path)) return 24;
   if (read_quarantine_marker(path) != QuarantineStatus::absent) return 2;
   if (!persist_quarantine_marker(path)) return 3;
   if (read_quarantine_marker(path) != QuarantineStatus::present) return 4;
