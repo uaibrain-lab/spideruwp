@@ -11,6 +11,28 @@ enum class QuarantineStatus { present, absent, error };
 // preflight, not an atomic containment guarantee: callers must hold a private
 // AppContainer root and serialize writers; directory replacement still needs
 // handle-relative operations before exposing a LAN listener.
+// Reject ambiguous Win32 path syntax before any filesystem access. This is
+// lexical hardening only, not a replacement for handle-relative containment.
+inline bool quarantine_path_lexically_safe(const std::wstring& path) noexcept {
+  if (path.size() < 4 || path[1] != L':' ||
+      !((path[0] >= L'A' && path[0] <= L'Z') ||
+        (path[0] >= L'a' && path[0] <= L'z')) ||
+      (path[2] != L'\\\\' && path[2] != L'/')) return false;
+  size_t begin = 3;
+  while (begin < path.size()) {
+    const size_t end = path.find_first_of(L"\\\\/", begin);
+    const size_t stop = end == std::wstring::npos ? path.size() : end;
+    if (stop == begin) return false;
+    const std::wstring part = path.substr(begin, stop - begin);
+    if (part == L"." || part == L".." || part.back() == L'.' ||
+        part.back() == L' ' || part.find(L':') != std::wstring::npos) return false;
+    for (wchar_t c : part) if (c < 32 || c == L'"' || c == L'<' ||
+                              c == L'>' || c == L'|' || c == L'*' || c == L'?') return false;
+    if (end == std::wstring::npos) return true;
+    begin = end + 1;
+  }
+  return false;
+}
 inline bool quarantine_parent_preflight(const std::wstring& path) noexcept {
   const auto slash = path.find_last_of(L"\\/");
   if (slash == std::wstring::npos || slash == 0) return false;
