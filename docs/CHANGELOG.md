@@ -618,3 +618,9 @@
 ## Files agent — 2026-11-21: quarantine marker handle consistency
 - `src/uwp/files/windows_quarantine_marker.h` now opens the marker once and checks attributes and exact size on the opened handle before reading `Q`, eliminating the earlier path-attributes-then-open TOCTOU window. The read handle does not share delete/write; missing parent, sharing and permission failures reject recovery. Change committed independently for spideruwp.
 - **No MSVC/WindowsStore x64 compile, CTest or Xbox hardware execution in this round.** Parent path containment, concurrency serialization and authenticated LAN transport remain required. Launcher start stays disabled until genuine game runtime integration.
+
+
+## Files — 2026-11-22: verificação do marcador recém-criado
+- `src/uwp/files/windows_quarantine_marker.h`: criação exclusiva agora solicita handle de leitura e gravação; após `FlushFileBuffers`, valida atributos (não diretório/reparse), tamanho exato de 1 byte e conteúdo `Q` pelo **mesmo handle**, antes de informar sucesso. Marcador parcial/inválido permanece bloqueando recuperação.
+- Commit de código: d78fb0ae36ead52dbae209daa3ae2f021ca7a363. Verificação de publicação via GitHub; **nenhuma compilação/CTest/MSVC/Series S executada nesta rodada**.
+- Limites: ancestrais ainda exigem validação contra reparse points, serialização por sessão, abertura segura dentro do AppContainer e integração HTTP. Não há Portal LAN funcional nem gameplay.
