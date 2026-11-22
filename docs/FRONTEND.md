@@ -362,3 +362,9 @@
 ## Files agent — 2026-11-22: final-component reparse hardening
 - Updated Windows quarantine marker read to open the final reparse entry itself (FILE_FLAG_OPEN_REPARSE_POINT), preventing a symlink to a valid 'Q' file from being accepted through implicit traversal. Existing handle-based attribute and one-byte validation remains in place.
 - GitHub source change published; **not compiled or executed** in this run. Ancestor reparse containment, trusted AppContainer root, concurrency, WindowsStore x64 and Xbox tests remain pending. No HTTP server or gameplay is claimed.
+
+
+## Files agent — 2026-11-22: Windows quarantine regression expansion
+- Expanded `tests/windows_quarantine_marker_test.cpp` to reject modified marker bytes, oversized markers, directories, and (where Windows permits creating them) symbolic links to valid markers. Existing valid-marker and idempotent-create checks retained.
+- Windows-only CTest target already registered; **no Windows/MSVC or Xbox execution performed**. These are regression cases, not proof of pass. Parent-directory reparse validation and race-free containment remain open; LAN listener and gameplay still unavailable.
+- Next: run Windows CTest, fix any portability errors, and implement handle-based trusted-root containment before exposing file writes to LAN clients.
