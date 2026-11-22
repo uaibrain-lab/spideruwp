@@ -533,3 +533,10 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME wos_quarantined_staging_write COMMAND wos_quarantined_staging_write)
 endif()
+
+# Portable Windows device-name lexical regression (not a UWP build).
+if(BUILD_TESTING)
+  add_executable(test_win32_device_alias tests/win32_device_alias_test.cpp)
+  target_include_directories(test_win32_device_alias PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/uwp/files")
+  add_test(NAME win32_device_alias COMMAND test_win32_device_alias)
+endif()
