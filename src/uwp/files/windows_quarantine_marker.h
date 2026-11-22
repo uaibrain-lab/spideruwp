@@ -11,8 +11,13 @@ inline QuarantineStatus read_quarantine_marker(const std::wstring& trusted_path)
   if (trusted_path.empty()) return QuarantineStatus::error;
   // Open once, without sharing deletion or writes: inspect the same object
   // whose contents we read, avoiding path-attribute TOCTOU.
+  // Inspect the final directory entry itself, not a reparse target. Without
+  // OPEN_REPARSE_POINT, a symlink to a valid 'Q' file could be trusted.
+  CREATEFILE2_EXTENDED_PARAMETERS params{};
+  params.dwSize = sizeof(params);
+  params.dwFileFlags = FILE_FLAG_OPEN_REPARSE_POINT;
   HANDLE h = CreateFile2(trusted_path.c_str(), GENERIC_READ, FILE_SHARE_READ,
-                         OPEN_EXISTING, nullptr);
+                         OPEN_EXISTING, &params);
   if (h == INVALID_HANDLE_VALUE) {
     // Only a genuinely absent final component is safe. Access denied,
     // sharing violations and missing parents must fail closed.
