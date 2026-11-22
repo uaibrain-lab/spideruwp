@@ -22,12 +22,16 @@ inline bool reserved_device(std::u16string_view name) noexcept {
       if (!ascii_equal_ignore_case(stem[i], expected[i])) return false;
     return true;
   };
-  if (eq(u"CON") || eq(u"PRN") || eq(u"AUX") || eq(u"NUL")) return true;
+  // Win32 reserves these device aliases even with extensions. CONIN$ and
+  // CONOUT$ are also reserved console devices (not covered by CON).
+  if (eq(u"CON") || eq(u"PRN") || eq(u"AUX") || eq(u"NUL") ||
+      eq(u"CONIN$") || eq(u"CONOUT$")) return true;
   if (stem.size() == 4 && ((ascii_equal_ignore_case(stem[0], u'C') &&
       ascii_equal_ignore_case(stem[1], u'O') && ascii_equal_ignore_case(stem[2], u'M')) ||
       (ascii_equal_ignore_case(stem[0], u'L') && ascii_equal_ignore_case(stem[1], u'P') &&
        ascii_equal_ignore_case(stem[2], u'T'))) &&
-      stem[3] >= u'1' && stem[3] <= u'9') return true;
+      ((stem[3] >= u'1' && stem[3] <= u'9') ||
+       stem[3] == u'\u00B9' || stem[3] == u'\u00B2' || stem[3] == u'\u00B3')) return true;
   return false;
 }
 inline NameError validate_name(std::u16string_view name) noexcept {
