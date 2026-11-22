@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "game_id": "spider-man-web-of-shadows-x360",
+  "display_name": "Spider-Man: Web of Shadows",
+  "platform": "xbox360",
+  "media": {
+    "title_id": "41560815",
+    "recommended_media_ids": [
+      "638BF87A"
+    ],
+    "required_entry": "default.xex",
+    "verification": "metadata_only_not_proof_of_compatibility"
+  },
+  "runtime": {
+    "status": "unavailable",
+    "launch_enabled": false,
+    "adapter_contract": "future-uwp-package-integration"
+  },
+  "library": {
+    "import_enabled": false,
+    "reason": "No Xbox UWP runtime or trusted media validation has been demonstrated"
+  },
+  "updates": {
+    "catalog_allowed": true,
+    "runtime_package_auto_install": false
+  }
+}
