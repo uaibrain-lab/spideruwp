@@ -90,12 +90,26 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Push-Location $root
 try {
  if ($needsPatchBootstrap) {
+  $bootstrapStarted = [DateTime]::UtcNow.AddSeconds(-2)
   & $XenonRecomp $Config $PpcContext
   $bootstrapExit = $LASTEXITCODE
   if (-not (Test-Path -LiteralPath $patchedXex -PathType Leaf)) {
    throw "XEXP bootstrap failed (exit $bootstrapExit): XenonRecomp did not create patched XEX $patchedXex. Check upstream patching support/configuration."
   }
-  Write-Host "XEXP_BOOTSTRAP_OK: patched image exists; initial codegen exit=$bootstrapExit (not counted as completed)."
+  # A failed initial codegen may still produce the patch, but an existing or
+  # truncated file is not evidence that the current invocation produced it.
+  $patchedInfo = Get-Item -LiteralPath $patchedXex
+  if ($patchedInfo.Length -lt 4 -or $patchedInfo.LastWriteTimeUtc -lt $bootstrapStarted) {
+   throw "XEXP bootstrap produced no fresh, nonempty patched XEX: $patchedXex"
+  }
+  $patchedStream = [IO.File]::OpenRead($patchedXex)
+  try {
+   $magic = New-Object byte[] 4
+   if ($patchedStream.Read($magic, 0, 4) -ne 4 -or [Text.Encoding]::ASCII.GetString($magic) -ne 'XEX2') {
+    throw "XEXP bootstrap output lacks XEX2 signature: $patchedXex"
+   }
+  } finally { $patchedStream.Dispose() }
+  Write-Host "XEXP_BOOTSTRAP_OK: fresh XEX2 patch output; initial codegen exit=$bootstrapExit (not counted as completed)."
  }
  # Record the switch table before analysis. A zero exit code plus an old table
  # must not be mistaken for fresh jump-table analysis of this XEX version.
