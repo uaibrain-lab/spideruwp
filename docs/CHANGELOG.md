@@ -646,3 +646,9 @@
 ### Files agent — 2026-11-22: ancestor regression coverage
 - Extended `tests/windows_quarantine_marker_test.cpp` with missing-parent fail-closed checks and conditional directory-symlink ancestor checks for read and persist. Test scenarios added, **not executed** (Windows/MSVC/CTest/Xbox unavailable here). Symlink case runs only if Windows permits link creation.
 - Security gate remains blocked: parent preflight is not atomic handle-relative containment; do not expose LAN writes to untrusted clients. Next: Windows CTest and durable handle-bound containment, then authenticated HTTP transport. Game start remains disabled.
+
+
+### Files agent — 2026-11-22: lexical quarantine path gate
+- Added `quarantine_path_lexically_safe` and enforced it in `quarantine_parent_preflight`: rejects dot/dot-dot components, empty segments, trailing dots/spaces, ADS colons, invalid Win32 characters, and non-drive-absolute paths before marker reads/creation.
+- Extended `tests/windows_quarantine_marker_test.cpp` with rejection cases; **tests added, not executed** (no Windows/MSVC/Series S build in this run). GitHub commits are publication evidence only.
+- Still **not safe to expose to untrusted LAN uploads**: no atomic handle-relative directory containment, AppContainer-backed end-to-end transfer or Xbox verification. Next: Windows CTest, handle-relative containment, authenticated streaming server. Launch-game remains disabled.
