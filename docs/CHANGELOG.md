@@ -674,3 +674,10 @@
 - `scripts/recompile_local.ps1` now rejects a bootstrap patch output that is not freshly written, is shorter than four bytes, or lacks the XEX2 signature before passing it to XenonAnalyse. Commit `050f592607effe897ab99dfad8abcd23c38fa2e1`.
 - Private Library XEX rematerialized and SHA-256 verified (`3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c`). Direct Git HTTPS to XenonRecomp still fails DNS; PowerShell unavailable in Linux container, so the script change is **not execution-tested**. No XenonAnalyse, generated PPC C++, linked game, UWP build or Xbox boot proven.
 - Next: acquire open toolchain via a working environment, run real XEX patch/analysis/codegen privately, compile resulting C++ without publishing game bytes. No change to frontend or gtauwp.
+
+
+## 2026-11-22 — Integração futura com launcher universal
+- Criado `integration/game_manifest.v1.json`, manifesto específico deste jogo para catálogo independente do runtime. A entrada mantém `launch_enabled=false` e importação desabilitada até validação real da mídia e integração de runtime UWP.
+- A arquitetura desejada passou a ser **launcher universal separado**, com biblioteca, gerenciador de arquivos, Portal LAN e catálogo de compatibilidade compartilhados. Este repositório mantém somente dados/adaptadores específicos do jogo; evitar ampliar a UI duplicada daqui em diante.
+- Atualização do catálogo pode ser por dados assinados/verificados; atualização do pacote UWP não deve ser anunciada como automática até comprovar uma API de instalação autorizada no Xbox Developer Mode.
+- Evidência: manifesto publicado no GitHub; **nenhum build, CTest, instalação, gameplay ou teste no console executado nesta rodada**. Próximo: contrato de integração versionado, testes de schema e launcher central quando houver repositório próprio autorizado.
