@@ -696,3 +696,4 @@
 - Pipeline: limpa saídas antes do XenonRecomp; `--compile-check` paralelo; novo modo `boot-probe`.
 - Novos `scripts/gen_import_stubs.py` e `tools/boot_probe/` (host Linux, kernel mínimo com 20 imports, relatório de onde o boot para).
 - Host sintético e boot probe semeiam o FPSCR com `loadFromHost()`.
+- Boot probe: `kernel_objects.cpp` (threads, eventos, semáforos, mutex, esperas, seções críticas, SetThreadName), `kernel_files.cpp` (arquivos somente leitura via `WOS_GAME_DIR`), `DbgPrint`/`_vsnprintf`, `VdIsHSIOTrainingSucceeded`.

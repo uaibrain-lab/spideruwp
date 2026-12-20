@@ -11,3 +11,10 @@ void wos_import_called(unsigned index, PPCContext& ctx, unsigned char* base);
 // end the probe with wos_kernel_fatal when the game takes a fatal path.
 void wos_kernel_trace(const char* name);
 [[noreturn]] void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr);
+// kernel_objects.cpp / kernel_files.cpp hooks used by boot_probe_main.cpp.
+void wos_kernel_set_base(unsigned char* base);
+unsigned wos_kernel_threads_started();
+void wos_kernel_thread_name(const char* name);
+bool wos_kernel_close_file(unsigned handle);
+void wos_kernel_report_files();
+void wos_kernel_debug_text(const char* text);

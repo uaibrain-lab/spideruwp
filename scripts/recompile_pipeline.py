@@ -238,9 +238,9 @@ def boot_probe(args) -> dict:
         raise PipelineError("run the 'game' mode first: no generated code in " + str(ppc))
     log = work / "pipeline.log"
     stubs = work / "wos_import_stubs.cpp"
-    kernel = REPO / "tools" / "boot_probe" / "kernel_min.cpp"
+    kernel = sorted((REPO / "tools" / "boot_probe").glob("kernel_*.cpp"))
     run([sys.executable, REPO / "scripts" / "gen_import_stubs.py", ppc / "ppc_recomp_shared.h", stubs,
-         "--implemented", kernel], log)
+         "--implemented", *kernel], log)
     build = work / "probe-build"
     run(["cmake", "-S", REPO / "tools" / "boot_probe", "-B", build, "-G", "Ninja",
          "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS_RELEASE=-O1",

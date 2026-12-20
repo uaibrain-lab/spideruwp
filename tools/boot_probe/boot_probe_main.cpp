@@ -24,6 +24,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <string>
 #include <vector>
 
 namespace {
@@ -38,6 +40,9 @@ unsigned g_order_len = 0;
 int g_last = -1;
 const char* g_impl_order[kMaxOrder];
 unsigned g_impl_len = 0;
+std::mutex g_log;  // guest threads call imports concurrently
+std::vector<std::string> g_thread_names;
+std::vector<std::string> g_debug_text;
 
 // Guest layout used by this probe (not the console's real memory map).
 constexpr std::uint32_t kStackTop = 0x70100000u;   // 1 MiB stack below
@@ -53,6 +58,19 @@ void report(const char* why) {
   if (g_last >= 0) {
     std::snprintf(line, sizeof line, "last import: %s\n", kWosImportNames[g_last]);
     out(line);
+  }
+  std::snprintf(line, sizeof line, "guest threads started: %u\n", wos_kernel_threads_started());
+  out(line);
+  for (const auto& n : g_thread_names) {
+    std::snprintf(line, sizeof line, "  thread name: %s\n", n.c_str());
+    out(line);
+  }
+  wos_kernel_report_files();
+  out("game debug output (DbgPrint, first lines):\n");
+  for (const auto& t : g_debug_text) {
+    out("  | ");
+    out(t.c_str());
+    if (t.empty() || t.back() != '\n') out("\n");
   }
   out("implemented imports used, in order:\n");
   for (unsigned i = 0; i < g_impl_len; ++i) {
@@ -99,7 +117,18 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
 
 }  // namespace
 
+void wos_kernel_debug_text(const char* text) {
+  std::lock_guard<std::mutex> lock(g_log);
+  if (g_debug_text.size() < 40) g_debug_text.emplace_back(std::string(text).substr(0, 200));
+}
+
+void wos_kernel_thread_name(const char* name) {
+  std::lock_guard<std::mutex> lock(g_log);
+  if (g_thread_names.size() < 32) g_thread_names.emplace_back(name);
+}
+
 void wos_kernel_trace(const char* name) {
+  std::lock_guard<std::mutex> lock(g_log);
   for (unsigned i = 0; i < g_impl_len; ++i)
     if (g_impl_order[i] == name) return;
   if (g_impl_len < kMaxOrder) g_impl_order[g_impl_len++] = name;
@@ -114,6 +143,7 @@ void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr) {
 }
 
 void wos_import_called(unsigned index, PPCContext& ctx, unsigned char*) {
+  std::lock_guard<std::mutex> lock(g_log);
   if (index < g_counts.size()) {
     if (g_counts[index]++ == 0 && g_order_len < kMaxOrder) g_order[g_order_len++] = index;
     g_last = static_cast<int>(index);
@@ -151,6 +181,7 @@ int main(int argc, char** argv) {
   if (mem == MAP_FAILED) { std::perror("mmap"); return 1; }
   g_base = static_cast<std::uint8_t*>(mem);
   std::memcpy(g_base + image.base, image.data.get(), image.size);
+  wos_kernel_set_base(g_base);
 
   std::size_t mapped = 0;
   for (const PPCFuncMapping* m = PPCFuncMappings; m->host; ++m, ++mapped)

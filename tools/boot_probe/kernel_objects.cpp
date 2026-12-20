@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: MIT
+// Clean-room dispatcher objects, threads and critical sections for the boot
+// probe, written from the public NT/Xbox 360 calling conventions.
+//
+// Model: every kernel object is a guest-memory dispatcher header
+//   +0 u8 Type, +1 u8 Absolute, +2 u8 Size, +3 u8 Inserted, +4 s32 SignalState
+// so Ke* calls on game-owned structures and Nt* calls on handles share one
+// representation. All state changes happen under one host mutex with one
+// condition variable (simple and correct; not fast). Handles map to the
+// guest address of their object.
+#include "kernel_common.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+using namespace wos_kernel;
+
+namespace {
+
+enum ObjType : std::uint8_t {
+  kNotificationEvent = 0, kSynchronizationEvent = 1, kMutant = 2,
+  kSemaphore = 5, kThread = 6, kTimerNotification = 8, kTimerSynchronization = 9,
+};
+
+struct HostExtra {
+  std::int32_t limit = 0;          // semaphore maximum
+  std::uint32_t owner = 0;         // mutant owner (guest thread object)
+  std::uint32_t recursion = 0;     // mutant recursion count
+};
+
+std::mutex g_k;                    // guards everything below and SignalState
+std::condition_variable g_cv;
+std::map<std::uint32_t, std::uint32_t> g_handles;   // handle -> guest object
+std::map<std::uint32_t, HostExtra> g_extra;          // guest object -> extra
+std::uint32_t g_next_handle = 0x1000;
+std::uint8_t* g_base = nullptr;
+
+thread_local std::uint32_t t_self = 0;  // current guest thread object
+
+std::int32_t signal_state(std::uint32_t obj) {
+  return static_cast<std::int32_t>(rd32(g_base, obj + 4));
+}
+void set_signal_state(std::uint32_t obj, std::int32_t v) {
+  wr32(g_base, obj + 4, static_cast<std::uint32_t>(v));
+}
+
+std::uint32_t new_object(ObjType type, std::uint32_t size, std::int32_t state) {
+  const std::uint32_t obj = guest_alloc(size, 16);
+  if (!obj) return 0;
+  wr8(g_base, obj, type);
+  wr8(g_base, obj + 2, static_cast<std::uint8_t>(size / 4));
+  set_signal_state(obj, state);
+  return obj;
+}
+
+std::uint32_t new_handle_locked(std::uint32_t obj) {
+  const std::uint32_t h = g_next_handle;
+  g_next_handle += 4;
+  g_handles[h] = obj;
+  return h;
+}
+
+std::uint32_t object_of(std::uint32_t handle) {  // caller holds g_k
+  // Pseudo handle for the current thread.
+  if (handle == 0xFFFFFFFEu) return t_self;
+  auto it = g_handles.find(handle);
+  return it == g_handles.end() ? 0 : it->second;
+}
+
+bool is_signaled(std::uint32_t obj) {
+  const std::uint8_t type = rd8(g_base, obj);
+  if (type == kMutant) {
+    const auto& x = g_extra[obj];
+    return x.owner == 0 || x.owner == t_self;
+  }
+  return signal_state(obj) > 0;
+}
+
+void consume(std::uint32_t obj) {
+  switch (rd8(g_base, obj)) {
+    case kSynchronizationEvent:
+    case kTimerSynchronization: set_signal_state(obj, 0); break;
+    case kSemaphore: set_signal_state(obj, signal_state(obj) - 1); break;
+    case kMutant: {
+      auto& x = g_extra[obj];
+      x.owner = t_self;
+      ++x.recursion;
+      set_signal_state(obj, 0);
+      break;
+    }
+    default: break;  // notification events and threads stay signaled
+  }
+}
+
+// Timeout: null = infinite; negative = relative 100 ns; positive = absolute.
+std::chrono::steady_clock::time_point deadline(std::uint32_t ptimeout, bool* infinite) {
+  *infinite = ptimeout == 0;
+  if (*infinite) return {};
+  const auto t = static_cast<std::int64_t>(rd64(g_base, ptimeout));
+  const std::int64_t rel = t < 0 ? -t : 0;  // absolute times: treat as now
+  return std::chrono::steady_clock::now() + std::chrono::nanoseconds(rel * 100);
+}
+
+// Waits for one (wait_all=false) or all objects. Returns index or status.
+std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all,
+                           std::uint32_t ptimeout) {
+  for (auto o : objs)
+    if (!o) return kStatusInvalidHandle;
+  bool infinite = false;
+  const auto until = deadline(ptimeout, &infinite);
+  std::unique_lock<std::mutex> lock(g_k);
+  for (;;) {
+    if (wait_all) {
+      bool all = true;
+      for (auto o : objs) all = all && is_signaled(o);
+      if (all) {
+        for (auto o : objs) consume(o);
+        return kStatusSuccess;
+      }
+    } else {
+      for (std::size_t i = 0; i < objs.size(); ++i)
+        if (is_signaled(objs[i])) {
+          consume(objs[i]);
+          return static_cast<std::uint32_t>(i);
+        }
+    }
+    if (infinite) {
+      g_cv.wait(lock);
+    } else if (g_cv.wait_until(lock, until) == std::cv_status::timeout) {
+      // One last check happens on the next loop iteration only if notified;
+      // report the timeout now.
+      return kStatusTimeout;
+    }
+  }
+}
+
+std::uint32_t create_handle(std::uint32_t phandle, ObjType type, std::uint32_t size,
+                            std::int32_t state) {
+  const std::uint32_t obj = new_object(type, size, state);
+  if (!obj) return kStatusNoMemory;
+  std::lock_guard<std::mutex> lock(g_k);
+  wr32(g_base, phandle, new_handle_locked(obj));
+  return kStatusSuccess;
+}
+
+// ---- threads ------------------------------------------------------------
+
+struct ThreadExit {
+  std::uint32_t code;
+};
+
+std::atomic<unsigned> g_threads_started{0};
+
+void run_guest_thread(std::uint32_t obj, std::uint32_t startup, std::uint32_t start,
+                      std::uint32_t context, std::uint32_t stack_size) {
+  g_threads_started.fetch_add(1);
+  t_self = obj;
+  PPCContext ctx{};
+  ctx.fpscr.loadFromHost();
+  const std::uint32_t size = stack_size < 0x40000u ? 0x40000u : stack_size;
+  const std::uint32_t stack = guest_alloc(size, 0x1000u);
+  const std::uint32_t pcr = guest_alloc(0x1000u, 0x1000u);
+  ctx.r1.u64 = stack + size - 0x100;
+  ctx.r13.u64 = pcr;
+  std::uint32_t target = start;
+  if (startup) {  // XapiThreadStartup(StartAddress, StartContext)
+    ctx.r3.u64 = start;
+    ctx.r4.u64 = context;
+    target = startup;
+  } else {
+    ctx.r3.u64 = context;
+  }
+  PPCFunc* fn = PPC_LOOKUP_FUNC(g_base, target);
+  std::uint32_t code = 0;
+  if (!fn) {
+    std::fprintf(stderr, "[kernel] thread start 0x%08X has no recompiled function\n", target);
+  } else {
+    try {
+      fn(ctx, g_base);
+      code = ctx.r3.u32;
+    } catch (const ThreadExit& e) {
+      code = e.code;
+    }
+  }
+  std::lock_guard<std::mutex> lock(g_k);
+  set_signal_state(obj, 1);
+  (void)code;
+  g_cv.notify_all();
+}
+
+}  // namespace
+
+void wos_kernel_set_base(std::uint8_t* base) {
+  g_base = base;
+  // The boot thread gets a thread object too, so mutant ownership works.
+  t_self = new_object(kThread, 0x200, 0);
+}
+
+unsigned wos_kernel_threads_started() { return g_threads_started.load(); }
+
+// NTSTATUS ExCreateThread(HANDLE* h, u32 stack, u32* tid, void* xapi_startup,
+//                         void* start, void* context, u32 flags)
+WOS_IMPORT(ExCreateThread) {
+  wos_kernel_trace("ExCreateThread");
+  const std::uint32_t phandle = ctx.r3.u32, stack = ctx.r4.u32, ptid = ctx.r5.u32;
+  const std::uint32_t startup = ctx.r6.u32, start = ctx.r7.u32, context = ctx.r8.u32;
+  const bool suspended = ctx.r9.u32 & 1u;
+  const std::uint32_t obj = new_object(kThread, 0x200, 0);
+  if (!obj) {
+    ctx.r3.u64 = kStatusNoMemory;
+    return;
+  }
+  std::uint32_t h;
+  {
+    std::lock_guard<std::mutex> lock(g_k);
+    h = new_handle_locked(obj);
+    // Suspend count lives at +0x10 of our thread object (probe-private).
+    wr32(base, obj + 0x10, suspended ? 1 : 0);
+    wr32(base, obj + 0x14, startup);
+    wr32(base, obj + 0x18, start);
+    wr32(base, obj + 0x1C, context);
+    wr32(base, obj + 0x20, stack);
+  }
+  if (phandle) wr32(base, phandle, h);
+  if (ptid) wr32(base, ptid, h);
+  if (!suspended) std::thread(run_guest_thread, obj, startup, start, context, stack).detach();
+  ctx.r3.u64 = kStatusSuccess;
+}
+
+namespace {
+void resume(std::uint32_t obj, std::uint32_t pprev) {
+  std::uint32_t prev;
+  bool start = false;
+  {
+    std::lock_guard<std::mutex> lock(g_k);
+    prev = rd32(g_base, obj + 0x10);
+    if (prev > 0) {
+      wr32(g_base, obj + 0x10, prev - 1);
+      start = prev == 1;
+    }
+  }
+  if (pprev) wr32(g_base, pprev, prev);
+  if (start)
+    std::thread(run_guest_thread, obj, rd32(g_base, obj + 0x14), rd32(g_base, obj + 0x18),
+                rd32(g_base, obj + 0x1C), rd32(g_base, obj + 0x20)).detach();
+}
+}  // namespace
+
+WOS_IMPORT(NtResumeThread) {
+  std::uint32_t obj;
+  {
+    std::lock_guard<std::mutex> lock(g_k);
+    obj = object_of(ctx.r3.u32);
+  }
+  if (!obj || rd8(base, obj) != kThread) {
+    ctx.r3.u64 = kStatusInvalidHandle;
+    return;
+  }
+  resume(obj, ctx.r4.u32);
+  ctx.r3.u64 = kStatusSuccess;
+}
+WOS_IMPORT(KeResumeThread) {
+  (void)base;
+  resume(ctx.r3.u32, 0);
+  ctx.r3.u64 = 0;
+}
+
+[[noreturn]] void exit_thread(std::uint32_t code) { throw ThreadExit{code}; }
+WOS_IMPORT(ExTerminateThread) {
+  (void)base;
+  exit_thread(ctx.r3.u32);
+}
+
+WOS_IMPORT(ObReferenceObjectByHandle) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (ctx.r5.u32) wr32(base, ctx.r5.u32, obj);
+  ctx.r3.u64 = obj ? kStatusSuccess : kStatusInvalidHandle;
+}
+WOS_IMPORT(ObReferenceObject) { (void)base; (void)ctx; }
+WOS_IMPORT(ObDereferenceObject) { (void)base; (void)ctx; }
+WOS_IMPORT(KeSetAffinityThread) {
+  (void)base;
+  if (ctx.r5.u32) wr32(base, ctx.r5.u32, 0x3F);
+  ctx.r3.u64 = kStatusSuccess;
+}
+WOS_IMPORT(KeSetBasePriorityThread) { (void)base; ctx.r3.u64 = 0; }
+WOS_IMPORT(KeDelayExecutionThread) {
+  // (mode, alertable, LARGE_INTEGER* interval)
+  const auto t = static_cast<std::int64_t>(rd64(base, ctx.r5.u32));
+  const std::int64_t rel = t < 0 ? -t : 0;
+  if (rel) std::this_thread::sleep_for(std::chrono::nanoseconds(rel * 100));
+  else std::this_thread::yield();
+  ctx.r3.u64 = kStatusSuccess;
+}
+WOS_IMPORT(KiApcNormalRoutineNop) { (void)base; (void)ctx; }
+WOS_IMPORT(KeEnterCriticalRegion) { (void)base; (void)ctx; }
+WOS_IMPORT(KeLeaveCriticalRegion) { (void)base; (void)ctx; }
+
+// ---- events, semaphores, mutants -----------------------------------------
+
+// NtCreateEvent(HANDLE*, OBJECT_ATTRIBUTES*, u32 type, u32 initial)
+WOS_IMPORT(NtCreateEvent) {
+  wos_kernel_trace("NtCreateEvent");
+  (void)base;
+  const ObjType type = ctx.r5.u32 ? kSynchronizationEvent : kNotificationEvent;
+  ctx.r3.u64 = create_handle(ctx.r3.u32, type, 0x10, ctx.r6.u32 ? 1 : 0);
+}
+// NtCreateSemaphore(HANDLE*, OBJECT_ATTRIBUTES*, s32 initial, s32 maximum)
+WOS_IMPORT(NtCreateSemaphore) {
+  (void)base;
+  const std::uint32_t st = create_handle(ctx.r3.u32, kSemaphore, 0x14,
+                                         static_cast<std::int32_t>(ctx.r5.u32));
+  if (st == kStatusSuccess) {
+    std::lock_guard<std::mutex> lock(g_k);
+    g_extra[object_of(rd32(base, ctx.r3.u32))].limit = static_cast<std::int32_t>(ctx.r6.u32);
+  }
+  ctx.r3.u64 = st;
+}
+// NtCreateMutant(HANDLE*, OBJECT_ATTRIBUTES*, BOOL initial_owner)
+WOS_IMPORT(NtCreateMutant) {
+  wos_kernel_trace("NtCreateMutant");
+  const std::uint32_t st = create_handle(ctx.r3.u32, kMutant, 0x20, 1);
+  if (st == kStatusSuccess && ctx.r5.u32) {
+    std::lock_guard<std::mutex> lock(g_k);
+    auto& x = g_extra[object_of(rd32(base, ctx.r3.u32))];
+    x.owner = t_self;
+    x.recursion = 1;
+  }
+  ctx.r3.u64 = st;
+}
+
+namespace {
+std::uint32_t set_event_obj(std::uint32_t obj) {
+  const std::int32_t prev = signal_state(obj);
+  set_signal_state(obj, 1);
+  g_cv.notify_all();
+  return static_cast<std::uint32_t>(prev);
+}
+}  // namespace
+
+WOS_IMPORT(NtSetEvent) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (!obj) {
+    ctx.r3.u64 = kStatusInvalidHandle;
+    return;
+  }
+  const std::uint32_t prev = set_event_obj(obj);
+  if (ctx.r4.u32) wr32(base, ctx.r4.u32, prev);
+  ctx.r3.u64 = kStatusSuccess;
+}
+WOS_IMPORT(NtClearEvent) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (obj) set_signal_state(obj, 0);
+  ctx.r3.u64 = obj ? kStatusSuccess : kStatusInvalidHandle;
+}
+WOS_IMPORT(NtPulseEvent) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (obj) {
+    set_event_obj(obj);
+    set_signal_state(obj, 0);  // waiters already woken may miss it: approximate
+  }
+  ctx.r3.u64 = obj ? kStatusSuccess : kStatusInvalidHandle;
+}
+// Ke* on game-owned dispatcher headers.
+WOS_IMPORT(KeSetEvent) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_k);
+  ctx.r3.u64 = set_event_obj(ctx.r3.u32);
+}
+WOS_IMPORT(KeResetEvent) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::int32_t prev = signal_state(ctx.r3.u32);
+  set_signal_state(ctx.r3.u32, 0);
+  ctx.r3.u64 = static_cast<std::uint32_t>(prev);
+}
+// KeInitializeSemaphore(KSEMAPHORE*, s32 count, s32 limit)
+WOS_IMPORT(KeInitializeSemaphore) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = ctx.r3.u32;
+  wr8(base, obj, kSemaphore);
+  wr8(base, obj + 2, 5);
+  set_signal_state(obj, static_cast<std::int32_t>(ctx.r4.u32));
+  g_extra[obj].limit = static_cast<std::int32_t>(ctx.r5.u32);
+}
+namespace {
+std::uint32_t release_semaphore(std::uint32_t obj, std::int32_t count, std::uint32_t* status) {
+  const std::int32_t prev = signal_state(obj);
+  const std::int32_t limit = g_extra[obj].limit;
+  if (limit && prev + count > limit) {
+    *status = 0xC0000047u;  // STATUS_SEMAPHORE_LIMIT_EXCEEDED
+    return static_cast<std::uint32_t>(prev);
+  }
+  set_signal_state(obj, prev + count);
+  g_cv.notify_all();
+  *status = kStatusSuccess;
+  return static_cast<std::uint32_t>(prev);
+}
+}  // namespace
+// KeReleaseSemaphore(KSEMAPHORE*, priority, s32 adjustment, BOOL wait)
+WOS_IMPORT(KeReleaseSemaphore) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_k);
+  std::uint32_t st;
+  ctx.r3.u64 = release_semaphore(ctx.r3.u32, static_cast<std::int32_t>(ctx.r5.u32), &st);
+}
+WOS_IMPORT(NtReleaseSemaphore) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (!obj) {
+    ctx.r3.u64 = kStatusInvalidHandle;
+    return;
+  }
+  std::uint32_t st;
+  const std::uint32_t prev = release_semaphore(obj, static_cast<std::int32_t>(ctx.r4.u32), &st);
+  if (ctx.r5.u32) wr32(base, ctx.r5.u32, prev);
+  ctx.r3.u64 = st;
+}
+WOS_IMPORT(NtReleaseMutant) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (!obj) {
+    ctx.r3.u64 = kStatusInvalidHandle;
+    return;
+  }
+  auto& x = g_extra[obj];
+  const std::uint32_t prev = x.recursion;
+  if (x.owner == t_self && x.recursion > 0 && --x.recursion == 0) {
+    x.owner = 0;
+    set_signal_state(obj, 1);
+    g_cv.notify_all();
+  }
+  if (ctx.r4.u32) wr32(base, ctx.r4.u32, prev);
+  ctx.r3.u64 = kStatusSuccess;
+}
+
+// ---- waits ----------------------------------------------------------------
+
+// NtWaitForSingleObjectEx(HANDLE, mode, alertable, LARGE_INTEGER* timeout)
+WOS_IMPORT(NtWaitForSingleObjectEx) {
+  (void)base;
+  std::uint32_t obj;
+  {
+    std::lock_guard<std::mutex> lock(g_k);
+    obj = object_of(ctx.r3.u32);
+  }
+  ctx.r3.u64 = wait_objects({obj}, false, ctx.r6.u32);
+}
+// NtWaitForMultipleObjectsEx(count, HANDLE*, wait_type, mode, alertable, timeout)
+WOS_IMPORT(NtWaitForMultipleObjectsEx) {
+  std::vector<std::uint32_t> objs;
+  {
+    std::lock_guard<std::mutex> lock(g_k);
+    for (std::uint32_t i = 0; i < ctx.r3.u32 && i < 64; ++i)
+      objs.push_back(object_of(rd32(base, ctx.r4.u32 + 4 * i)));
+  }
+  ctx.r3.u64 = wait_objects(objs, ctx.r5.u32 == 0, ctx.r8.u32);
+}
+// KeWaitForSingleObject(object*, reason, mode, alertable, LARGE_INTEGER* timeout)
+WOS_IMPORT(KeWaitForSingleObject) {
+  (void)base;
+  ctx.r3.u64 = wait_objects({ctx.r3.u32}, false, ctx.r7.u32);
+}
+// KeWaitForMultipleObjects(count, object**, wait_type, reason, mode, alertable,
+//                          timeout, wait_blocks)
+WOS_IMPORT(KeWaitForMultipleObjects) {
+  std::vector<std::uint32_t> objs;
+  for (std::uint32_t i = 0; i < ctx.r3.u32 && i < 64; ++i)
+    objs.push_back(rd32(base, ctx.r4.u32 + 4 * i));
+  ctx.r3.u64 = wait_objects(objs, ctx.r5.u32 == 0, ctx.r9.u32);
+}
+
+WOS_IMPORT(NtClose) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_k);
+  const bool known = g_handles.erase(ctx.r3.u32) > 0;
+  ctx.r3.u64 = known || wos_kernel_close_file(ctx.r3.u32) ? kStatusSuccess
+                                                           : kStatusInvalidHandle;
+}
+// NtDuplicateObject(HANDLE source, HANDLE* target, u32 options)
+WOS_IMPORT(NtDuplicateObject) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32);
+  if (!obj) {
+    ctx.r3.u64 = kStatusInvalidHandle;
+    return;
+  }
+  if (ctx.r4.u32) wr32(base, ctx.r4.u32, new_handle_locked(obj));
+  if (ctx.r5.u32 & 1u) g_handles.erase(ctx.r3.u32);  // DUPLICATE_CLOSE_SOURCE
+  ctx.r3.u64 = kStatusSuccess;
+}
+
+// ---- critical sections (host recursive mutex per guest address) ----------
+
+namespace {
+std::mutex g_cs_lock;
+std::map<std::uint32_t, std::recursive_mutex*> g_cs;
+std::recursive_mutex& cs(std::uint32_t addr) {
+  std::lock_guard<std::mutex> lock(g_cs_lock);
+  auto& m = g_cs[addr];
+  if (!m) m = new std::recursive_mutex();  // never freed: lives as long as the game
+  return *m;
+}
+}  // namespace
+
+WOS_IMPORT(RtlInitializeCriticalSection) {
+  (void)base;
+  cs(ctx.r3.u32);
+}
+WOS_IMPORT(RtlInitializeCriticalSectionAndSpinCount) {
+  (void)base;
+  cs(ctx.r3.u32);
+  ctx.r3.u64 = kStatusSuccess;
+}
+WOS_IMPORT(RtlEnterCriticalSection) {
+  (void)base;
+  cs(ctx.r3.u32).lock();
+}
+WOS_IMPORT(RtlLeaveCriticalSection) {
+  (void)base;
+  cs(ctx.r3.u32).unlock();
+}
+WOS_IMPORT(RtlTryEnterCriticalSection) {
+  (void)base;
+  ctx.r3.u64 = cs(ctx.r3.u32).try_lock() ? 1 : 0;
+}
+
+// ---- exceptions ----------------------------------------------------------
+
+// RtlRaiseException(EXCEPTION_RECORD*): the MSVC "set thread name" exception
+// (0x406D1388) is informational; anything else is fatal for the probe.
+WOS_IMPORT(RtlRaiseException) {
+  const std::uint32_t rec = ctx.r3.u32;
+  const std::uint32_t code = rd32(base, rec);
+  if (code == 0x406D1388u) {
+    // Parameters start at +0x14: type, name pointer, thread id, flags.
+    const std::uint32_t name = rd32(base, rec + 0x14 + 4);
+    if (name) {
+      char buf[64] = {};
+      std::strncpy(buf, reinterpret_cast<const char*>(base + name), sizeof buf - 1);
+      wos_kernel_thread_name(buf);
+    }
+    return;
+  }
+  wos_kernel_fatal("RtlRaiseException", code, ctx.lr);
+}

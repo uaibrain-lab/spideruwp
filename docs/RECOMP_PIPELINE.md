@@ -31,13 +31,20 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   função errados, precisam de `functions = [...]` no TOML) e 265 instruções não
   reconhecidas em 258 endereços, que hoje **somem do código gerado** — principalmente
   `vrfip128` (145), `vcmpgtsw.` (39), `bso` (23), `vcmpgtsh` (18).
-- `boot-probe`: o C++ gerado **liga** com stubs para os 214 imports e o `_xstart`
-  roda. Com 20 imports mínimos em `tools/boot_probe/kernel_min.cpp` (memória
-  virtual/física, TLS, tempo, estatísticas), o jogo passa pela inicialização do
-  CRT, abre um arquivo (NtCreateFile/NtReadFile), cria 7 threads, cria eventos e
-  mutex, consulta o modo de vídeo e **inicializa a GPU** (VdInitializeEngines,
-  VdInitializeRingBuffer...), depois fica esperando (as threads stubadas nunca
-  rodam). Isso é Linux x64, sem renderização, sem UWP e sem Xbox.
+- `boot-probe`: o C++ gerado **liga** com stubs para os imports e o `_xstart`
+  roda. O kernel mínimo do probe (`tools/boot_probe/kernel_*.cpp`, 64 imports)
+  agora tem memória, TLS por thread, **threads reais**, eventos, semáforos,
+  mutex, esperas com timeout, seções críticas, arquivos somente leitura e
+  `DbgPrint`. Resultado (20/12, noite): o jogo cria e roda **8 threads** (o
+  próprio jogo as nomeia "JQ worker 0" a "JQ worker 4" e "Game Master"),
+  procura `D:\game_shared.ini`, passa pela inicialização da GPU e fica
+  esperando a GPU consumir o ring buffer de comandos.
+- Com `VdIsHSIOTrainingSucceeded` stubado em 0 o jogo imprimia "D3D: GPU
+  initialization (HSIO training) has failed so no graphics will render"; agora
+  retorna 1.
+- Os arquivos do disco não estão neste ambiente. O probe lê, somente leitura, a
+  pasta apontada por `WOS_GAME_DIR` (a extração do disco da cópia própria, fora
+  do Git) e lista cada caminho pedido, encontrado ou não.
 - Achado de integração: o host precisa chamar `ctx.fpscr.loadFromHost()` antes do
   `_xstart`; com `csr` zerado o primeiro `enableFlushMode()` desmascara todas as
   exceções de ponto flutuante e o processo morre com SIGFPE.
@@ -84,9 +91,10 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. Threads e eventos de verdade (ExCreateThread, NtWaitForSingleObjectEx,
-   NtSetEvent...) e o sistema de arquivos do jogo (NtCreateFile/NtReadFile sobre a
-   pasta privada), para o boot passar da espera atual.
+1. GPU mínima: consumir o ring buffer (avançar o read pointer escrito em
+   `VdEnableRingBufferRPtrWriteBack`) e disparar a interrupção de vsync, para o
+   boot passar da espera atual. Isso é o começo do trabalho Xenos → D3D12.
+   Rodar com a pasta do disco em `WOS_GAME_DIR`.
 2. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.) e
    corrigir limites de função dos 123 switches.
 3. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33

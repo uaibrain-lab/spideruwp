@@ -805,3 +805,5 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - Corrigido no pipeline: o XenonRecomp não regrava arquivos iguais, então a checagem de "arquivo antigo" acusava tudo numa segunda execução; agora a pasta de saída é limpa antes.
 - Corrigido no host: `ctx.fpscr.loadFromHost()` antes do `_xstart` (sem isso, SIGFPE).
 - Gate G1 (build x64) atingido **no Linux, sem kernel real**; G1 no Windows, G2–G6 não iniciados.
+
+- Rodada seguinte (mesma noite): kernel do probe com threads reais e sincronização; o jogo roda 8 threads, pede `D:\game_shared.ini` (precisa dos arquivos do disco) e espera a GPU consumir o ring buffer. Próximo gate: GPU mínima (ring buffer + vsync).

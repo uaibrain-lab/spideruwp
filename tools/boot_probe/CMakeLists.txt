@@ -37,7 +37,9 @@ target_include_directories(wos_ppc PUBLIC "${WOS_PPC_DIR}" "${CMAKE_CURRENT_SOUR
                            "${WOS_XENONRECOMP_ROOT}/thirdparty/simde")
 target_compile_options(wos_ppc PUBLIC -march=x86-64-v3 -Wno-unused-label -Wno-unused-variable)
 
-add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp "${WOS_IMPORT_STUBS}")
-target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils ${CMAKE_DL_LIBS})
+add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp kernel_objects.cpp kernel_files.cpp
+               "${WOS_IMPORT_STUBS}")
+find_package(Threads REQUIRED)
+target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads ${CMAKE_DL_LIBS})
 # Export symbols so the fault handler can name the recompiled function.
 set_target_properties(wos_boot_probe PROPERTIES ENABLE_EXPORTS ON)

@@ -4,46 +4,37 @@
 // public calling conventions; no Microsoft or game code. Every function here
 // is named WOS_IMPORT(Name) so gen_import_stubs.py skips its logging stub.
 // This is a diagnostic kernel for boot research, not a runtime for the port.
-#include "ppc_recomp_shared.h"
-#include "wos_import_log.h"
+#include "kernel_common.h"
 
 #include <chrono>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <mutex>
+#include <string>
 
-#define WOS_IMPORT(name) PPC_FUNC(__imp__##name)
+using namespace wos_kernel;
 
 namespace {
-
-std::uint32_t rd32(std::uint8_t* base, std::uint32_t a) {
-  std::uint32_t v;
-  std::memcpy(&v, base + a, 4);
-  return __builtin_bswap32(v);
-}
-void wr16(std::uint8_t* base, std::uint32_t a, std::uint16_t v) {
-  v = __builtin_bswap16(v);
-  std::memcpy(base + a, &v, 2);
-}
-void wr32(std::uint8_t* base, std::uint32_t a, std::uint32_t v) {
-  v = __builtin_bswap32(v);
-  std::memcpy(base + a, &v, 4);
-}
-void wr64(std::uint8_t* base, std::uint32_t a, std::uint64_t v) {
-  v = __builtin_bswap64(v);
-  std::memcpy(base + a, &v, 8);
-}
 
 // Bump allocator for guest virtual memory, below the probe's stack.
 constexpr std::uint32_t kHeapBase = 0x40000000u, kHeapEnd = 0x6F000000u;
 std::uint32_t g_heap = kHeapBase;
+std::mutex g_heap_lock;
 
-constexpr std::uint32_t kStatusSuccess = 0, kStatusNoMemory = 0xC0000017u;
-std::uint32_t g_tls[64];
 unsigned g_tls_next = 0;
+std::mutex g_tls_lock;
+thread_local std::uint32_t t_tls[64];
 
 }  // namespace
+
+std::uint32_t wos_kernel::guest_alloc(std::uint32_t size, std::uint32_t align) {
+  std::lock_guard<std::mutex> lock(g_heap_lock);
+  if (align == 0 || (align & (align - 1))) align = 16;
+  const std::uint32_t at = (g_heap + align - 1) & ~(align - 1);
+  if (at < g_heap || size > kHeapEnd - at) return 0;
+  g_heap = at + size;
+  return at;
+}
 
 // NTSTATUS NtAllocateVirtualMemory(void** base, size_t* size, u32 type, u32 protect, ...)
 WOS_IMPORT(NtAllocateVirtualMemory) {
@@ -55,13 +46,13 @@ WOS_IMPORT(NtAllocateVirtualMemory) {
     ctx.r3.u64 = kStatusSuccess;
     return;
   }
-  if (size == 0 || size > kHeapEnd - g_heap) {
+  const std::uint32_t at = size ? guest_alloc(size, 0x10000u) : 0;
+  if (at == 0) {
     ctx.r3.u64 = kStatusNoMemory;
     return;
   }
-  wr32(base, pbase, g_heap);
+  wr32(base, pbase, at);
   wr32(base, psize, size);
-  g_heap += size;
   ctx.r3.u64 = kStatusSuccess;
 }
 
@@ -76,11 +67,6 @@ WOS_IMPORT(KeGetCurrentProcessType) {
   ctx.r3.u64 = 1;
 }
 
-// Single-threaded probe: critical sections are no-ops.
-WOS_IMPORT(RtlInitializeCriticalSection) { (void)base; ctx.r3.u64 = 0; }
-WOS_IMPORT(RtlInitializeCriticalSectionAndSpinCount) { (void)base; ctx.r3.u64 = 0; }
-WOS_IMPORT(RtlEnterCriticalSection) { (void)base; (void)ctx; }
-WOS_IMPORT(RtlLeaveCriticalSection) { (void)base; (void)ctx; }
 
 // void RtlInitAnsiString(ANSI_STRING* dst, const char* src)
 WOS_IMPORT(RtlInitAnsiString) {
@@ -95,18 +81,24 @@ WOS_IMPORT(RtlInitAnsiString) {
 WOS_IMPORT(KeTlsAlloc) {
   wos_kernel_trace("KeTlsAlloc");
   (void)base;
+  std::lock_guard<std::mutex> lock(g_tls_lock);
   ctx.r3.u64 = g_tls_next < 64 ? g_tls_next++ : 0xFFFFFFFFu;
 }
+// TLS values are per thread (thread_local), slots are global.
 WOS_IMPORT(KeTlsSetValue) {
   (void)base;
   const auto i = ctx.r3.u32;
-  if (i < 64) g_tls[i] = ctx.r4.u32;
+  if (i < 64) t_tls[i] = ctx.r4.u32;
   ctx.r3.u64 = i < 64;
 }
 WOS_IMPORT(KeTlsGetValue) {
   (void)base;
   const auto i = ctx.r3.u32;
-  ctx.r3.u64 = i < 64 ? g_tls[i] : 0;
+  ctx.r3.u64 = i < 64 ? t_tls[i] : 0;
+}
+WOS_IMPORT(KeTlsFree) {
+  (void)base;
+  ctx.r3.u64 = ctx.r3.u32 < 64;
 }
 
 // void KeQuerySystemTime(LARGE_INTEGER*): 100 ns ticks since 1601-01-01.
@@ -134,6 +126,7 @@ WOS_IMPORT(HalReturnToFirmware) {
 }
 
 namespace {
+std::mutex g_phys_lock;
 // Physical allocations live in their own bump region (the console maps
 // physical memory high; exact placement does not matter to the probe).
 constexpr std::uint32_t kPhysBase = 0xA0000000u, kPhysEnd = 0xBF000000u;
@@ -148,6 +141,7 @@ WOS_IMPORT(MmAllocatePhysicalMemoryEx) {
   const std::uint32_t size = (ctx.r4.u32 + 0xFFFu) & ~0xFFFu;
   std::uint32_t align = ctx.r8.u32 ? ctx.r8.u32 : 0x1000u;
   if (align & (align - 1)) align = 0x1000u;
+  std::lock_guard<std::mutex> lock(g_phys_lock);
   const std::uint32_t at = (g_phys + align - 1) & ~(align - 1);
   if (size == 0 || at < g_phys || size > kPhysEnd - at) {
     ctx.r3.u64 = 0;
@@ -182,4 +176,97 @@ WOS_IMPORT(MmQueryStatistics) {
   for (std::size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i)
     wr32(base, p + 4 + 4 * static_cast<std::uint32_t>(i), fields[i]);
   ctx.r3.u64 = kStatusSuccess;
+}
+
+// ---- debug output ---------------------------------------------------------
+// Minimal printf for guest format strings: %s %d %i %u %x %X %p %c %%, with
+// flags/width/length skipped. Integer arguments occupy 8-byte slots.
+namespace {
+template <typename Arg>
+std::string guest_format(std::uint8_t* base, std::uint32_t fmt, Arg next) {
+  std::string out;
+  const char* f = reinterpret_cast<const char*>(base + fmt);
+  for (std::size_t n = 0; *f && n < 4096; ++f, ++n) {
+    if (*f != '%') {
+      out.push_back(*f);
+      continue;
+    }
+    ++f;
+    while (*f && std::strchr("-+ #0123456789.lhIzjt", *f)) ++f;
+    char buf[64];
+    switch (*f) {
+      case 's': {
+        const std::uint32_t p = static_cast<std::uint32_t>(next());
+        out += p ? std::string(reinterpret_cast<const char*>(base + p)).substr(0, 512) : "(null)";
+        break;
+      }
+      case 'd': case 'i':
+        std::snprintf(buf, sizeof buf, "%d", static_cast<std::int32_t>(next()));
+        out += buf;
+        break;
+      case 'u':
+        std::snprintf(buf, sizeof buf, "%u", static_cast<std::uint32_t>(next()));
+        out += buf;
+        break;
+      case 'x': case 'X': case 'p':
+        std::snprintf(buf, sizeof buf, *f == 'X' ? "%X" : "%x", static_cast<std::uint32_t>(next()));
+        out += buf;
+        break;
+      case 'c': out.push_back(static_cast<char>(next())); break;
+      case 'f': case 'g': case 'e': next(); out += "<float>"; break;
+      case '%': out.push_back('%'); break;
+      case '\0': return out;
+      default: out.push_back('?'); break;
+    }
+  }
+  return out;
+}
+}  // namespace
+
+// u32 DbgPrint(const char* fmt, ...): varargs in r4..r10.
+WOS_IMPORT(DbgPrint) {
+  unsigned i = 0;
+  const std::uint64_t regs[] = {ctx.r4.u64, ctx.r5.u64, ctx.r6.u64, ctx.r7.u64,
+                                ctx.r8.u64, ctx.r9.u64, ctx.r10.u64};
+  const std::string s = guest_format(base, ctx.r3.u32, [&]() -> std::uint64_t {
+    return i < 7 ? regs[i++] : 0;
+  });
+  wos_kernel_debug_text(s.c_str());
+  ctx.r3.u64 = 0;
+}
+
+// int _vsnprintf(char* buf, size_t count, const char* fmt, va_list args):
+// va_list points at 8-byte argument slots.
+WOS_IMPORT(_vsnprintf) {
+  const std::uint32_t buf = ctx.r3.u32, count = ctx.r4.u32;
+  std::uint32_t ap = ctx.r6.u32;
+  const std::string s = guest_format(base, ctx.r5.u32, [&]() -> std::uint64_t {
+    const std::uint64_t v = rd64(base, ap);
+    ap += 8;
+    return v;
+  });
+  if (count) {
+    const std::size_t n = s.size() < count ? s.size() : count - 1;
+    std::memcpy(base + buf, s.data(), n);
+    base[buf + n] = 0;
+  }
+  ctx.r3.u64 = s.size() < count ? static_cast<std::uint32_t>(s.size()) : 0xFFFFFFFFu;
+}
+
+WOS_IMPORT(KeQueryPerformanceFrequency) {
+  (void)base;
+  ctx.r3.u64 = 50000000ull;  // Xbox 360 time base: 50 MHz
+}
+WOS_IMPORT(RtlNtStatusToDosError) {
+  (void)base;
+  const std::uint32_t st = ctx.r3.u32;
+  ctx.r3.u64 = st == 0 ? 0 : st == 0xC0000034u ? 2 /* ERROR_FILE_NOT_FOUND */
+                         : st == 0xC000003Au ? 3 /* ERROR_PATH_NOT_FOUND */ : 31;
+}
+
+// BOOL VdIsHSIOTrainingSucceeded(void): the GPU link came up. Without this
+// the game prints "GPU initialization (HSIO training) has failed".
+WOS_IMPORT(VdIsHSIOTrainingSucceeded) {
+  (void)base;
+  ctx.r3.u64 = 1;
 }
