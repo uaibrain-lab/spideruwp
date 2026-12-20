@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(wos_runtime_smoke LANGUAGES CXX)
 
+# Every target uses C++17 (MSVC defaults to C++14, which lacks string_view).
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 # Host-only tests for portable runtime primitives. Not a Web of Shadows build.
 include(CTest)
 if(BUILD_TESTING)
@@ -222,6 +226,8 @@ if(BUILD_TESTING)
   target_compile_features(wos_verify_open_stage_test PRIVATE cxx_std_17)
   if(MSVC)
     target_compile_options(wos_verify_open_stage_test PRIVATE /W4 /WX /UNDEBUG)
+    # std::tmpfile is fine for this host-only test; MSVC flags it as C4996.
+    target_compile_definitions(wos_verify_open_stage_test PRIVATE _CRT_SECURE_NO_WARNINGS)
   else()
     target_compile_options(wos_verify_open_stage_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
   endif()

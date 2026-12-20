@@ -6,6 +6,10 @@
 #include <string>
 #include <string_view>
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>  // bcrypt.h needs NTSTATUS and the base Win32 types
 #include <bcrypt.h>
 #endif
 #include "lan_session_gate.h"
