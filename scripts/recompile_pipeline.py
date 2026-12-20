@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -100,6 +101,13 @@ def require_fresh_output(ppc: Path, before: dict, started_ns: int):
     if stale:
         raise PipelineError("stale generated files from an earlier run: " + ", ".join(stale[:5]))
     return units
+
+
+def clear_generated(ppc: Path):
+    """Remove XenonRecomp outputs (ppc_*.h / ppc_*.cpp) from a work folder."""
+    for path in ppc.glob("ppc_*"):
+        if path.is_file() and path.suffix in (".h", ".cpp"):
+            path.unlink()
 
 
 def compiler() -> str:
@@ -180,6 +188,9 @@ def game(args) -> dict:
     analysed = patched or xex
     run([tc.analyse, analysed, switch], log)
 
+    # XenonRecomp skips files whose content is unchanged, so an earlier run's
+    # output would look stale or, worse, be mistaken for this run's. Clear it.
+    clear_generated(ppc)
     before = snapshot(ppc)
     started = time.time_ns()
     run([tc.recomp, toml, tc.context_header], log)
@@ -197,14 +208,17 @@ def game(args) -> dict:
         objs.mkdir(exist_ok=True)
         cxx = compiler()
         flags = compile_flags(tc, ppc)
+        def build(unit):
+            return unit, subprocess.run([cxx, *flags, "-c", str(unit), "-o", str(objs / (unit.stem + ".o"))],
+                                        capture_output=True, text=True)
+
         failures = []
-        for unit in units:
-            result = subprocess.run([cxx, *flags, "-c", str(unit), "-o", str(objs / (unit.stem + ".o"))],
-                                    capture_output=True, text=True)
-            if result.returncode != 0:
-                failures.append(unit.name)
-                with log.open("a", encoding="utf-8") as handle:
-                    handle.write(f"compile {unit.name}:\n{result.stderr}\n")
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for unit, result in pool.map(build, units):
+                if result.returncode != 0:
+                    failures.append(unit.name)
+                    with log.open("a", encoding="utf-8") as handle:
+                        handle.write(f"compile {unit.name}:\n{result.stderr}\n")
         summary["compiled"] = not failures
         summary["compile_failures"] = failures
         if failures:
@@ -226,6 +240,7 @@ def main(argv=None) -> int:
     g.add_argument("--work", required=True, help="private output folder, outside Git")
     g.add_argument("--sha256", default=KNOWN_SHA256, help="expected XEX SHA-256, or 'any'")
     g.add_argument("--compile-check", action="store_true", help="compile each generated unit")
+    g.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="parallel compiles")
     args = parser.parse_args(argv)
     try:
         summary = synthetic(args) if args.mode == "synthetic" else game(args)

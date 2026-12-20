@@ -72,6 +72,14 @@ class GuardTests(unittest.TestCase):
             unit.write_text("new contents")
             self.assertEqual(len(pipe.require_fresh_output(ppc, before, 0)), 1)
 
+    def test_clear_generated_only_touches_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            for name in ("ppc_recomp.0.cpp", "ppc_config.h", "notes.txt", "ppc_data.bin"):
+                (ppc / name).write_text("x")
+            pipe.clear_generated(ppc)
+            self.assertEqual(sorted(p.name for p in ppc.iterdir()), ["notes.txt", "ppc_data.bin"])
+
     def test_incomplete_toolchain(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(pipe.PipelineError, "toolchain incomplete"):
