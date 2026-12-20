@@ -10,6 +10,7 @@
 #include <windows.ui.xaml.controls.h>
 #include <windows.ui.xaml.media.h>
 #include <ppltasks.h>
+#include <collection.h>  // C++/CX begin/end for range-for over IVectorView
 #include <string>
 #include <vector>
 #include "uwp/files/file_action_gate.h"
