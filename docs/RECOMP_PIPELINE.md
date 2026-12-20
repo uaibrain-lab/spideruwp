@@ -29,9 +29,9 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
 - `longjmp_address`/`setjmp_address` não são detectados; o TOML sai sem eles.
 - O C++ gerado do jogo não foi compilado nem ligado; não existe camada de
   kernel/xam (imports) que permita executá-lo. Sem UWP, D3D12 ou Xbox.
-- GitHub Actions: todos os jobs deste repositório param antes de começar com
-  "recent account payments have failed or your spending limit needs to be
-  increased". Nenhum resultado de CI existe até a cobrança ser resolvida.
+- GitHub Actions ficou bloqueado por cobrança até 22/11; em 20/12 voltou a
+  rodar e todos os 8 jobs passaram (run 50689736543), inclusive
+  `xenon-toolchain-e2e`.
 
 ## Como rodar com a cópia própria (tudo fora do Git)
 ```bash

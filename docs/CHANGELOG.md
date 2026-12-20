@@ -688,5 +688,5 @@
 - Novo `scripts/build_xenon_toolchain.sh` (XenonRecomp `ddd128b` fixado, clang 18).
 - Novo `tools/xenon_config/` (`wos_config_gen`, scanner das funções auxiliares, emissor TOML e testes).
 - Novos `scripts/make_synthetic_ppc_elf.py`, `scripts/recompile_pipeline.py` e `tests/test_recompile_pipeline.py`; teste CTest opcional `wos_synthetic_recomp_e2e`.
-- Workflow: job `xenon-toolchain-e2e` (só roda quando a cobrança do GitHub Actions for regularizada).
+- Workflow: job `xenon-toolchain-e2e`; jobs Windows/UWP corrigidos e CI todo verde (run 50689736543).
 - Documento `docs/RECOMP_PIPELINE.md`.
