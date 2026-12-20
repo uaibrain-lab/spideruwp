@@ -11,7 +11,7 @@ class XexMetadataTests(unittest.TestCase):
         blob[:4] = b"XEX2"
         struct.pack_into(">I", blob, 20, 1)
         struct.pack_into(">II", blob, 24, key, offset)
-        if offset + 24 <= size:
+        if offset >= 32 and offset + 24 <= size:
             blob[offset:offset + 4] = bytes.fromhex("638BF87A")
             blob[offset + 12:offset + 16] = bytes.fromhex("41560815")
         return blob

@@ -44,7 +44,7 @@ def prohibited_reason(path: str) -> str | None:
 
 def parse_index_entry(entry: str) -> tuple[str, str]:
     """Parse one git ls-files --stage -z entry, preserving spaces in filenames."""
-    metadata, path = entry.split("\\t", 1)
+    metadata, path = entry.split("\t", 1)
     mode, object_id, stage = metadata.split(" ", 2)
     if not path or not mode.isdigit() or len(object_id) != 40 or not stage.isdigit():
         raise ValueError("invalid index entry")
@@ -72,7 +72,7 @@ def main() -> int:
                 continue
             entry = raw.decode("utf-8", errors="replace")
             try:
-                metadata, path = entry.split("\\t", 1)
+                metadata, path = entry.split("\t", 1)
                 mode, _object_id, _stage = metadata.split(" ", 2)
             except ValueError:
                 errors.append(f"Entrada git ls-files inválida: {entry!r}")

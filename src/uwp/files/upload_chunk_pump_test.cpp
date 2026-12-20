@@ -31,7 +31,8 @@ int main() {
   std::size_t polls = 0;
   check(pump_upload_chunk(chunk, reader, writer, committed,
         [&] { return ++polls == 3; }) == PumpResult::cancelled);
-  check(committed == 65536 && reads == before_reads + 2 && writes == before_writes + 1);
+  // Polls: before read 1, before write 1, then before read 2 (cancels there).
+  check(committed == 65536 && reads == before_reads + 1 && writes == before_writes + 1);
   // Cancellation between read and write must not write the just-read buffer.
   polls = 0;
   const auto writes_before = writes;
