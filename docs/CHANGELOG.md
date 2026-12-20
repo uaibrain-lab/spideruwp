@@ -690,3 +690,9 @@
 - Novos `scripts/make_synthetic_ppc_elf.py`, `scripts/recompile_pipeline.py` e `tests/test_recompile_pipeline.py`; teste CTest opcional `wos_synthetic_recomp_e2e`.
 - Workflow: job `xenon-toolchain-e2e`; jobs Windows/UWP corrigidos e CI todo verde (run 50689736543).
 - Documento `docs/RECOMP_PIPELINE.md`.
+
+
+## 2026-12-20 — primeira recompilação real e boot probe
+- Pipeline: limpa saídas antes do XenonRecomp; `--compile-check` paralelo; novo modo `boot-probe`.
+- Novos `scripts/gen_import_stubs.py` e `tools/boot_probe/` (host Linux, kernel mínimo com 20 imports, relatório de onde o boot para).
+- Host sintético e boot probe semeiam o FPSCR com `loadFromHost()`.

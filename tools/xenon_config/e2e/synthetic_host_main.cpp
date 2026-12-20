@@ -44,6 +44,9 @@ int main() {
   check(mapped > 2, "mappings present");
 
   PPCContext ctx{};
+  // Seed the cached MXCSR from the host. A zero csr would make the first
+  // enableFlushMode() write MXCSR with every FP exception unmasked (SIGFPE).
+  ctx.fpscr.loadFromHost();
 
   // 1. Entry point: li r3,0 ; addi r3,r3,40 ; addi r3,r3,2 ; blr
   _xstart(ctx, base);

@@ -227,6 +227,37 @@ def game(args) -> dict:
     return summary
 
 
+def boot_probe(args) -> dict:
+    """Link the private generated C++ with import stubs and run _xstart."""
+    tc = Toolchain(Path(args.toolchain).resolve())
+    xex = outside_repo(Path(args.xex), "XEX")
+    work = outside_repo(Path(args.work), "work dir")
+    check_xex(xex, args.sha256)
+    ppc = work / "ppc"
+    if not (ppc / "ppc_recomp_shared.h").is_file():
+        raise PipelineError("run the 'game' mode first: no generated code in " + str(ppc))
+    log = work / "pipeline.log"
+    stubs = work / "wos_import_stubs.cpp"
+    kernel = REPO / "tools" / "boot_probe" / "kernel_min.cpp"
+    run([sys.executable, REPO / "scripts" / "gen_import_stubs.py", ppc / "ppc_recomp_shared.h", stubs,
+         "--implemented", kernel], log)
+    build = work / "probe-build"
+    run(["cmake", "-S", REPO / "tools" / "boot_probe", "-B", build, "-G", "Ninja",
+         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS_RELEASE=-O1",
+         "-DCMAKE_C_COMPILER=clang", f"-DCMAKE_CXX_COMPILER={compiler()}",
+         f"-DWOS_XENONRECOMP_ROOT={tc.root / 'xenonrecomp'}", f"-DWOS_PPC_DIR={ppc}",
+         f"-DWOS_IMPORT_STUBS={stubs}"], log)
+    run(["cmake", "--build", build, "--parallel", str(args.jobs)], log)
+    result = subprocess.run([str(build / exe("wos_boot_probe")), str(xex), str(args.timeout)],
+                            capture_output=True, text=True, timeout=args.timeout + 60)
+    report = result.stdout + result.stderr
+    (work / "boot_probe.txt").write_text(report, encoding="utf-8")
+    outcome = next((line.strip("= ").strip() for line in report.splitlines()
+                    if line.startswith("=== WOS_BOOT_PROBE")), "no report")
+    return {"mode": "boot-probe", "exit_code": result.returncode, "outcome": outcome,
+            "report": str(work / "boot_probe.txt")}
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -241,9 +272,17 @@ def main(argv=None) -> int:
     g.add_argument("--sha256", default=KNOWN_SHA256, help="expected XEX SHA-256, or 'any'")
     g.add_argument("--compile-check", action="store_true", help="compile each generated unit")
     g.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="parallel compiles")
+    b = sub.add_parser("boot-probe", help="link generated code with import stubs and run _xstart (Linux)")
+    b.add_argument("--toolchain", required=True)
+    b.add_argument("--xex", required=True)
+    b.add_argument("--work", required=True, help="same work folder as the 'game' run")
+    b.add_argument("--sha256", default=KNOWN_SHA256)
+    b.add_argument("--timeout", type=int, default=20, help="seconds before the probe reports")
+    b.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args(argv)
     try:
-        summary = synthetic(args) if args.mode == "synthetic" else game(args)
+        modes = {"synthetic": synthetic, "game": game, "boot-probe": boot_probe}
+        summary = modes[args.mode](args)
     except (PipelineError, ValueError, OSError) as exc:
         print(f"PIPELINE_FAILED: {exc}", file=sys.stderr)
         return 1

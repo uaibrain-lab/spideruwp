@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MIT
+// wos_boot_probe: first boot attempt of the recompiled Web of Shadows code on
+// a Linux x64 host. Loads the operator's private XEX with XenonUtils into a
+// 4 GiB guest space, installs the XenonRecomp function table and calls
+// _xstart. Every kernel/XAM import is a logging stub (gen_import_stubs.py)
+// that returns 0, so this shows how far the game's own code runs and which
+// imports it needs first. It is NOT an emulator kernel, renders nothing and
+// is not a UWP or Xbox test.
+//
+//   wos_boot_probe <default.xex> [timeout_seconds=20] [import_budget=2000000]
+#include "ppc_recomp_shared.h"
+#include "wos_import_log.h"
+
+#include <file.h>
+#include <image.h>
+
+#include <dlfcn.h>
+#include <signal.h>
+#include <ucontext.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+constexpr unsigned kMaxOrder = 96;
+std::uint8_t* g_base = nullptr;
+std::uint64_t g_calls = 0;
+std::uint64_t g_budget = 2000000;
+std::vector<std::uint64_t> g_counts;
+unsigned g_order[kMaxOrder];
+unsigned g_order_len = 0;
+int g_last = -1;
+const char* g_impl_order[kMaxOrder];
+unsigned g_impl_len = 0;
+
+// Guest layout used by this probe (not the console's real memory map).
+constexpr std::uint32_t kStackTop = 0x70100000u;   // 1 MiB stack below
+constexpr std::uint32_t kPcr = 0x7F000000u;        // r13: zeroed 64 KiB block
+
+void out(const char* s) { (void)!write(2, s, std::strlen(s)); }
+
+void report(const char* why) {
+  char line[256];
+  std::snprintf(line, sizeof line, "\n=== WOS_BOOT_PROBE %s ===\nimport calls: %llu, distinct: %u\n",
+                why, static_cast<unsigned long long>(g_calls), g_order_len);
+  out(line);
+  if (g_last >= 0) {
+    std::snprintf(line, sizeof line, "last import: %s\n", kWosImportNames[g_last]);
+    out(line);
+  }
+  out("implemented imports used, in order:\n");
+  for (unsigned i = 0; i < g_impl_len; ++i) {
+    std::snprintf(line, sizeof line, "  - %s\n", g_impl_order[i]);
+    out(line);
+  }
+  out("stubbed imports reached, in order (calls):\n");
+  for (unsigned i = 0; i < g_order_len; ++i) {
+    std::snprintf(line, sizeof line, "  %2u. %s (%llu)\n", i + 1, kWosImportNames[g_order[i]],
+                  static_cast<unsigned long long>(g_counts[g_order[i]]));
+    out(line);
+  }
+}
+
+void on_signal(int sig, siginfo_t* info, void* uctx) {
+  char line[160];
+  if (sig == SIGALRM) {
+    report("TIMEOUT (still running: likely a wait loop on a stubbed import)");
+  } else {
+    const auto host = reinterpret_cast<std::uintptr_t>(info->si_addr);
+    const auto lo = reinterpret_cast<std::uintptr_t>(g_base);
+    if (host >= lo && host - lo < PPC_MEMORY_SIZE)
+      std::snprintf(line, sizeof line, "fault: signal %d at guest 0x%08llX\n", sig,
+                    static_cast<unsigned long long>(host - lo));
+    else if (sig == SIGFPE)
+      std::snprintf(line, sizeof line, "fault: SIGFPE at host %p (integer divide by zero in "
+                    "recompiled code; PowerPC divw does not trap)\n", info->si_addr);
+    else
+      std::snprintf(line, sizeof line, "fault: signal %d at host %p (unmapped call or host bug)\n",
+                    sig, info->si_addr);
+    out(line);
+    // Name the recompiled function (sub_XXXXXXXX = guest address) that faulted.
+    const auto* uc = static_cast<const ucontext_t*>(uctx);
+    Dl_info di{};
+    void* pc = reinterpret_cast<void*>(uc->uc_mcontext.gregs[REG_RIP]);
+    if (dladdr(pc, &di) && di.dli_sname) {
+      std::snprintf(line, sizeof line, "in host function %s\n", di.dli_sname);
+      out(line);
+    }
+    report("FAULT");
+  }
+  _exit(sig == SIGALRM ? 3 : 4);
+}
+
+}  // namespace
+
+void wos_kernel_trace(const char* name) {
+  for (unsigned i = 0; i < g_impl_len; ++i)
+    if (g_impl_order[i] == name) return;
+  if (g_impl_len < kMaxOrder) g_impl_order[g_impl_len++] = name;
+}
+
+void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr) {
+  char line[160];
+  std::snprintf(line, sizeof line, "fatal import %s(0x%08X) called from 0x%08llX\n", name, code, lr);
+  out(line);
+  report("GAME TOOK A FATAL PATH");
+  _exit(6);
+}
+
+void wos_import_called(unsigned index, PPCContext& ctx, unsigned char*) {
+  if (index < g_counts.size()) {
+    if (g_counts[index]++ == 0 && g_order_len < kMaxOrder) g_order[g_order_len++] = index;
+    g_last = static_cast<int>(index);
+  }
+  ctx.r3.u64 = 0;
+  if (++g_calls >= g_budget) {
+    report("IMPORT BUDGET EXHAUSTED");
+    _exit(5);
+  }
+}
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::fprintf(stderr, "usage: %s <default.xex> [timeout_s] [import_budget]\n", argv[0]);
+    return 2;
+  }
+  const unsigned timeout = argc > 2 ? static_cast<unsigned>(std::atoi(argv[2])) : 20u;
+  if (argc > 3) g_budget = std::strtoull(argv[3], nullptr, 10);
+  g_counts.assign(kWosImportCount, 0);
+
+  const std::vector<std::uint8_t> file = LoadFile(argv[1]);
+  if (file.size() < 4) { std::fprintf(stderr, "cannot read XEX\n"); return 1; }
+  const Image image = Image::ParseImage(file.data(), file.size());
+  if (!image.data || image.base != PPC_IMAGE_BASE || image.size > PPC_IMAGE_SIZE) {
+    std::fprintf(stderr, "image does not match the recompiled code (base 0x%zX size 0x%X)\n",
+                 image.base, image.size);
+    return 1;
+  }
+
+  // The function table lives right after the image, inside the 4 GiB space.
+  static_assert(PPC_IMAGE_BASE + PPC_IMAGE_SIZE + PPC_CODE_SIZE * 2 + 8 <= PPC_MEMORY_SIZE,
+                "function table must fit in guest space");
+  void* mem = mmap(nullptr, PPC_MEMORY_SIZE, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (mem == MAP_FAILED) { std::perror("mmap"); return 1; }
+  g_base = static_cast<std::uint8_t*>(mem);
+  std::memcpy(g_base + image.base, image.data.get(), image.size);
+
+  std::size_t mapped = 0;
+  for (const PPCFuncMapping* m = PPCFuncMappings; m->host; ++m, ++mapped)
+    PPC_LOOKUP_FUNC(g_base, m->guest) = m->host;
+
+  struct sigaction sa {};
+  sa.sa_sigaction = on_signal;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  static std::vector<std::uint8_t> alt(1 << 16);
+  stack_t ss{};
+  ss.ss_sp = alt.data();
+  ss.ss_size = alt.size();
+  sigaltstack(&ss, nullptr);
+  for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGALRM}) sigaction(s, &sa, nullptr);
+
+  std::fprintf(stderr, "image 0x%zX..0x%zX, entry 0x%zX, %zu functions, %u imports stubbed\n",
+               image.base, image.base + image.size, image.entry_point, mapped, kWosImportCount);
+
+  static PPCContext ctx{};
+  ctx.r1.u64 = kStackTop - 0x100;
+  ctx.r13.u64 = kPcr;
+  // Seed the cached MXCSR from the host. A zero csr would make the first
+  // enableFlushMode() write MXCSR with every FP exception unmasked (SIGFPE).
+  ctx.fpscr.loadFromHost();
+  alarm(timeout);
+  _xstart(ctx, g_base);
+  alarm(0);
+  report("_xstart RETURNED");
+  return 0;
+}

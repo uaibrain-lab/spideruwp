@@ -1,6 +1,6 @@
 # STATE — Spider-Man: Web of Shadows UWP
 Última atualização: 2026-12-20
-Status geral: **TOOLCHAIN DE RECOMPILAÇÃO COMPROVADA COM CÓDIGO SINTÉTICO; NENHUM PORT UWP VALIDADO**. G0 em andamento: falta rodar o pipeline na cópia real. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
+Status geral: **JOGO RECOMPILADO, COMPILADO E LIGADO NO LINUX x64; BOOT CHEGA À INICIALIZAÇÃO DA GPU COM KERNEL MÍNIMO; NENHUM PORT UWP VALIDADO**. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
 
 ## Achados concretos
 - Repositório privado `uaibrain-lab/spideruwp` existe em `main`; docs de bootstrap em andamento.
@@ -797,3 +797,11 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - **CI verde pela primeira vez (run 50689736543, 20/12):** os 8 jobs passaram, inclusive Windows MSVC (44 testes), host UWP x64, launcher UWP XAML e `xenon-toolchain-e2e`. Correções: C++17 global, `windows.h` antes de `bcrypt.h`, teste de staging que apagava arquivo aberto, runner `windows-2022` e `-D` entre aspas no PowerShell, `collection.h` no launcher. Compilar no runner não é teste no Xbox.
 - **Não executado:** o modo `game` contra o `default.xex` real (cópia privada ausente neste ambiente), compilação/ligação do C++ do jogo, imports do kernel, UWP e Xbox. G0–G6 não promovidos.
 - Próximo: rodar `recompile_pipeline.py game --compile-check` na cópia legítima e registrar o resumo; depois setjmp/longjmp, jump tables e camada de imports.
+
+
+## 2026-12-20 — recompilação real e primeiro boot (Linux x64)
+- O usuário enviou a cópia própria do `default.xex` (mesmo SHA-256 verificado). Nada dela, nem do C++ gerado, foi para o Git.
+- 79.140 funções / 310 arquivos C++ gerados; **todos compilam**; o executável **liga** com stubs dos 214 imports; `_xstart` roda até inicializar a GPU (detalhes em RECOMP_PIPELINE.md).
+- Corrigido no pipeline: o XenonRecomp não regrava arquivos iguais, então a checagem de "arquivo antigo" acusava tudo numa segunda execução; agora a pasta de saída é limpa antes.
+- Corrigido no host: `ctx.fpscr.loadFromHost()` antes do `_xstart` (sem isso, SIGFPE).
+- Gate G1 (build x64) atingido **no Linux, sem kernel real**; G1 no Windows, G2–G6 não iniciados.

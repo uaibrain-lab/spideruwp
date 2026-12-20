@@ -114,3 +114,23 @@ class SyntheticElfTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImportStubTests(unittest.TestCase):
+    def test_names_and_skip(self):
+        import gen_import_stubs as gen
+        header = "\n".join([
+            "PPC_EXTERN_FUNC(sub_82000000);",
+            "PPC_EXTERN_FUNC(__imp__NtClose);",
+            "PPC_EXTERN_FUNC(__imp__KeTlsAlloc);",
+            "PPC_EXTERN_FUNC(__imp__NtClose);",
+        ])
+        self.assertEqual(gen.import_names(header), ["NtClose", "KeTlsAlloc"])
+        with tempfile.TemporaryDirectory() as temp:
+            impl = Path(temp) / "k.cpp"
+            impl.write_text("WOS_IMPORT(KeTlsAlloc) { }\n")
+            self.assertEqual(gen.implemented_names([impl]), {"KeTlsAlloc"})
+        text = gen.render(["NtClose"])
+        self.assertIn("PPC_FUNC(__imp__NtClose) { wos_import_called(0, ctx, base); }", text)
+        self.assertNotIn("PPC_FUNC_IMPL", text)  # imports have C++ linkage
+        self.assertIn("kWosImportCount = 1", text)

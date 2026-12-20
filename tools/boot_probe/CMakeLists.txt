@@ -1,0 +1,43 @@
+# Private boot probe. Builds the operator's generated C++ (never committed)
+# with logging import stubs and links XenonUtils to load the XEX.
+#
+#   python scripts/gen_import_stubs.py <work>/ppc/ppc_recomp_shared.h <work>/wos_import_stubs.cpp \
+#       --implemented tools/boot_probe/kernel_min.cpp
+#   cmake -S tools/boot_probe -B <work>/probe-build -G Ninja \
+#         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+#         -DWOS_XENONRECOMP_ROOT=<toolchain>/xenonrecomp -DWOS_PPC_DIR=<work>/ppc \
+#         -DWOS_IMPORT_STUBS=<work>/wos_import_stubs.cpp
+cmake_minimum_required(VERSION 3.20)
+project(wos_boot_probe LANGUAGES C CXX)
+
+set(WOS_XENONRECOMP_ROOT "" CACHE PATH "Pinned XenonRecomp checkout")
+set(WOS_PPC_DIR "" CACHE PATH "Private XenonRecomp output folder")
+set(WOS_IMPORT_STUBS "" CACHE FILEPATH "Generated import stub file")
+foreach(var WOS_XENONRECOMP_ROOT WOS_PPC_DIR WOS_IMPORT_STUBS)
+  if(NOT EXISTS "${${var}}")
+    message(FATAL_ERROR "${var} is required")
+  endif()
+endforeach()
+get_filename_component(_repo "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+foreach(path "${WOS_PPC_DIR}" "${WOS_IMPORT_STUBS}")
+  get_filename_component(_abs "${path}" ABSOLUTE)
+  string(FIND "${_abs}/" "${_repo}/" _inside)
+  if(_inside EQUAL 0)
+    message(FATAL_ERROR "Generated game code must stay outside the repository: ${_abs}")
+  endif()
+endforeach()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_subdirectory("${WOS_XENONRECOMP_ROOT}" xenonrecomp EXCLUDE_FROM_ALL)
+
+file(GLOB WOS_PPC_SOURCES "${WOS_PPC_DIR}/ppc_recomp.*.cpp")
+add_library(wos_ppc STATIC ${WOS_PPC_SOURCES} "${WOS_PPC_DIR}/ppc_func_mapping.cpp")
+target_include_directories(wos_ppc PUBLIC "${WOS_PPC_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}"
+                           "${WOS_XENONRECOMP_ROOT}/thirdparty/simde")
+target_compile_options(wos_ppc PUBLIC -march=x86-64-v3 -Wno-unused-label -Wno-unused-variable)
+
+add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp "${WOS_IMPORT_STUBS}")
+target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils ${CMAKE_DL_LIBS})
+# Export symbols so the fault handler can name the recompiled function.
+set_target_properties(wos_boot_probe PROPERTIES ENABLE_EXPORTS ON)

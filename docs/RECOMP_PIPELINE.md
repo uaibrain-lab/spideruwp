@@ -22,10 +22,28 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   Saída: `SYNTHETIC_RECOMP_E2E_OK mappings=238`. Registrado no CTest como
   `wos_synthetic_recomp_e2e` quando `-DWOS_XENON_TOOLCHAIN_DIR` é passado.
 
+## Execução na cópia real (2026-12-20, mídia do usuário, SHA-256 3183f0be…479c)
+- `game`: XenonUtils carregou o XEX (base 0x82000000, entrada 0x82B15E38); as 8
+  funções auxiliares foram achadas **uma vez cada**; XenonAnalyse achou 498 jump
+  tables; XenonRecomp gerou **79.140 funções em 310 arquivos C++ (188 MB)** em
+  ~13 s. `--compile-check`: **os 310 compilam** com clang 18 -O1 (3 min, 4 núcleos).
+- Avisos do XenonRecomp: 123 switches pulam para fora da função (limites de
+  função errados, precisam de `functions = [...]` no TOML) e 265 instruções não
+  reconhecidas em 258 endereços, que hoje **somem do código gerado** — principalmente
+  `vrfip128` (145), `vcmpgtsw.` (39), `bso` (23), `vcmpgtsh` (18).
+- `boot-probe`: o C++ gerado **liga** com stubs para os 214 imports e o `_xstart`
+  roda. Com 20 imports mínimos em `tools/boot_probe/kernel_min.cpp` (memória
+  virtual/física, TLS, tempo, estatísticas), o jogo passa pela inicialização do
+  CRT, abre um arquivo (NtCreateFile/NtReadFile), cria 7 threads, cria eventos e
+  mutex, consulta o modo de vídeo e **inicializa a GPU** (VdInitializeEngines,
+  VdInitializeRingBuffer...), depois fica esperando (as threads stubadas nunca
+  rodam). Isso é Linux x64, sem renderização, sem UWP e sem Xbox.
+- Achado de integração: o host precisa chamar `ctx.fpscr.loadFromHost()` antes do
+  `_xstart`; com `csr` zerado o primeiro `enableFlushMode()` desmascara todas as
+  exceções de ponto flutuante e o processo morre com SIGFPE.
+
 ## O que NÃO está comprovado
-- Nada foi rodado contra o `default.xex` real nesta rodada: a cópia privada não
-  está neste ambiente. Compatibilidade da mídia com XenonUtils, unicidade das
-  8 funções no binário real e qualidade das jump tables continuam pendentes.
+- O comportamento das instruções não reconhecidas e dos 123 switches.
 - `longjmp_address`/`setjmp_address` não são detectados; o TOML sai sem eles.
 - O C++ gerado do jogo não foi compilado nem ligado; não existe camada de
   kernel/xam (imports) que permita executá-lo. Sem UWP, D3D12 ou Xbox.
@@ -55,11 +73,23 @@ O modo `game`:
    unidades que falharem;
 7. grava `pipeline_summary.json` e `pipeline.log` na pasta privada.
 
+## Boot probe
+```bash
+python3 scripts/recompile_pipeline.py boot-probe --toolchain ~/wos-toolchain \
+    --xex /privado/default.xex --work /privado/wos-work
+```
+Gera stubs (`scripts/gen_import_stubs.py`), compila `tools/boot_probe/` com o C++
+privado e grava `boot_probe.txt` na pasta privada: imports implementados usados,
+imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fatal
+como KeBugCheck).
+
 ## Próximos passos técnicos
-1. Rodar o modo `game` com a cópia legítima do usuário e registrar o resumo
-   (sem publicar bytes, TOML com endereços do jogo ou C++ gerado).
-2. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33
+1. Threads e eventos de verdade (ExCreateThread, NtWaitForSingleObjectEx,
+   NtSetEvent...) e o sistema de arquivos do jogo (NtCreateFile/NtReadFile sobre a
+   pasta privada), para o boot passar da espera atual.
+2. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.) e
+   corrigir limites de função dos 123 switches.
+3. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33
    switches com fluxo incorreto).
-3. Começar a camada de imports (319 de xboxkrnl, 120 de xam) sobre
-   `runtime/import_resolver.h` e `runtime/guest_memory.hpp`, até o `_xstart`
-   ligar e rodar no Windows x64; depois host UWP e Series S.
+4. Levar a camada de imports para Windows x64 e depois para o host UWP; a GPU
+   (Vd*/Xenos → D3D12) é o maior bloco depois disso.
