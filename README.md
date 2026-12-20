@@ -21,6 +21,8 @@ Projeto independente para investigar um port de **Spider-Man: Web of Shadows (20
 - Arquivos do jogo fornecidos separadamente pelo usuário a partir de origem legítima; validar Title ID 41560815 e versão antes de qualquer tentativa.
 - Não prometer que D3D12 no Windows equivale a compatibilidade UWP; o orçamento de memória é restrito.
 
+**Recompilação (20/12/2026):** toolchain XenonRecomp fixada compila e o pipeline foi comprovado ponta a ponta com código sintético; falta rodar na cópia real. Ver [docs/RECOMP_PIPELINE.md](docs/RECOMP_PIPELINE.md).
+
 Leia [docs/STATE.md](docs/STATE.md), [docs/ROADMAP.md](docs/ROADMAP.md) e [docs/SOURCES.md](docs/SOURCES.md) antes de modificar. Este projeto é **independente** de `uaibrain-lab/gtauwp`.
 
 ## Analisar uma cópia local de Xbox 360 (sem importar o jogo para Git)

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Cross-platform XenonRecomp pipeline for Spider-Man: Web of Shadows.
+
+Two modes, both writing ONLY to a work folder outside the repository:
+
+  synthetic  Proves the toolchain end to end with a generated ELF that holds
+             no game code: wos_config_gen -> XenonAnalyse -> XenonRecomp ->
+             host compile -> run (expects SYNTHETIC_RECOMP_E2E_OK).
+
+  game       Runs on the operator's own legal copy: checks the XEX (Title ID,
+             and SHA-256 when given), writes the TOML with wos_config_gen
+             (applying an optional XEXP), runs XenonAnalyse on the image that
+             will be recompiled, runs XenonRecomp, verifies that fresh C++ was
+             produced and, with --compile-check, compiles every generated
+             translation unit to an object file. It does not link or run the
+             game; that needs the kernel/runtime layer (gate G1).
+
+Generated C++ is derived from the game and must never be committed.
+
+Examples:
+  python scripts/recompile_pipeline.py synthetic --toolchain /tmp/tc
+  python scripts/recompile_pipeline.py game --toolchain /tmp/tc \
+      --xex /privado/default.xex --work /privado/wos-work --compile-check
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+from inspect_xex_metadata import inspect_xex  # noqa: E402
+
+TITLE_ID = "41560815"
+# Revision inspected privately on 2026-11-19..22 (see docs/STATE.md). Other
+# revisions may work but must be confirmed explicitly with --sha256 any.
+KNOWN_SHA256 = "3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c"
+REQUIRED_OUTPUTS = ("ppc_config.h", "ppc_context.h", "ppc_recomp_shared.h", "ppc_func_mapping.cpp")
+
+
+class PipelineError(RuntimeError):
+    pass
+
+
+def outside_repo(path: Path, what: str) -> Path:
+    resolved = path.resolve()
+    if resolved == REPO or REPO in resolved.parents:
+        raise PipelineError(f"{what} must be outside the repository: {resolved}")
+    return resolved
+
+
+class Toolchain:
+    def __init__(self, root: Path):
+        build = root / "build"
+        self.root = root
+        self.analyse = build / "xenonrecomp" / "XenonAnalyse" / exe("XenonAnalyse")
+        self.recomp = build / "xenonrecomp" / "XenonRecomp" / exe("XenonRecomp")
+        self.config_gen = build / exe("wos_config_gen")
+        self.context_header = root / "xenonrecomp" / "XenonUtils" / "ppc_context.h"
+        self.simde = root / "xenonrecomp" / "thirdparty" / "simde"
+        missing = [p for p in (self.analyse, self.recomp, self.config_gen, self.context_header) if not p.exists()]
+        if missing:
+            raise PipelineError(
+                "toolchain incomplete (run scripts/build_xenon_toolchain.sh): "
+                + ", ".join(str(p) for p in missing))
+
+
+def exe(name: str) -> str:
+    return name + (".exe" if os.name == "nt" else "")
+
+
+def run(cmd, log: Path, cwd: Path = None):
+    """Run a tool, keep its output in a private log and fail on any non-zero
+    exit, including crashes (XenonRecomp segfaults on some bad inputs)."""
+    with log.open("ab") as handle:
+        handle.write(("$ " + " ".join(map(str, cmd)) + "\n").encode())
+        handle.flush()
+        result = subprocess.run([str(c) for c in cmd], cwd=cwd, stdout=handle, stderr=subprocess.STDOUT)
+    if result.returncode != 0:
+        raise PipelineError(f"{Path(str(cmd[0])).name} failed with exit code {result.returncode}; see {log}")
+
+
+def snapshot(directory: Path):
+    return {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in directory.glob("*") if p.is_file()}
+
+
+def require_fresh_output(ppc: Path, before: dict, started_ns: int):
+    for name in REQUIRED_OUTPUTS:
+        if not (ppc / name).is_file():
+            raise PipelineError(f"XenonRecomp produced no {name}")
+    units = sorted(ppc.glob("ppc_recomp.*.cpp"))
+    if not units:
+        raise PipelineError("XenonRecomp produced no ppc_recomp.*.cpp")
+    stale = [p.name for p in units if p.stat().st_mtime_ns < started_ns and before.get(p.name) == (p.stat().st_size, p.stat().st_mtime_ns)]
+    if stale:
+        raise PipelineError("stale generated files from an earlier run: " + ", ".join(stale[:5]))
+    return units
+
+
+def compiler() -> str:
+    for candidate in (os.environ.get("CXX"), "clang++", "clang++-18", "clang-cl"):
+        if candidate and shutil.which(candidate):
+            return candidate
+    raise PipelineError("clang++ not found (generated code needs Clang)")
+
+
+def compile_flags(tc: Toolchain, ppc: Path):
+    return ["-std=c++20", "-O1", "-march=x86-64-v3", "-Wno-unused-label", "-Wno-unused-variable",
+            "-I", str(ppc), "-I", str(tc.simde)]
+
+
+def write_switch_placeholder(path: Path):
+    # Overwritten by XenonAnalyse; exists first so the TOML path is valid.
+    path.write_text("# placeholder, replaced by XenonAnalyse\n", encoding="utf-8")
+
+
+def synthetic(args) -> dict:
+    tc = Toolchain(Path(args.toolchain).resolve())
+    work = outside_repo(Path(args.work or (tc.root / "synthetic-e2e")), "work dir")
+    if work.exists():
+        shutil.rmtree(work)
+    ppc = work / "ppc"
+    ppc.mkdir(parents=True)
+    log = work / "pipeline.log"
+    elf = work / "synthetic.elf"
+    run([sys.executable, REPO / "scripts" / "make_synthetic_ppc_elf.py", elf], log)
+    switch = work / "switch_tables.toml"
+    run([tc.analyse, elf, switch], log)
+    toml = work / "synthetic.toml"
+    run([tc.config_gen, "--xex", elf, "--ppc-out", ppc, "--switch-tables", switch, "--out", toml], log)
+    started = time.time_ns()
+    run([tc.recomp, toml, tc.context_header], log)
+    units = require_fresh_output(ppc, {}, started)
+    host = work / exe("synthetic_host")
+    run([compiler(), *compile_flags(tc, ppc), *units, ppc / "ppc_func_mapping.cpp",
+         REPO / "tools" / "xenon_config" / "e2e" / "synthetic_host_main.cpp", "-o", host], log)
+    out = subprocess.run([str(host)], capture_output=True, text=True)
+    if out.returncode != 0 or "SYNTHETIC_RECOMP_E2E_OK" not in out.stdout:
+        raise PipelineError(f"synthetic host failed: {out.stdout}{out.stderr}")
+    return {"mode": "synthetic", "result": out.stdout.strip(), "units": len(units), "work": str(work)}
+
+
+def check_xex(path: Path, expected_sha256: str) -> dict:
+    meta = inspect_xex(path)
+    if meta["title_id"] != TITLE_ID:
+        raise PipelineError(f"Title ID {meta['title_id']} is not Web of Shadows ({TITLE_ID})")
+    if expected_sha256 != "any" and meta["sha256"].lower() != expected_sha256.lower():
+        raise PipelineError(
+            "XEX SHA-256 differs from the verified revision; pass --sha256 any to accept "
+            f"another revision knowingly (got {meta['sha256']})")
+    return meta
+
+
+def game(args) -> dict:
+    tc = Toolchain(Path(args.toolchain).resolve())
+    xex = outside_repo(Path(args.xex), "XEX")
+    xexp = outside_repo(Path(args.xexp), "XEXP") if args.xexp else None
+    work = outside_repo(Path(args.work), "work dir")
+    meta = check_xex(xex, args.sha256)
+    ppc = work / "ppc"
+    ppc.mkdir(parents=True, exist_ok=True)
+    log = work / "pipeline.log"
+    switch = work / "wos_switch_tables.toml"
+    toml = work / "wos.toml"
+    write_switch_placeholder(switch)
+
+    gen = [tc.config_gen, "--xex", xex, "--ppc-out", ppc, "--switch-tables", switch, "--out", toml]
+    patched = None
+    if xexp:
+        patched = work / "default_patched.xex"
+        gen += ["--xexp", xexp, "--patched", patched]
+    run(gen, log)
+
+    # Jump tables must come from the image that is actually recompiled.
+    analysed = patched or xex
+    run([tc.analyse, analysed, switch], log)
+
+    before = snapshot(ppc)
+    started = time.time_ns()
+    run([tc.recomp, toml, tc.context_header], log)
+    units = require_fresh_output(ppc, before, started)
+
+    summary = {
+        "mode": "game", "title_id": meta["title_id"], "media_id": meta["media_id"],
+        "xex_sha256": meta["sha256"], "xexp": bool(xexp), "units": len(units),
+        "generated_bytes": sum(p.stat().st_size for p in units),
+        "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
+        "work": str(work), "compiled": False,
+    }
+    if args.compile_check:
+        objs = work / "obj"
+        objs.mkdir(exist_ok=True)
+        cxx = compiler()
+        flags = compile_flags(tc, ppc)
+        failures = []
+        for unit in units:
+            result = subprocess.run([cxx, *flags, "-c", str(unit), "-o", str(objs / (unit.stem + ".o"))],
+                                    capture_output=True, text=True)
+            if result.returncode != 0:
+                failures.append(unit.name)
+                with log.open("a", encoding="utf-8") as handle:
+                    handle.write(f"compile {unit.name}:\n{result.stderr}\n")
+        summary["compiled"] = not failures
+        summary["compile_failures"] = failures
+        if failures:
+            raise PipelineError(f"{len(failures)} generated units failed to compile; see {log}")
+    (work / "pipeline_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="mode", required=True)
+    s = sub.add_parser("synthetic", help="toolchain proof with synthetic code only")
+    s.add_argument("--toolchain", required=True, help="work dir of build_xenon_toolchain.sh")
+    s.add_argument("--work", help="output folder (default <toolchain>/synthetic-e2e)")
+    g = sub.add_parser("game", help="run on the operator's private copy")
+    g.add_argument("--toolchain", required=True)
+    g.add_argument("--xex", required=True, help="private default.xex, outside Git")
+    g.add_argument("--xexp", help="optional title update default.xexp")
+    g.add_argument("--work", required=True, help="private output folder, outside Git")
+    g.add_argument("--sha256", default=KNOWN_SHA256, help="expected XEX SHA-256, or 'any'")
+    g.add_argument("--compile-check", action="store_true", help="compile each generated unit")
+    args = parser.parse_args(argv)
+    try:
+        summary = synthetic(args) if args.mode == "synthetic" else game(args)
+    except (PipelineError, ValueError, OSError) as exc:
+        print(f"PIPELINE_FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(summary, indent=2))
+    print("PIPELINE_OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

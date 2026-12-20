@@ -92,3 +92,18 @@ jobs:
       - name: Compile UWP XAML launcher x64
         run: cmake --build build-launcher --config Release --target wos_uwp_launcher --parallel 2
       # Compiling with the public SDK does not demonstrate Xbox deployment or game boot.
+
+  xenon-toolchain-e2e:
+    name: XenonRecomp toolchain + synthetic recompilation (no game files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build pinned XenonAnalyse, XenonRecomp and wos_config_gen
+        run: CC=clang-18 CXX=clang++-18 scripts/build_xenon_toolchain.sh "$RUNNER_TEMP/xenon"
+      - name: Synthetic end-to-end recompilation and execution
+        run: CXX=clang++-18 python scripts/recompile_pipeline.py synthetic --toolchain "$RUNNER_TEMP/xenon"

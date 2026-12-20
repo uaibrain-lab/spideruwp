@@ -1,6 +1,6 @@
 # STATE — Spider-Man: Web of Shadows UWP
-Última atualização: 2026-11-18
-Status geral: **PESQUISA E PREPARAÇÃO; NENHUM PORT UWP VALIDADO**. G0 iniciada, não concluída.
+Última atualização: 2026-12-20
+Status geral: **TOOLCHAIN DE RECOMPILAÇÃO COMPROVADA COM CÓDIGO SINTÉTICO; NENHUM PORT UWP VALIDADO**. G0 em andamento: falta rodar o pipeline na cópia real. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
 
 ## Achados concretos
 - Repositório privado `uaibrain-lab/spideruwp` existe em `main`; docs de bootstrap em andamento.
@@ -786,3 +786,13 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - A arquitetura desejada passou a ser **launcher universal separado**, com biblioteca, gerenciador de arquivos, Portal LAN e catálogo de compatibilidade compartilhados. Este repositório mantém somente dados/adaptadores específicos do jogo; evitar ampliar a UI duplicada daqui em diante.
 - Atualização do catálogo pode ser por dados assinados/verificados; atualização do pacote UWP não deve ser anunciada como automática até comprovar uma API de instalação autorizada no Xbox Developer Mode.
 - Evidência: manifesto publicado no GitHub; **nenhum build, CTest, instalação, gameplay ou teste no console executado nesta rodada**. Próximo: contrato de integração versionado, testes de schema e launcher central quando houver repositório próprio autorizado.
+
+
+## 2026-12-20 — toolchain XenonRecomp compilada e pipeline ponta a ponta (sintético)
+- **Primeira execução real das suítes locais:** havia 3 defeitos. `verify_repo.py` dividia as linhas do `git ls-files` por `\\t` literal e rejeitava todos os arquivos; a fixture de sobreposição do `inspect_xex_metadata` sobrescrevia a própria entrada; `upload_chunk_pump_test` esperava uma leitura a mais do que o contrato. Corrigidos. Resultado: 57 testes Python OK; CTest 42/42 em Debug e Release (GCC 13), 41/41 com ASan+UBSan.
+- **CI nunca executou nada:** as anotações dos jobs dizem que não iniciaram por falha de pagamento/limite de gastos da conta GitHub. Isso explica as falhas "sem steps" registradas desde 18/11. Só o dono da conta resolve.
+- XenonRecomp fixado em `ddd128b` (submódulos conferidos por SHA) compilado com clang 18 por `scripts/build_xenon_toolchain.sh`, fora do repo.
+- `tools/xenon_config/wos_config_gen`: detecção automática das 8 funções auxiliares de registradores, emissão do TOML `[main]` e aplicação de XEXP. Testes sintéticos `wos_ppc_helper_scan` e `wos_xenon_toml` (o teste achou e corrigiu um erro de limite no fim da região).
+- `scripts/recompile_pipeline.py synthetic`: ELF PowerPC sintético recompilado pelo XenonRecomp, compilado e **executado** no host Linux x64 (`SYNTHETIC_RECOMP_E2E_OK mappings=238`), incluindo save/restore de GPR/FPR pela memória guest e chamada indireta. Achado: o XenonRecomp fixado dá segfault sem seção `.pdata`; o pipeline trata crash como falha.
+- **Não executado:** o modo `game` contra o `default.xex` real (cópia privada ausente neste ambiente), compilação/ligação do C++ do jogo, imports do kernel, UWP e Xbox. G0–G6 não promovidos.
+- Próximo: rodar `recompile_pipeline.py game --compile-check` na cópia legítima e registrar o resumo; depois setjmp/longjmp, jump tables e camada de imports.

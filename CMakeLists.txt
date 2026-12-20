@@ -540,3 +540,28 @@ if(BUILD_TESTING)
   target_include_directories(test_win32_device_alias PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/uwp/files")
   add_test(NAME win32_device_alias COMMAND test_win32_device_alias)
 endif()
+
+# XenonRecomp configuration helpers (portable, synthetic data only).
+if(BUILD_TESTING)
+  foreach(name IN ITEMS ppc_helper_scan xenon_toml)
+    add_executable(wos_${name}_test tools/xenon_config/${name}_test.cpp)
+    target_compile_features(wos_${name}_test PRIVATE cxx_std_17)
+    if(MSVC)
+      target_compile_options(wos_${name}_test PRIVATE /W4 /WX)
+    else()
+      target_compile_options(wos_${name}_test PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME wos_${name} COMMAND wos_${name}_test)
+  endforeach()
+endif()
+
+# Optional end-to-end proof of the recompilation toolchain on synthetic code.
+# Point it at the work dir of scripts/build_xenon_toolchain.sh.
+set(WOS_XENON_TOOLCHAIN_DIR "" CACHE PATH "Work dir of build_xenon_toolchain.sh")
+if(BUILD_TESTING AND WOS_XENON_TOOLCHAIN_DIR)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  add_test(NAME wos_synthetic_recomp_e2e
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/recompile_pipeline.py
+                   synthetic --toolchain ${WOS_XENON_TOOLCHAIN_DIR})
+  set_tests_properties(wos_synthetic_recomp_e2e PROPERTIES PASS_REGULAR_EXPRESSION "PIPELINE_OK")
+endif()

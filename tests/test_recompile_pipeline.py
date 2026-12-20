@@ -1,0 +1,108 @@
+import os
+import struct
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import make_synthetic_ppc_elf as elfgen  # noqa: E402
+import recompile_pipeline as pipe  # noqa: E402
+
+
+def fake_xex(path: Path, title_id: str):
+    blob = bytearray(88)
+    blob[:4] = b"XEX2"
+    struct.pack_into(">I", blob, 20, 1)
+    struct.pack_into(">II", blob, 24, 0x00040006, 64)
+    blob[64:68] = bytes.fromhex("638BF87A")
+    blob[76:80] = bytes.fromhex(title_id)
+    path.write_bytes(bytes(blob))
+
+
+class GuardTests(unittest.TestCase):
+    def test_paths_inside_repo_rejected(self):
+        with self.assertRaises(pipe.PipelineError):
+            pipe.outside_repo(ROOT / "work", "work dir")
+        with self.assertRaises(pipe.PipelineError):
+            pipe.outside_repo(ROOT, "work dir")
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(pipe.outside_repo(Path(temp), "work dir"), Path(temp).resolve())
+
+    def test_title_and_hash_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            other = Path(temp) / "other.xex"
+            fake_xex(other, "4D5307E6")
+            with self.assertRaisesRegex(pipe.PipelineError, "not Web of Shadows"):
+                pipe.check_xex(other, "any")
+            wos = Path(temp) / "wos.xex"
+            fake_xex(wos, pipe.TITLE_ID)
+            with self.assertRaisesRegex(pipe.PipelineError, "SHA-256 differs"):
+                pipe.check_xex(wos, pipe.KNOWN_SHA256)
+            self.assertEqual(pipe.check_xex(wos, "any")["title_id"], pipe.TITLE_ID)
+
+    def test_tool_failure_and_crash_are_errors(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "log.txt"
+            pipe.run([sys.executable, "-c", "print('ok')"], log)
+            with self.assertRaisesRegex(pipe.PipelineError, "exit code 3"):
+                pipe.run([sys.executable, "-c", "import sys; sys.exit(3)"], log)
+            if os.name != "nt":
+                with self.assertRaisesRegex(pipe.PipelineError, "exit code -11"):
+                    pipe.run([sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGSEGV)"], log)
+            self.assertIn("$ ", log.read_text())
+
+    def test_fresh_output_required(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            with self.assertRaisesRegex(pipe.PipelineError, "no ppc_config.h"):
+                pipe.require_fresh_output(ppc, {}, 0)
+            for name in pipe.REQUIRED_OUTPUTS:
+                (ppc / name).write_text("x")
+            with self.assertRaisesRegex(pipe.PipelineError, "no ppc_recomp"):
+                pipe.require_fresh_output(ppc, {}, 0)
+            unit = ppc / "ppc_recomp.0.cpp"
+            unit.write_text("old")
+            before = pipe.snapshot(ppc)
+            with self.assertRaisesRegex(pipe.PipelineError, "stale"):
+                pipe.require_fresh_output(ppc, before, time.time_ns() + 10**12)
+            unit.write_text("new contents")
+            self.assertEqual(len(pipe.require_fresh_output(ppc, before, 0)), 1)
+
+    def test_incomplete_toolchain(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(pipe.PipelineError, "toolchain incomplete"):
+                pipe.Toolchain(Path(temp))
+
+
+class SyntheticElfTests(unittest.TestCase):
+    def test_layout(self):
+        data, symbols = elfgen.build_elf()
+        self.assertEqual(data[:6], b"\x7fELF\x01\x02")  # ELF32, big-endian
+        self.assertEqual(struct.unpack_from(">H", data, 18)[0], 20)  # EM_PPC
+        self.assertEqual(struct.unpack_from(">I", data, 24)[0], symbols["_start"])
+        self.assertEqual(symbols["_start"], elfgen.BASE)
+        for key in ("restgprlr_14_address", "savegprlr_14_address", "restfpr_14_address",
+                    "savefpr_14_address", "restvmx_14_address", "savevmx_14_address",
+                    "restvmx_64_address", "savevmx_64_address"):
+            self.assertEqual(symbols[key] % 4, 0)
+        self.assertIn(b".pdata", data)
+        self.assertEqual(elfgen.build_elf()[0], data)  # deterministic
+
+    def test_documented_first_words(self):
+        # Byte patterns documented in the upstream XenonRecomp README.
+        self.assertEqual(elfgen.gpr(False)[0], 0xE9C1FF68)
+        self.assertEqual(elfgen.gpr(True)[0], 0xF9C1FF68)
+        self.assertEqual(elfgen.fpr(False)[0], 0xC9CCFF70)
+        self.assertEqual(elfgen.fpr(True)[0], 0xD9CCFF70)
+        self.assertEqual(elfgen.vmx14(False)[:2], [0x3960FEE0, 0x7DCB60CE])
+        self.assertEqual(elfgen.vmx14(True)[:2], [0x3960FEE0, 0x7DCB61CE])
+        self.assertEqual(elfgen.vmx64(False)[:2], [0x3960FC00, 0x100B60CB])
+        self.assertEqual(elfgen.vmx64(True)[:2], [0x3960FC00, 0x100B61CB])
+
+
+if __name__ == "__main__":
+    unittest.main()

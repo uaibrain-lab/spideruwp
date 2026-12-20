@@ -681,3 +681,12 @@
 - A arquitetura desejada passou a ser **launcher universal separado**, com biblioteca, gerenciador de arquivos, Portal LAN e catálogo de compatibilidade compartilhados. Este repositório mantém somente dados/adaptadores específicos do jogo; evitar ampliar a UI duplicada daqui em diante.
 - Atualização do catálogo pode ser por dados assinados/verificados; atualização do pacote UWP não deve ser anunciada como automática até comprovar uma API de instalação autorizada no Xbox Developer Mode.
 - Evidência: manifesto publicado no GitHub; **nenhum build, CTest, instalação, gameplay ou teste no console executado nesta rodada**. Próximo: contrato de integração versionado, testes de schema e launcher central quando houver repositório próprio autorizado.
+
+
+## 2026-12-20 — toolchain e pipeline de recompilação
+- Corrigidos `scripts/verify_repo.py` (tab literal), fixture de `test_inspect_xex_metadata.py` e expectativa de `upload_chunk_pump_test.cpp`; suítes locais passam pela primeira vez.
+- Novo `scripts/build_xenon_toolchain.sh` (XenonRecomp `ddd128b` fixado, clang 18).
+- Novo `tools/xenon_config/` (`wos_config_gen`, scanner das funções auxiliares, emissor TOML e testes).
+- Novos `scripts/make_synthetic_ppc_elf.py`, `scripts/recompile_pipeline.py` e `tests/test_recompile_pipeline.py`; teste CTest opcional `wos_synthetic_recomp_e2e`.
+- Workflow: job `xenon-toolchain-e2e` (só roda quando a cobrança do GitHub Actions for regularizada).
+- Documento `docs/RECOMP_PIPELINE.md`.
