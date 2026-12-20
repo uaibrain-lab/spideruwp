@@ -10,7 +10,8 @@ int main() {
   const fs::path root = fs::temp_directory_path() / "uwp_staging_test_fixture";
   fs::create_directories(root);
   const fs::path stage = root / "test.part";
-  fs::remove(stage);
+  std::error_code stale;
+  fs::remove(stage, stale);
   uwp_files::UploadSession session(u"fixture.bin", 6);
   {
     uwp_files::StagingFile writer(session, stage);
@@ -21,13 +22,19 @@ int main() {
     CHECK(writer.append(3, "def", 3) == uwp_files::StageError::ok);
     CHECK(writer.complete() == uwp_files::StageError::ok);
   }
-  std::ifstream in(stage, std::ios::binary);
-  std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::string contents;
+  {
+    // Scoped: Windows cannot delete a file that is still open, and an
+    // uncaught filesystem_error there aborts with 0xC0000409.
+    std::ifstream in(stage, std::ios::binary);
+    contents.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
   CHECK(contents == "abcdef");
   uwp_files::UploadSession second(u"fixture.bin", 6);
   uwp_files::StagingFile collision(second, stage);
   CHECK(collision.status() == uwp_files::StageError::unsafe_stage);
-  fs::remove(stage);
-  fs::remove(root);
+  std::error_code ec;
+  CHECK(fs::remove(stage, ec) && !ec);
+  CHECK(fs::remove(root, ec) && !ec);
   std::cout << "STAGING_FILE_TEST_OK\n";
 }
