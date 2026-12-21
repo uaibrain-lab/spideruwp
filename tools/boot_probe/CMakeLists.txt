@@ -36,8 +36,10 @@ add_library(wos_ppc STATIC ${WOS_PPC_SOURCES} "${WOS_PPC_DIR}/ppc_func_mapping.c
 target_include_directories(wos_ppc PUBLIC "${WOS_PPC_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}"
                            "${WOS_XENONRECOMP_ROOT}/thirdparty/simde")
 target_compile_options(wos_ppc PUBLIC -march=x86-64-v3 -Wno-unused-label -Wno-unused-variable)
+# Route XenonRecomp's MMIO loads/stores to the probe's GPU register model.
+target_compile_options(wos_ppc PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/wos_mmio.h")
 
-add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp kernel_objects.cpp kernel_files.cpp
+add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp pm4_runner.cpp
                "${WOS_IMPORT_STUBS}")
 find_package(Threads REQUIRED)
 target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads ${CMAKE_DL_LIBS})

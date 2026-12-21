@@ -39,6 +39,19 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   próprio jogo as nomeia "JQ worker 0" a "JQ worker 4" e "Game Master"),
   procura `D:\game_shared.ini`, passa pela inicialização da GPU e fica
   esperando a GPU consumir o ring buffer de comandos.
+- GPU mínima (20/12, 21h): `tools/boot_probe/pm4.h` interpreta os pacotes PM4 do
+  ring buffer (registradores, escritas de memória, fences de evento, esperas,
+  buffers indiretos, interrupções; desenhos só contados), numa thread de GPU
+  acordada pelas escritas em CP_RB_WPTR (capturadas via `PPC_MM_STORE_U32`,
+  `wos_mmio.h`), e o vsync chama o callback do jogo a 60 Hz. O jogo **passa da
+  espera da GPU**: 106 pacotes, 24 draws, 6 fences, 12 threads, controle
+  (XamInputGetState), áudio (XAudio) e notificações. Ele então procura os
+  arquivos do disco (`D:\amalga.toc`, `D:\sound\soundsrc_rvb.pck`...), não acha,
+  chama `XamShowDirtyDiscErrorUI` e cai numa chamada indireta para um ponteiro
+  nulo. O próximo bloqueio são os arquivos do disco.
+- Achado: o jogo registra o write-back do read pointer com o próprio bloco +
+  0x3C e espera fences escritas pela GPU no início do bloco; por isso só o read
+  pointer não bastava e foi preciso executar os pacotes.
 - Com `VdIsHSIOTrainingSucceeded` stubado em 0 o jogo imprimia "D3D: GPU
   initialization (HSIO training) has failed so no graphics will render"; agora
   retorna 1.
@@ -91,13 +104,13 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. GPU mínima: consumir o ring buffer (avançar o read pointer escrito em
-   `VdEnableRingBufferRPtrWriteBack`) e disparar a interrupção de vsync, para o
-   boot passar da espera atual. Isso é o começo do trabalho Xenos → D3D12.
-   Rodar com a pasta do disco em `WOS_GAME_DIR`.
-2. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.) e
+1. Rodar com os arquivos do disco da cópia própria em `WOS_GAME_DIR` (ao menos
+   `game_shared.ini`, `amalga.toc` e os pacotes que ele indexa), para o boot
+   passar da checagem de disco.
+2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
+3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.) e
    corrigir limites de função dos 123 switches.
-3. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33
+4. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33
    switches com fluxo incorreto).
-4. Levar a camada de imports para Windows x64 e depois para o host UWP; a GPU
+5. Levar a camada de imports para Windows x64 e depois para o host UWP; a GPU
    (Vd*/Xenos → D3D12) é o maior bloco depois disso.

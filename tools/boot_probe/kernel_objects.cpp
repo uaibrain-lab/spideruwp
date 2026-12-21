@@ -42,6 +42,7 @@ std::uint32_t g_next_handle = 0x1000;
 std::uint8_t* g_base = nullptr;
 
 thread_local std::uint32_t t_self = 0;  // current guest thread object
+std::atomic<std::uint32_t> g_next_tid{0x100};
 
 std::int32_t signal_state(std::uint32_t obj) {
   return static_cast<std::int32_t>(rd32(g_base, obj + 4));
@@ -166,6 +167,7 @@ void run_guest_thread(std::uint32_t obj, std::uint32_t startup, std::uint32_t st
   const std::uint32_t size = stack_size < 0x40000u ? 0x40000u : stack_size;
   const std::uint32_t stack = guest_alloc(size, 0x1000u);
   const std::uint32_t pcr = guest_alloc(0x1000u, 0x1000u);
+  wos_kernel_init_pcr(pcr, nullptr);
   ctx.r1.u64 = stack + size - 0x100;
   ctx.r13.u64 = pcr;
   std::uint32_t target = start;
@@ -198,8 +200,16 @@ void run_guest_thread(std::uint32_t obj, std::uint32_t startup, std::uint32_t st
 
 void wos_kernel_set_base(std::uint8_t* base) {
   g_base = base;
-  // The boot thread gets a thread object too, so mutant ownership works.
-  t_self = new_object(kThread, 0x200, 0);
+  wos_gpu_set_base(base);
+}
+
+// PCR (r13) layout the game reads: +0x100 current thread object; the thread
+// object's +0x14C is its id (read by the renderer's ownership checks).
+void wos_kernel_init_pcr(std::uint32_t pcr, const char* role) {
+  (void)role;
+  if (!t_self) t_self = new_object(kThread, 0x200, 0);
+  wr32(g_base, pcr + 0x100, t_self);
+  wr32(g_base, t_self + 0x14C, g_next_tid.fetch_add(1));
 }
 
 unsigned wos_kernel_threads_started() { return g_threads_started.load(); }

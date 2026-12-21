@@ -697,3 +697,4 @@
 - Novos `scripts/gen_import_stubs.py` e `tools/boot_probe/` (host Linux, kernel mínimo com 20 imports, relatório de onde o boot para).
 - Host sintético e boot probe semeiam o FPSCR com `loadFromHost()`.
 - Boot probe: `kernel_objects.cpp` (threads, eventos, semáforos, mutex, esperas, seções críticas, SetThreadName), `kernel_files.cpp` (arquivos somente leitura via `WOS_GAME_DIR`), `DbgPrint`/`_vsnprintf`, `VdIsHSIOTrainingSucceeded`.
+- Boot probe: GPU mínima (`pm4.h` + teste `wos_pm4`, `pm4_runner.cpp`, `kernel_gpu.cpp`, `wos_mmio.h`), PCR com thread atual, diagnóstico de chamada indireta para ponteiro nulo.

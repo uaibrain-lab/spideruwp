@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+// Minimal Xenos (Xbox 360 GPU) PM4 command interpreter, host only and
+// game-agnostic. It executes what a game waits on (register writes, memory
+// writes, event fences, conditional writes, waits, interrupts, indirect
+// buffers) and counts and skips everything else, so a renderer can make
+// progress without a real GPU. Written from public PM4 packet descriptions
+// (AMD R6xx-family command processor docs, as used by Xenos); no Microsoft or
+// game code.
+//
+// Memory is reached through callbacks so it can be unit tested on plain
+// buffers. GPU addresses carry an endian mode in their low two bits.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <functional>
+
+namespace wos_pm4 {
+
+enum Opcode : std::uint32_t {
+  kNop = 0x10, kRegRmw = 0x21, kDrawIndx = 0x22, kSetConstant = 0x2D,
+  kDrawIndx2 = 0x36, kIndirectBufferPfd = 0x37, kWaitRegMem = 0x3C,
+  kMemWrite = 0x3D, kIndirectBuffer = 0x3F, kCondWrite = 0x45, kEventWrite = 0x46,
+  kMeInit = 0x48, kInterrupt = 0x54, kEventWriteShd = 0x58, kEventWriteExt = 0x59,
+  kEventWriteZpd = 0x5B, kXeSwap = 0x64,
+};
+
+// Endian modes in the low two bits of a GPU address.
+inline std::uint32_t gpu_swap(std::uint32_t v, std::uint32_t mode) {
+  switch (mode & 3u) {
+    case 1: return ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu);  // 8in16
+    case 2: return __builtin_bswap32(v);                                   // 8in32
+    case 3: return (v << 16) | (v >> 16);                                   // 16in32
+    default: return v;
+  }
+}
+
+struct Stats {
+  std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
+                wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
+                indirect = 0, unknown = 0, bad = 0;
+};
+
+class Machine {
+ public:
+  // read_be32: dword of a command buffer at a CPU-visible guest address.
+  // load_raw32 / store_raw32: raw 32-bit memory access (host byte order of the
+  // bytes in guest memory) at a GPU address with the endian bits cleared.
+  std::function<std::uint32_t(std::uint32_t)> read_be32;
+  std::function<std::uint32_t(std::uint32_t)> load_raw32;
+  std::function<void(std::uint32_t, std::uint32_t)> store_raw32;
+  std::function<void(std::uint32_t)> interrupt;   // source
+  std::function<bool()> yield_wait;               // false = give up waiting
+  std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
+
+  std::array<std::uint32_t, 0x10000> regs{};
+  Stats stats;
+  std::uint32_t swap_counter = 0;
+
+  // Executes the packets of a linear buffer of `dwords` at CPU address `at`.
+  void execute(std::uint32_t at, std::uint32_t dwords, int depth = 0) {
+    std::uint32_t i = 0;
+    while (i < dwords) {
+      const std::uint32_t used = packet(
+          [&](std::uint32_t k) { return k < dwords - i ? read_be32(at + 4 * (i + k)) : 0u; },
+          dwords - i, depth);
+      if (used == 0) {  // malformed: stop this buffer
+        ++stats.bad;
+        return;
+      }
+      i += used;
+    }
+  }
+
+  // Executes packets from a ring of `ring_dwords` between rptr and wptr.
+  // Returns the new read pointer.
+  std::uint32_t execute_ring(std::uint32_t ring_at, std::uint32_t ring_dwords,
+                             std::uint32_t rptr, std::uint32_t wptr) {
+    if (ring_dwords == 0) return wptr;
+    rptr %= ring_dwords;
+    wptr %= ring_dwords;
+    while (rptr != wptr) {
+      const std::uint32_t avail = (wptr + ring_dwords - rptr) % ring_dwords;
+      const std::uint32_t start = rptr;
+      const std::uint32_t used = packet(
+          [&](std::uint32_t k) {
+            return k < avail ? read_be32(ring_at + 4 * ((start + k) % ring_dwords)) : 0u;
+          },
+          avail, 0);
+      if (used == 0) {
+        ++stats.bad;
+        return wptr;  // skip what we cannot parse rather than hang the game
+      }
+      rptr = (rptr + used) % ring_dwords;
+    }
+    return rptr;
+  }
+
+ private:
+  std::uint32_t read_mem(std::uint32_t gpu_address) {
+    return gpu_swap(load_raw32(translate(gpu_address & ~3u)), gpu_address);
+  }
+  void write_mem(std::uint32_t gpu_address, std::uint32_t value) {
+    store_raw32(translate(gpu_address & ~3u), gpu_swap(value, gpu_address));
+  }
+  static bool compare(std::uint32_t func, std::uint32_t value, std::uint32_t ref) {
+    switch (func & 7u) {
+      case 0: return false;
+      case 1: return value < ref;
+      case 2: return value <= ref;
+      case 3: return value == ref;
+      case 4: return value != ref;
+      case 5: return value >= ref;
+      case 6: return value > ref;
+      default: return true;
+    }
+  }
+
+  template <typename Read>
+  std::uint32_t packet(Read d, std::uint32_t avail, int depth) {
+    const std::uint32_t h = d(0);
+    ++stats.packets;
+    switch (h >> 30) {
+      case 0: {  // type 0: consecutive (or one) register writes
+        const std::uint32_t reg = h & 0x7FFFu, one = (h >> 15) & 1u;
+        const std::uint32_t count = ((h >> 16) & 0x3FFFu) + 1;
+        if (count + 1 > avail) return 0;
+        for (std::uint32_t k = 0; k < count; ++k)
+          regs[(reg + (one ? 0 : k)) & 0xFFFFu] = d(1 + k);
+        ++stats.type0;
+        return count + 1;
+      }
+      case 1:  // type 1: two registers
+        if (avail < 3) return 0;
+        regs[h & 0x7FFu] = d(1);
+        regs[(h >> 11) & 0x7FFu] = d(2);
+        return 3;
+      case 2:  // type 2: filler
+        return 1;
+      default: break;
+    }
+    const std::uint32_t op = (h >> 8) & 0x7Fu;
+    const std::uint32_t count = ((h >> 16) & 0x3FFFu) + 1;
+    if (count + 1 > avail) return 0;
+    switch (op) {
+      case kMemWrite: {
+        const std::uint32_t addr = d(1);
+        for (std::uint32_t k = 1; k < count; ++k)
+          write_mem(addr + 4 * (k - 1), d(1 + k));
+        ++stats.mem_writes;
+        break;
+      }
+      case kEventWriteShd: {  // initiator, address, value
+        if (count < 3) break;
+        const std::uint32_t initiator = d(1), addr = d(2);
+        const std::uint32_t value = (initiator >> 31) ? swap_counter : d(3);
+        write_mem(addr, value);
+        ++stats.fences;
+        break;
+      }
+      case kEventWriteExt: {  // initiator, address: screen extents (6 x u16)
+        if (count < 2) break;
+        const std::uint32_t addr = d(2);
+        const std::uint16_t ext[6] = {0, 8192 >> 3, 0, 8192 >> 3, 0, 1};
+        for (int k = 0; k < 3; ++k)
+          write_mem(addr + 4 * k, (std::uint32_t(ext[2 * k]) << 16) | ext[2 * k + 1]);
+        ++stats.fences;
+        break;
+      }
+      case kCondWrite: {  // info, poll addr/reg, ref, mask, write addr/reg, data
+        if (count < 6) break;
+        const std::uint32_t info = d(1), poll = d(2), ref = d(3), mask = d(4);
+        const std::uint32_t value = (info & 0x10u) ? read_mem(poll) : regs[poll & 0xFFFFu];
+        if (compare(info, value & mask, ref)) {
+          if (info & 0x100u) write_mem(d(5), d(6));
+          else regs[d(5) & 0xFFFFu] = d(6);
+        }
+        break;
+      }
+      case kWaitRegMem: {  // info, poll addr/reg, ref, mask, wait
+        if (count < 5) break;
+        const std::uint32_t info = d(1), poll = d(2), ref = d(3), mask = d(4);
+        ++stats.waits;
+        for (;;) {
+          const std::uint32_t value =
+              (info & 0x10u) ? read_mem(poll) : regs[poll & 0xFFFFu];
+          if (compare(info, value & mask, ref)) break;
+          if (!yield_wait || !yield_wait()) {
+            ++stats.wait_timeouts;
+            break;
+          }
+        }
+        break;
+      }
+      case kRegRmw: {  // info (reg in low 13 bits), and mask, or mask
+        if (count < 3) break;
+        const std::uint32_t reg = d(1) & 0x1FFFu;
+        regs[reg] = (regs[reg] & d(2)) | d(3);
+        break;
+      }
+      case kInterrupt:
+        ++stats.interrupts;
+        if (interrupt) interrupt(1);
+        break;
+      case kIndirectBuffer:
+      case kIndirectBufferPfd: {
+        if (count < 2 || depth > 4) break;
+        ++stats.indirect;
+        execute(translate(d(1) & ~3u), d(2) & 0xFFFFFu, depth + 1);
+        break;
+      }
+      case kXeSwap:
+        ++stats.swaps;
+        ++swap_counter;
+        break;
+      case kDrawIndx:
+      case kDrawIndx2:
+        ++stats.draws;
+        break;
+      case kNop: case kSetConstant: case kMeInit: case kEventWrite:
+      case kEventWriteZpd:
+        break;
+      default:
+        ++stats.unknown;
+        break;
+    }
+    return count + 1;
+  }
+};
+
+}  // namespace wos_pm4

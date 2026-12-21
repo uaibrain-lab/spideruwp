@@ -561,6 +561,17 @@ if(BUILD_TESTING)
   endforeach()
 endif()
 
+# Boot probe's PM4 interpreter (portable, synthetic packets only).
+if(BUILD_TESTING)
+  add_executable(wos_pm4_test tools/boot_probe/pm4_test.cpp)
+  if(MSVC)
+    target_compile_options(wos_pm4_test PRIVATE /W4 /WX)
+  else()
+    target_compile_options(wos_pm4_test PRIVATE -Wall -Wextra -Werror)
+  endif()
+  add_test(NAME wos_pm4 COMMAND wos_pm4_test)
+endif()
+
 # Optional end-to-end proof of the recompilation toolchain on synthetic code.
 # Point it at the work dir of scripts/build_xenon_toolchain.sh.
 set(WOS_XENON_TOOLCHAIN_DIR "" CACHE PATH "Work dir of build_xenon_toolchain.sh")

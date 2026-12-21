@@ -18,3 +18,13 @@ void wos_kernel_thread_name(const char* name);
 bool wos_kernel_close_file(unsigned handle);
 void wos_kernel_report_files();
 void wos_kernel_debug_text(const char* text);
+void wos_kernel_init_pcr(unsigned pcr, const char* role);
+void wos_gpu_set_base(unsigned char* base);
+void wos_gpu_report();
+// GPU glue between kernel_gpu.cpp and pm4_runner.cpp.
+void wos_pm4_kick(unsigned wptr);
+void wos_pm4_report();
+unsigned wos_gpu_virt(unsigned gpu_address);
+void wos_gpu_ring(unsigned* base_virt, unsigned* size_bytes, unsigned* rptr_writeback);
+void wos_gpu_interrupt(unsigned source);
+void wos_pm4_set_base(unsigned char* base);

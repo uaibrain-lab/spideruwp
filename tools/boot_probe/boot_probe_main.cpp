@@ -66,6 +66,7 @@ void report(const char* why) {
     out(line);
   }
   wos_kernel_report_files();
+  wos_gpu_report();
   out("game debug output (DbgPrint, first lines):\n");
   for (const auto& t : g_debug_text) {
     out("  | ");
@@ -95,12 +96,26 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
     if (host >= lo && host - lo < PPC_MEMORY_SIZE)
       std::snprintf(line, sizeof line, "fault: signal %d at guest 0x%08llX\n", sig,
                     static_cast<unsigned long long>(host - lo));
+    else if (const long long diff = static_cast<long long>(host - lo),
+             target = (diff - static_cast<long long>(PPC_IMAGE_BASE + PPC_IMAGE_SIZE)) / 2 +
+                      static_cast<long long>(PPC_CODE_BASE);
+             target >= 0 && target < (1ll << 32) &&
+             (diff < 0 || diff >= static_cast<long long>(PPC_MEMORY_SIZE)))
+      // PPC_LOOKUP_FUNC reads base + IMAGE_BASE + IMAGE_SIZE + (target - CODE_BASE) * 2
+      // in 64-bit arithmetic, so a target outside the code (often a null function
+      // pointer) lands outside the guest space.
+      std::snprintf(line, sizeof line,
+                    "fault: indirect call to guest 0x%08llX, which is not recompiled code "
+                    "(null or corrupt function pointer)\n",
+                    static_cast<unsigned long long>(target));
     else if (sig == SIGFPE)
       std::snprintf(line, sizeof line, "fault: SIGFPE at host %p (integer divide by zero in "
                     "recompiled code; PowerPC divw does not trap)\n", info->si_addr);
     else
-      std::snprintf(line, sizeof line, "fault: signal %d at host %p (unmapped call or host bug)\n",
-                    sig, info->si_addr);
+      std::snprintf(line, sizeof line,
+                    "fault: signal %d at host %p, %+lld bytes from guest base (host bug or "
+                    "address computed outside guest space)\n",
+                    sig, info->si_addr, static_cast<long long>(host - lo));
     out(line);
     // Name the recompiled function (sub_XXXXXXXX = guest address) that faulted.
     const auto* uc = static_cast<const ucontext_t*>(uctx);
@@ -203,6 +218,7 @@ int main(int argc, char** argv) {
   static PPCContext ctx{};
   ctx.r1.u64 = kStackTop - 0x100;
   ctx.r13.u64 = kPcr;
+  wos_kernel_init_pcr(kPcr, "boot");
   // Seed the cached MXCSR from the host. A zero csr would make the first
   // enableFlushMode() write MXCSR with every FP exception unmasked (SIGFPE).
   ctx.fpscr.loadFromHost();
