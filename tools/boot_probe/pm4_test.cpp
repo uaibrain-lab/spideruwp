@@ -24,7 +24,10 @@ std::uint32_t be(std::uint32_t a) {
          (std::uint32_t(mem[a + 2]) << 8) | mem[a + 3];
 }
 void put_be(std::uint32_t a, std::uint32_t v) {
-  mem[a] = v >> 24; mem[a + 1] = v >> 16; mem[a + 2] = v >> 8; mem[a + 3] = v;
+  mem[a] = std::uint8_t(v >> 24);
+  mem[a + 1] = std::uint8_t(v >> 16);
+  mem[a + 2] = std::uint8_t(v >> 8);
+  mem[a + 3] = std::uint8_t(v);
 }
 std::uint32_t t3(std::uint32_t op, std::uint32_t payload) {
   return (3u << 30) | ((payload - 1) << 16) | (op << 8);

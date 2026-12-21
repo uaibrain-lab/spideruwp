@@ -163,7 +163,7 @@ class Machine {
         const std::uint32_t addr = d(2);
         const std::uint16_t ext[6] = {0, 8192 >> 3, 0, 8192 >> 3, 0, 1};
         for (int k = 0; k < 3; ++k)
-          write_mem(addr + 4 * k, (std::uint32_t(ext[2 * k]) << 16) | ext[2 * k + 1]);
+          write_mem(addr + 4u * static_cast<std::uint32_t>(k), (std::uint32_t(ext[2 * k]) << 16) | std::uint32_t(ext[2 * k + 1]));
         ++stats.fences;
         break;
       }
