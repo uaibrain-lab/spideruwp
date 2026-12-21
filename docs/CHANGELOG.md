@@ -845,3 +845,15 @@
   como estava. `kernel_files.cpp` não usa mais `strcasestr`.
 - Todos os arquivos do probe passam a compilar com mingw-w64 contra o código gerado (o código do jogo
   continua privado, então o executável Windows só é montado no PC da pessoa usuária).
+
+## 2026-12-21 — Desenho contínuo e janela no Windows
+- `D3D12Renderer` (`tools/render/wos_d3d12_renderer.*`): desenhista D3D12 que mantém estado entre
+  quadros, cache de shaders pelo microcódigo com fila `pending/`, `present()` com proporção mantida.
+  `wcap_replay_d3d12` passa a usá-lo (`--cache`, `--repeat`, `--present`).
+- Probe: entrega de quadros em memória a um host (`wos_frames.h`), só registradores escritos e só
+  blocos que mudaram; 30 quadros por segundo gravados (0,4 MB cada). `WOS_SINK_TEST=1` mede isso.
+- Controle: `XamInputGetState` lê o controle do host (botões, gatilhos e analógicos), mais os
+  apertos programados de `WOS_PRESS_BUTTONS`.
+- `tools/host/wos_play_win32.cpp` (alvo `wos_play` em `tools/boot_probe`): o jogo numa janela do
+  Windows. CI: `wos_play_test` (sem o jogo) no WARP, verde. Ainda não rodado com o jogo.
+- `wos_live.py --pending`: traduz os shaders que o host encontrou pela primeira vez.

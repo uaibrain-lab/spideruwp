@@ -99,3 +99,28 @@ O probe grava um quadro WCAP1 a cada `WOS_LIVE_EVERY` segundos em `WOS_LIVE_DIR`
 O cache (`shader-cache/`, privado) guarda por shader (microcódigo + estágio + interpoladores) o
 HLSL, o SPIR-V e o DXIL. Cada shader é traduzido uma vez; os quadros seguintes só reutilizam. O
 mesmo cache serve de pré-carregamento para o build UWP, que vai usar o DXIL no Direct3D 12.
+
+## Desenho contínuo no Windows (wos_play, 2026-12-21)
+
+- `tools/render/wos_d3d12_renderer.{h,cpp}`: `D3D12Renderer`, o reprodutor D3D12 transformado num
+  desenhista que vive enquanto o jogo roda. Guarda de um quadro para o outro o que o console guarda
+  (alvos da EDRAM, cópia da memória do console na GPU, texturas decodificadas, resolves) e só
+  descarta uma textura quando o bloco de memória dela muda. `present()` desenha o quadro na janela
+  mantendo a proporção.
+- Shaders: `ShaderCache` procura o DXIL pelo microcódigo (mesma chave do `wos_live.py`). Um shader
+  que ainda não está no cache vai para `shader-cache/pending/`, e
+  `wos_live.py --pending shader-cache xenos_hlsl dxc` traduz esses no PC para a próxima vez.
+- Quadros sem arquivo: com um "sink" instalado (`tools/boot_probe/wos_frames.h`) a thread da GPU
+  grava cada quadro na memória e entrega ao host; um bloco só entra no quadro se mudou desde a
+  última entrega, e o host lê o resto direto da memória do console. Medido aqui: 30 quadros por
+  segundo gravados, cerca de 0,4 MB por quadro (eram 50 a 200 MB e 1 quadro por segundo antes de
+  comparar só os registradores escritos e ler cada bloco uma vez).
+- `tools/host/wos_play_win32.cpp`: o jogo numa janela do Windows. O código recompilado roda nas
+  threads dele, o desenho numa thread própria; se o desenho atrasa, o jogo não espera (os quadros
+  do meio não são gravados). Controle por XInput ou teclado. Montado por `tools/boot_probe`
+  (CMake, alvo `wos_play`, só Windows), então só no PC de quem tem a cópia do jogo.
+- CI: `wos_play_test` passa uma captura sintética pelo mesmo caminho (janela, swap chain, WARP) e
+  confere a imagem.
+- Falta: montar e rodar `wos_play` no Windows com o jogo (script de build), o mesmo caminho no
+  programa UWP do Xbox (CoreWindow, Windows.Gaming.Input) e o desempenho de decodificar texturas
+  na CPU.
