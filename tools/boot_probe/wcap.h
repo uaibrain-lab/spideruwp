@@ -49,6 +49,11 @@ inline std::uint64_t fnv1a(const std::uint8_t* p, std::size_t n) {
 class Writer {
  public:
   bool open(const std::string& path, std::uint32_t frame, std::uint32_t front) {
+    close();
+    shaders_.clear();  // a writer can record one frame after another
+    blocks_.clear();
+    mem_bytes_ = 0;
+    draws_ = 0;
     f_ = std::fopen(path.c_str(), "wb");
     if (!f_) return false;
     std::fwrite("WCAP", 1, 4, f_);

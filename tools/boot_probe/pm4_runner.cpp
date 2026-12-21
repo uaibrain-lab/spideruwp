@@ -13,6 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <dirent.h>
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -82,6 +84,11 @@ std::string g_cap_path;
 long g_cap_frame = -1;
 double g_cap_after = -1;
 bool g_cap_done = false, g_cap_init = false;
+// Live mode: WOS_LIVE_DIR=dir records a frame every WOS_LIVE_EVERY seconds (default
+// 10) as dir/live_<frame>.wcap, for tools/render/wos_live.py to draw while the
+// game runs. It skips a frame while 2 recorded frames still wait to be drawn.
+std::string g_live_dir;
+double g_live_every = 10;
 std::chrono::steady_clock::time_point g_gpu_start = std::chrono::steady_clock::now();
 std::vector<std::uint32_t> g_cap_prev;
 std::uint64_t g_cap_serial[2] = {~0ull, ~0ull};
@@ -95,7 +102,12 @@ void cap_init() {
   if (const char* p = std::getenv("WOS_CAPTURE_FILE")) g_cap_path = p;
   if (const char* f = std::getenv("WOS_CAPTURE_FRAME")) g_cap_frame = std::strtol(f, nullptr, 10);
   if (const char* a = std::getenv("WOS_CAPTURE_AFTER")) g_cap_after = std::strtod(a, nullptr);
-  if (g_cap_path.empty()) g_cap_done = true;
+  if (const char* d = std::getenv("WOS_LIVE_DIR")) {
+    g_live_dir = d;
+    if (const char* e = std::getenv("WOS_LIVE_EVERY")) g_live_every = std::max(1.0, std::strtod(e, nullptr));
+    if (g_cap_after < 0) g_cap_after = g_live_every;
+  }
+  if (g_cap_path.empty() && g_live_dir.empty()) g_cap_done = true;
 }
 
 std::vector<std::uint8_t> cap_read(std::uint32_t gpu, std::uint32_t bytes) {
@@ -170,19 +182,42 @@ void cap_draw() {
 void cap_swap(unsigned index, std::uint32_t front) {
   cap_init();
   if (g_cap_done) return;
+  const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count();
   if (g_cap.is_open()) {  // the captured frame ends here
     g_cap.close();
-    g_cap_done = true;
     std::fprintf(stderr, "[capture] frame %u: %u draws, %zu shaders, %.1f MB memory -> %s\n", index,
                  g_cap.draws(), g_cap.shaders(), g_cap.mem_bytes() / 1048576.0, g_cap_path.c_str());
+    if (g_live_dir.empty()) {
+      g_cap_done = true;
+    } else {  // publish it under its final name and plan the next one
+      const std::string done = g_cap_path.substr(0, g_cap_path.size() - 4);  // drop ".tmp"
+      std::rename(g_cap_path.c_str(), done.c_str());
+      g_cap_after = elapsed + g_live_every;
+      g_cap_frame = -1;
+    }
     return;
   }
   bool start = false;
   if (g_cap_frame >= 0) start = long(index) + 1 == g_cap_frame;
-  if (g_cap_after >= 0)
-    start = start || std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count() >=
-                         g_cap_after;
+  if (g_cap_after >= 0) start = start || elapsed >= g_cap_after;
   if (!start) return;
+  if (!g_live_dir.empty()) {
+    unsigned waiting = 0;
+    if (DIR* dir = opendir(g_live_dir.c_str())) {
+      while (dirent* e = readdir(dir)) {
+        const std::string n = e->d_name;
+        if (n.size() > 5 && n.compare(n.size() - 5, 5, ".wcap") == 0) ++waiting;
+      }
+      closedir(dir);
+    }
+    if (waiting >= 2) {  // the drawing side is behind: try again later
+      g_cap_after = elapsed + 1;
+      return;
+    }
+    char name[64];
+    std::snprintf(name, sizeof name, "/live_%06u.wcap.tmp", index + 1);
+    g_cap_path = g_live_dir + name;
+  }
   if (!g_cap.open(g_cap_path, index + 1, front)) {
     std::fprintf(stderr, "[capture] cannot write %s\n", g_cap_path.c_str());
     g_cap_done = true;

@@ -33,6 +33,11 @@ int main() {
     const std::uint32_t call[8] = {0x01000004u, 0x8000u, 4u, 0, 0, 1, 0, 0};
     w.draw(call, {{0x2181u, 0x300u}});
     check(w.draws() == 1 && w.shaders() == 2, "counts");
+    // Reopening starts a new frame: ids, memory and counts start over.
+    check(w.open("wcap_test2.wcap", 8, 0x1000u), "reopen");
+    check(w.shader(1, 0x5000u, code) == 0 && w.mem_bytes() == 0 && w.draws() == 0, "reopen resets");
+    w.close();
+    std::remove("wcap_test2.wcap");
   }
   std::FILE* f = std::fopen(path, "rb");
   check(f != nullptr, "reopen");

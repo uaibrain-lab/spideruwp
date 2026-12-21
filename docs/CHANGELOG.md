@@ -775,6 +775,16 @@
   Vulkan de quadros gravados (primeira imagem ainda escura; ver docs/RENDER_PLAN.md).
 - CI: job novo compila o XenosRecomp com o patch WOS e o reprodutor (sem dados do jogo).
 
+## 2026-12-21 — Desenho ao vivo e pré-carregamento de shaders
+- `WOS_LIVE_DIR=dir` (+ `WOS_LIVE_EVERY=segundos`, padrão 10): o probe grava um quadro inteiro a
+  cada intervalo enquanto o jogo roda (`live_<quadro>.wcap`), e pula quando 2 quadros ainda esperam.
+- `tools/render/wos_live.py`: desenha cada quadro gravado assim que aparece (wcap_replay) e guarda
+  os shaders num cache por microcódigo: cada shader é traduzido para HLSL e compilado para SPIR-V
+  (Vulkan) e DXIL (Direct3D 12) uma única vez. É o pré-carregamento de shaders: a próxima rodada,
+  e depois o build UWP, já começam com eles prontos. Na primeira rodada: título, "PRESS START" e a
+  tela de carregamento, 24 quadros, cerca de 2 s por quadro desenhado.
+- `wcap::Writer` pode gravar um quadro depois do outro (reabrir zera ids, memória e contagens).
+
 ## 2026-12-21 — Primeiro quadro completo e faixas da tela
 - `EVENT_WRITE_EXT` é o opcode 0x5A (0x59 é `EVENT_WRITE_CFL`): sem os extents, o D3D só desenhava
   a faixa de cima da tela; agora a GPU informa tela inteira e os draws rodam em todas as faixas.

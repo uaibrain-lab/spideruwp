@@ -87,3 +87,15 @@ Opções de depuração: `--dump dir`, `--stop N`, `WOS_REPLAY_DEBUG_PS`, `WOS_R
 3. Comparar a imagem com o que o jogo mostra (as texturas já conferidas em PNG ajudam).
 4. Levar o renderizador ao host UWP do Xbox.
 5. Depois disso: cache de shaders (pré-compilação) e upscaling, como pedido.
+
+## Desenho ao vivo e cache de shaders (2026-12-21)
+
+O probe grava um quadro WCAP1 a cada `WOS_LIVE_EVERY` segundos em `WOS_LIVE_DIR`, e
+`tools/render/wos_live.py` desenha cada um assim que ele aparece:
+
+    WOS_LIVE_DIR=live WOS_LIVE_EVERY=8 ./wos_boot_probe default.xex 320 4000000000
+    python3 tools/render/wos_live.py live shader-cache frames xenos_hlsl_wos dxc wcap_replay
+
+O cache (`shader-cache/`, privado) guarda por shader (microcódigo + estágio + interpoladores) o
+HLSL, o SPIR-V e o DXIL. Cada shader é traduzido uma vez; os quadros seguintes só reutilizam. O
+mesmo cache serve de pré-carregamento para o build UWP, que vai usar o DXIL no Direct3D 12.
