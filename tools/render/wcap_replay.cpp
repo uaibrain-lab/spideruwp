@@ -427,7 +427,12 @@ class Replay {
       }
       end_rendering();
       gpu_.barrier();
-      if (pass + 1 < passes) stats_ = Stats{};
+      if (pass + 1 < passes) {  // count the last pass, but keep the textures decoded in the first
+        const unsigned textures = stats_.textures, fallbacks = stats_.texture_fallbacks;
+        stats_ = Stats{};
+        stats_.textures = textures;
+        stats_.texture_fallbacks = fallbacks;
+      }
     }
     end_rendering();
     gpu_.barrier();
@@ -756,6 +761,9 @@ class Replay {
     auto it = textures_.find(key);
     if (it != textures_.end()) return it->second.view;
     if (!t.valid) {
+      if (std::getenv("WOS_REPLAY_STATS"))
+        std::fprintf(stderr, "[texture] fallback for fetch %08X %08X %08X %08X %08X %08X\n", dd[0], dd[1], dd[2],
+                     dd[3], dd[4], dd[5]);
       ++stats_.texture_fallbacks;
       textures_[key] = dummy2d_;
       return dummy2d_.view;

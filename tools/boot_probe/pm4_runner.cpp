@@ -356,7 +356,8 @@ void gpu_thread() {
   if (std::getenv("WOS_GPU_WATCH")) {  // every 5 s: where the command processor is
     std::thread([] {
       std::uint64_t last_swaps = ~0ull;
-      unsigned still = 0;
+      unsigned still = 0, same = 0;
+      std::uint64_t last_draws = 0, last_per = 0;
       for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(5));
         const auto& st = g_cp.stats;
@@ -366,6 +367,15 @@ void gpu_thread() {
         } else {
           still = 0;
         }
+        // Same draw count in every frame for 30 s (a frozen loading screen): report once too.
+        const std::uint64_t per = st.swaps > last_swaps ? (st.draws - last_draws) / (st.swaps - last_swaps) : 0;
+        if (per && per + 4 >= last_per && last_per + 4 >= per) {
+          if (++same == 6) wos_kernel_report_waits();
+        } else {
+          same = 0;
+        }
+        last_per = per;
+        last_draws = st.draws;
         last_swaps = st.swaps;
         std::fprintf(stderr, "[gpu-watch] stale wptr %llu ", static_cast<unsigned long long>(g_stale_wptr));
         std::fprintf(stderr, "swaps %llu draws %llu rptr %u wptr %u%s poll 0x%08X ref 0x%08X saw 0x%08X\n",
