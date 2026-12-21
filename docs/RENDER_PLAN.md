@@ -62,6 +62,9 @@ predicados (bit 0 do cabeçalho type-3), e faz um resolve por faixa. `pm4.h` ago
 escrita em memória, fences, waits, swap, IB) continuam sempre rodando: honrar a predicação também
 neles fez o jogo cair 4 de 4 vezes ~80 s depois (chamadas indiretas para lixo ao carregar a fase),
 e sem isso o caminho até a cidade volta ao normal. `WOS_PM4_NO_PREDICATION=1` desliga tudo.
+Cada draw vem predicado com a máscara das faixas que ele toca, que o D3D calcula com os extents
+que a GPU escreve no `EVENT_WRITE_EXT` (opcode 0x5A) durante a primeira faixa; o probe informa
+tela inteira, então todo draw roda em todas as faixas.
 
 ## Reprodutor (Linux, Vulkan)
 `tools/render/wcap_replay.cpp` desenha uma gravação com Vulkan (lavapipe serve) e grava o último

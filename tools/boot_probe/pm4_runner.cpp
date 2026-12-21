@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <map>
 #include <set>
 #include <string>
@@ -26,6 +27,8 @@ namespace {
 std::mutex g_m;
 std::condition_variable g_cv;
 std::uint32_t g_wptr = 0;
+bool g_started_wptr = false;
+std::uint64_t g_stale_wptr = 0;  // write pointer stores behind the last one, ignored
 bool g_pending = false;
 bool g_started = false;
 std::uint8_t* g_base = nullptr;
@@ -277,6 +280,28 @@ void gpu_thread() {
   g_cp.on_draw = on_draw;
   g_cp.on_swap = on_swap;
   if (std::getenv("WOS_PM4_NO_PREDICATION")) g_cp.honor_predication = false;
+  if (const char* tb = std::getenv("WOS_TRACE_BINS")) {  // packets of one frame after N seconds
+    static const double after = std::strtod(tb, nullptr);
+    static std::uint64_t frame = ~0ull;
+    auto active = [] {
+      if (frame == ~0ull &&
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count() >= after)
+        frame = g_cp.stats.swaps + 1;  // the next whole frame
+      return g_cp.stats.swaps == frame;
+    };
+    g_cp.on_bins = [active](std::uint32_t op, std::uint32_t value, std::uint32_t header) {
+      if (!active()) return;
+      static const char* names[] = {"MASK_LO", "MASK_HI", "SELECT_LO", "SELECT_HI"};
+      std::fprintf(stderr, "[bins] %s 0x%08X%s\n", names[(op - 0x60) & 3], value, (header & 1u) ? " (predicated)" : "");
+    };
+    g_cp.on_packet = [active](std::uint32_t op, std::uint32_t header, int depth) {
+      static unsigned n = 0;
+      if (!active() || ++n > 4000) return;
+      std::fprintf(stderr, "[pkt] op 0x%02X n %u depth %d%s sel %llx mask %llx\n", op,
+                   ((header >> 16) & 0x3FFFu) + 1, depth, (header & 1u) ? " P" : "",
+                   static_cast<unsigned long long>(g_cp.bin_select), static_cast<unsigned long long>(g_cp.bin_mask));
+    };
+  }
   g_cp.read_be32 = [](std::uint32_t a) { return rd32(g_base, a); };
   g_cp.load_raw32 = [](std::uint32_t a) {
     std::uint32_t v;
@@ -285,7 +310,33 @@ void gpu_thread() {
   };
   g_cp.store_raw32 = [](std::uint32_t a, std::uint32_t v) { std::memcpy(g_base + a, &v, 4); };
   g_cp.translate = [](std::uint32_t a) { return wos_gpu_virt(a); };
-  g_cp.interrupt = [](std::uint32_t source, std::uint32_t cpu) { wos_gpu_interrupt(source, cpu); };
+  // Interrupts go through a queue to their own thread: delivery waits for the
+  // target processor to drop below DISPATCH_LEVEL, and the command processor
+  // must keep running meanwhile (a CPU can spin at raised IRQL on a GPU fence).
+  g_cp.interrupt = [](std::uint32_t source, std::uint32_t cpu) {
+    static std::mutex m;
+    static std::condition_variable cv;
+    static std::deque<std::pair<std::uint32_t, std::uint32_t>> queue;
+    static bool started = false;
+    std::lock_guard<std::mutex> lock(m);
+    if (!started) {
+      started = true;
+      std::thread([] {
+        for (;;) {
+          std::pair<std::uint32_t, std::uint32_t> it;
+          {
+            std::unique_lock<std::mutex> l(m);
+            cv.wait(l, [] { return !queue.empty(); });
+            it = queue.front();
+            queue.pop_front();
+          }
+          wos_gpu_interrupt(it.first, it.second);
+        }
+      }).detach();
+    }
+    queue.emplace_back(source, cpu);
+    cv.notify_one();
+  };
   g_cp.yield_wait = [] {
     // A wait on memory the CPU has not written yet: give it up to ~2 s.
     thread_local unsigned spins = 0;
@@ -313,7 +364,8 @@ void gpu_thread() {
           still = 0;
         }
         last_swaps = st.swaps;
-        std::fprintf(stderr, "[gpu-watch] swaps %llu draws %llu rptr %u wptr %u%s poll 0x%08X ref 0x%08X saw 0x%08X\n",
+        std::fprintf(stderr, "[gpu-watch] stale wptr %llu ", static_cast<unsigned long long>(g_stale_wptr));
+        std::fprintf(stderr, "swaps %llu draws %llu rptr %u wptr %u%s poll 0x%08X ref 0x%08X saw 0x%08X\n",
                      static_cast<unsigned long long>(st.swaps), static_cast<unsigned long long>(st.draws),
                      static_cast<unsigned>(g_rptr), static_cast<unsigned>(g_wptr), st.waiting ? " WAITING" : "", st.wait_poll, st.wait_ref,
                      st.wait_value);
@@ -343,6 +395,21 @@ void wos_pm4_kick(unsigned wptr) {
     g_started = true;
     std::thread(gpu_thread).detach();
   }
+  // A write pointer a little behind the last one is a stale store from another
+  // thread (two threads kick the ring); taking it would make the command
+  // processor see the whole ring as new and run old commands again. A real
+  // wrap moves the pointer back by most of the ring.
+  std::uint32_t ring, bytes, writeback;
+  wos_gpu_ring(&ring, &bytes, &writeback);
+  const std::uint32_t size = bytes / 4;
+  if (size && g_started_wptr) {
+    const std::uint32_t behind = (g_wptr + size - wptr) % size;
+    if (behind != 0 && behind < size / 4) {
+      ++g_stale_wptr;
+      return;
+    }
+  }
+  g_started_wptr = true;
   g_wptr = wptr;
   g_pending = true;
   g_cv.notify_one();
@@ -392,6 +459,7 @@ void wos_pm4_report() {
                g_cp.regs[wos_pm4::kScratchReg0 + 3]);
   for (std::size_t op = 0; op < s.unknown_ops.size(); ++op)
     if (s.unknown_ops[op]) std::fprintf(stderr, " 0x%02zX x%llu", op, (unsigned long long)s.unknown_ops[op]);
+  std::fprintf(stderr, "\npm4: stale write pointer stores ignored: %llu", (unsigned long long)g_stale_wptr);
   std::fprintf(stderr, "\npm4: predicated packets skipped %llu:", (unsigned long long)s.predicated_skips);
   for (std::size_t op = 0; op < s.predicated_ops.size(); ++op)
     if (s.predicated_ops[op])

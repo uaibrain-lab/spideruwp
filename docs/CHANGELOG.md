@@ -774,3 +774,13 @@
 - `tools/render/wcap_replay.cpp` + `compile_capture_shaders.sh` + `wos_rectlist_gs.hlsl`: reprodutor
   Vulkan de quadros gravados (primeira imagem ainda escura; ver docs/RENDER_PLAN.md).
 - CI: job novo compila o XenosRecomp com o patch WOS e o reprodutor (sem dados do jogo).
+
+## 2026-12-21 — Primeiro quadro completo e faixas da tela
+- `EVENT_WRITE_EXT` é o opcode 0x5A (0x59 é `EVENT_WRITE_CFL`): sem os extents, o D3D só desenhava
+  a faixa de cima da tela; agora a GPU informa tela inteira e os draws rodam em todas as faixas.
+- Interrupções da GPU e o vblank só entram num processador sem thread em IRQL ≥ DISPATCH (como no
+  console) e chegam por fila em thread própria: o handler de vblank lia um callback trocado pela
+  metade e o jogo caía ao carregar a fase.
+- Reprodutor: alvos com altura planejada pelo quadro todo, duas passadas (texturas que o quadro lê
+  antes de resolver), `--stop`, dump dos alvos. Primeiro quadro completo correto: tela de dica de
+  carregamento com texto; prédios da cidade com texturas e janelas acesas em quadro de fundo.

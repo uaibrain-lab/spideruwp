@@ -200,6 +200,15 @@ int main() {
   check(m.regs[0x2100] == 0 && m.regs[0x2101] == 0x22u && m.regs[0x2102] == 0x33u && m.stats.predicated_skips == 1,
         "predicated tiling");
 
+  // EVENT_WRITE_EXT writes screen extents as big-endian u16s (whole screen).
+  put_be(0xFA00, t3(kEventWriteExt, 2));
+  put_be(0xFA04, 0);
+  put_be(0xFA08, 0xB000u | 1u);
+  m.execute(0xFA00, 3);
+  check(be(0xB000) == 0x00000400u && be(0xB004) == 0x00000400u && be(0xB008) == 0x00000001u &&
+            m.stats.extents == 1,
+        "screen extents");
+
   std::puts("PM4_OK");
   return 0;
 }

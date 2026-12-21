@@ -21,7 +21,7 @@ enum Opcode : std::uint32_t {
   kNop = 0x10, kRegRmw = 0x21, kDrawIndx = 0x22, kSetConstant = 0x2D,
   kDrawIndx2 = 0x36, kIndirectBufferPfd = 0x37, kWaitRegMem = 0x3C,
   kMemWrite = 0x3D, kIndirectBuffer = 0x3F, kCondWrite = 0x45, kEventWrite = 0x46,
-  kMeInit = 0x48, kInterrupt = 0x54, kEventWriteShd = 0x58, kEventWriteExt = 0x59,
+  kMeInit = 0x48, kInterrupt = 0x54, kEventWriteShd = 0x58, kEventWriteCfl = 0x59, kEventWriteExt = 0x5A,
   kEventWriteZpd = 0x5B, kXeSwap = 0x64,
   // Constant and state loads.
   kImLoad = 0x27, kImLoadImmediate = 0x2B, kLoadAluConstant = 0x2F,
@@ -67,7 +67,7 @@ struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
                 indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0,
-                constant_loads = 0, shader_loads = 0, predicated_skips = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
+                constant_loads = 0, shader_loads = 0, predicated_skips = 0, extents = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
   std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
   std::array<std::uint64_t, 128> predicated_ops{};  // type-3 opcodes skipped by predication
   // The last wait that gave up: what it polled and what it wanted.
@@ -90,6 +90,8 @@ class Machine {
   std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
   std::function<void()> on_draw;                             // after a draw's state is set
   std::function<void(std::uint32_t)> on_shader_load;          // 0 vertex, 1 pixel (after IM_LOAD*)
+  std::function<void(std::uint32_t, std::uint32_t, std::uint32_t)> on_bins;  // SET_BIN_* op, value, header
+  std::function<void(std::uint32_t, std::uint32_t, int)> on_packet;           // type-3 op, header, IB depth (tracing)
   std::function<void(std::uint32_t)> on_swap;                // front buffer GPU address
 
   std::array<std::uint32_t, 0x10000> regs{};
@@ -245,6 +247,7 @@ class Machine {
     // run: the boot probe has no real tiles, and skipping them changed the
     // game's timing enough to expose a crash during level loads (see
     // docs/RENDER_PLAN.md). Rendering state and draws follow the bins.
+    if (on_packet) on_packet(op, h, depth);
     const bool cpu_visible = op == kInterrupt || op == kMemWrite || op == kEventWriteShd || op == kEventWriteExt ||
                              op == kWaitRegMem || op == kCondWrite || op == kXeSwap || op == kIndirectBuffer ||
                              op == kIndirectBufferPfd;
@@ -270,12 +273,20 @@ class Machine {
         break;
       }
       case kEventWriteExt: {  // initiator, address: screen extents (6 x u16)
+        // D3D's predicated tiling reads the extents of each draw from the first
+        // screen tile to pick the tiles (bins) the draw is replayed in. Report
+        // every draw as covering the whole screen, so it runs in every tile.
+        // The extents are 16-bit big-endian values in units of 8 pixels.
         if (count < 2) break;
-        const std::uint32_t addr = d(2);
+        const std::uint32_t at = translate(d(2) & ~3u);
         const std::uint16_t ext[6] = {0, 8192 >> 3, 0, 8192 >> 3, 0, 1};
-        for (int k = 0; k < 3; ++k)
-          write_mem(addr + 4u * static_cast<std::uint32_t>(k), (std::uint32_t(ext[2 * k]) << 16) | std::uint32_t(ext[2 * k + 1]));
-        ++stats.fences;
+        for (int k = 0; k < 3; ++k) {
+          const std::uint16_t a = ext[2 * k], b = ext[2 * k + 1];
+          store_raw32(at + 4u * static_cast<std::uint32_t>(k),
+                      std::uint32_t(a >> 8) | (std::uint32_t(a & 0xFFu) << 8) | (std::uint32_t(b >> 8) << 16) |
+                          (std::uint32_t(b & 0xFFu) << 24));
+        }
+        ++stats.extents;
         break;
       }
       case kCondWrite: {  // info, poll addr/reg, ref, mask, write addr/reg, data
@@ -419,15 +430,19 @@ class Machine {
         break;
       case kSetBinMaskLo:
         bin_mask = (bin_mask & 0xFFFFFFFF00000000ull) | d(1);
+        if (on_bins) on_bins(op, d(1), h);
         break;
       case kSetBinMaskHi:
         bin_mask = (bin_mask & 0xFFFFFFFFull) | (std::uint64_t(d(1)) << 32);
+        if (on_bins) on_bins(op, d(1), h);
         break;
       case kSetBinSelectLo:
         bin_select = (bin_select & 0xFFFFFFFF00000000ull) | d(1);
+        if (on_bins) on_bins(op, d(1), h);
         break;
       case kSetBinSelectHi:
         bin_select = (bin_select & 0xFFFFFFFFull) | (std::uint64_t(d(1)) << 32);
+        if (on_bins) on_bins(op, d(1), h);
         break;
       default:
         ++stats.unknown;

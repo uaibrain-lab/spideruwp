@@ -413,11 +413,21 @@ class Replay {
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     VK(vkBeginCommandBuffer(gpu_.cmd, &bi));
     setup();
-    std::vector<std::uint32_t> regs = cap_.regs0;
-    for (std::size_t i = 0; i < cap_.draws.size() && i < stop; ++i) {
-      const Draw& d = cap_.draws[i];
-      for (const auto& c : d.changes) regs[c.first] = c.second;
-      draw(d, regs);
+    plan_heights();
+    // The frame is drawn twice: textures that a frame reads before resolving
+    // them (last frame's luminance, reflections) then hold this frame's values
+    // instead of memory the probe never wrote.
+    const int passes = std::getenv("WOS_REPLAY_ONE_PASS") ? 1 : 2;
+    for (int pass = 0; pass < passes; ++pass) {
+      std::vector<std::uint32_t> regs = cap_.regs0;
+      for (std::size_t i = 0; i < cap_.draws.size() && i < stop; ++i) {
+        const Draw& d = cap_.draws[i];
+        for (const auto& c : d.changes) regs[c.first] = c.second;
+        draw(d, regs);
+      }
+      end_rendering();
+      gpu_.barrier();
+      if (pass + 1 < passes) stats_ = Stats{};
     }
     end_rendering();
     gpu_.barrier();
@@ -520,7 +530,7 @@ class Replay {
     pli.setLayoutCount = 1;
     pli.pSetLayouts = &set_layout_;
     VK(vkCreatePipelineLayout(gpu_.device, &pli, nullptr, &layout_));
-    const std::uint32_t sets = std::uint32_t(cap_.draws.size()) + 16;
+    const std::uint32_t sets = 2 * std::uint32_t(cap_.draws.size()) + 16;
     const VkDescriptorPoolSize sizes[] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * sets},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets},
@@ -541,10 +551,43 @@ class Replay {
   }
 
   // ---- Render targets ---------------------------------------------------------------
+  // Screen tiles draw the same targets with different scissors; the replay keeps
+  // one full-size target, so size each target for the lowest row any draw of the
+  // frame reaches (scissor or viewport).
+  void plan_heights() {
+    std::vector<std::uint32_t> r = cap_.regs0;
+    for (const Draw& d : cap_.draws) {
+      for (const auto& c : d.changes) r[c.first] = c.second;
+      const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
+      if (!pitch) continue;
+      std::uint32_t bottom = (r[PA_SC_WINDOW_SCISSOR_BR] >> 16) & 0x7FFFu;
+      const std::uint32_t screen = (r[PA_SC_SCREEN_SCISSOR_BR] >> 16) & 0x7FFFu;
+      if (screen) bottom = std::min(bottom, screen);
+      if (r[PA_CL_VTE_CNTL] & 12u) {
+        const float ys = std::fabs(as_float(r[PA_CL_VPORT_XSCALE + 2])), yo = as_float(r[PA_CL_VPORT_XSCALE + 3]);
+        if (std::isfinite(ys) && std::isfinite(yo)) bottom = std::max(bottom, std::uint32_t(std::max(0.0f, ys + yo)));
+      }
+      bottom = std::clamp(bottom, 16u, 2048u);
+      for (std::uint32_t info : {r[RB_COLOR_INFO], r[RB_COLOR1_INFO], r[RB_COLOR1_INFO + 1], r[RB_COLOR1_INFO + 2]}) {
+        auto& h = planned_[std::make_tuple(0u, info & 0xFFFu, pitch, (info >> 16) & 0xFu)];
+        h = std::max(h, bottom);
+      }
+      auto& hz = planned_[std::make_tuple(1u, r[RB_DEPTH_INFO] & 0xFFFu, pitch, 0u)];
+      hz = std::max(hz, bottom);
+    }
+  }
+
+  std::uint32_t planned(const std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>& key,
+                        std::uint32_t fallback) const {
+    auto it = planned_.find(key);
+    return it != planned_.end() ? std::max(it->second, fallback) : fallback;
+  }
+
   Image& color_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
     const auto key = std::make_tuple(0u, info & 0xFFFu, pitch, (info >> 16) & 0xFu);
     auto it = targets_.find(key);
     if (it != targets_.end()) return it->second;
+    height = planned(key, height);
     Image im = gpu_.image(VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, pitch, height, 1, color_format((info >> 16) & 0xFu),
                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                               VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -560,6 +603,7 @@ class Replay {
     const auto key = std::make_tuple(1u, info & 0xFFFu, pitch, 0u);
     auto it = targets_.find(key);
     if (it != targets_.end()) return it->second;
+    height = planned(key, height);
     Image im = gpu_.image(VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, pitch, height, 1, VK_FORMAT_D32_SFLOAT,
                           VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                           VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -1172,6 +1216,7 @@ class Replay {
   std::map<PipelineKey, VkPipeline> pipelines_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, Image> targets_;
   std::map<std::uint32_t, Image> resolved_;
+  std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::uint32_t> planned_;
   std::map<std::uint32_t, unsigned> resolve_generation_;
   std::map<std::uint32_t, std::map<std::tuple<std::uint32_t, std::uint32_t, unsigned>, Image>> sub_textures_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, Image> textures_;

@@ -167,12 +167,13 @@ struct WaitRecord {
   const char* what = "";
   std::vector<std::uint32_t> objs;
   std::uint32_t lr = 0;
+  std::uint32_t sp = 0;  // guest r1 at the call, for a stack walk
   std::chrono::steady_clock::time_point since;
 };
 std::mutex g_wait_m;
 std::map<std::uint32_t, WaitRecord> g_waits;           // guest thread object -> current wait
 std::map<std::uint32_t, std::string> g_thread_label;   // guest thread object -> name
-thread_local std::uint32_t t_wait_lr = 0;
+thread_local std::uint32_t t_wait_lr = 0, t_wait_sp = 0;
 
 struct WaitScope {
   WaitScope(const char* what, const std::vector<std::uint32_t>& objs, std::uint32_t lr) {
@@ -181,6 +182,7 @@ struct WaitScope {
     r.what = what;
     r.objs = objs;
     r.lr = lr;
+    r.sp = t_wait_sp;
     r.since = std::chrono::steady_clock::now();
   }
   ~WaitScope() {
@@ -665,6 +667,7 @@ WOS_IMPORT(NtReleaseMutant) {
 // NtWaitForSingleObjectEx(HANDLE, mode, alertable, LARGE_INTEGER* timeout)
 WOS_IMPORT(NtWaitForSingleObjectEx) {
   t_wait_lr = ctx.lr;
+  t_wait_sp = ctx.r1.u32;
   (void)base;
   std::uint32_t obj;
   {
@@ -677,6 +680,7 @@ WOS_IMPORT(NtWaitForSingleObjectEx) {
 // NtWaitForMultipleObjectsEx(count, HANDLE*, wait_type, mode, alertable, timeout)
 WOS_IMPORT(NtWaitForMultipleObjectsEx) {
   t_wait_lr = ctx.lr;
+  t_wait_sp = ctx.r1.u32;
   std::vector<std::uint32_t> objs;
   {
     std::lock_guard<std::mutex> lock(g_k);
@@ -689,6 +693,7 @@ WOS_IMPORT(NtWaitForMultipleObjectsEx) {
 // KeWaitForSingleObject(object*, reason, mode, alertable, LARGE_INTEGER* timeout)
 WOS_IMPORT(KeWaitForSingleObject) {
   t_wait_lr = ctx.lr;
+  t_wait_sp = ctx.r1.u32;
   (void)base;
   t_ctx = &ctx;
   ctx.r3.u64 = wait_objects({ctx.r3.u32}, false, ctx.r7.u32, ctx.r6.u32 != 0);
@@ -697,6 +702,7 @@ WOS_IMPORT(KeWaitForSingleObject) {
 //                          timeout, wait_blocks)
 WOS_IMPORT(KeWaitForMultipleObjects) {
   t_wait_lr = ctx.lr;
+  t_wait_sp = ctx.r1.u32;
   std::vector<std::uint32_t> objs;
   for (std::uint32_t i = 0; i < ctx.r3.u32 && i < 64; ++i)
     objs.push_back(rd32(base, ctx.r4.u32 + 4 * i));
@@ -749,6 +755,7 @@ WOS_IMPORT(RtlEnterCriticalSection) {
   (void)base;
   auto& m = cs(ctx.r3.u32);
   if (m.try_lock()) return;
+  t_wait_sp = ctx.r1.u32;
   WaitScope scope("critical section", {ctx.r3.u32}, ctx.lr);
   m.lock();
 }
@@ -789,10 +796,27 @@ WOS_IMPORT(RtlRaiseException) {
 // A spin lock is a guest dword: 0 when free, the owner's thread object while
 // held. Stubs that did nothing let two threads into the driver's ring-buffer
 // code at once, and the write pointer the GPU saw could move backwards.
-// IRQL is only tracked per thread so the raise/lower pairs return sensible
-// values; nothing is masked.
+// IRQL is tracked per thread. Raising to DISPATCH_LEVEL (2) or above takes
+// the processor's gate, which interrupts delivered to that processor also
+// take: on the console a CPU at DISPATCH_LEVEL neither switches threads nor
+// takes the graphics interrupt, and D3D relies on that when it changes the
+// interrupt callback (the vblank handler read a half-replaced callback).
 namespace {
 thread_local std::uint32_t t_irql = 0;
+std::recursive_mutex g_cpu_gate[8];
+thread_local int t_gate = -1;
+
+void set_irql(std::uint32_t level) {
+  if (level >= 2 && t_gate == -1) {  // -2: inside an interrupt, which holds the gate
+    const int c = static_cast<int>(t_cpu & 7u);
+    g_cpu_gate[c].lock();
+    t_gate = c;
+  } else if (level < 2 && t_gate >= 0) {
+    g_cpu_gate[t_gate].unlock();
+    t_gate = -1;
+  }
+  t_irql = level;
+}
 
 void spin_acquire(std::uint8_t* base, std::uint32_t lock) {
   auto* word = reinterpret_cast<std::uint32_t*>(base + lock);
@@ -813,14 +837,15 @@ void spin_release(std::uint8_t* base, std::uint32_t lock) {
 
 // u8 KfAcquireSpinLock(KSPIN_LOCK*): returns the previous IRQL.
 WOS_IMPORT(KfAcquireSpinLock) {
+  const std::uint32_t old = t_irql;
+  set_irql(2);
   spin_acquire(base, ctx.r3.u32);
-  ctx.r3.u64 = t_irql;
-  t_irql = 2;
+  ctx.r3.u64 = old;
 }
 // void KfReleaseSpinLock(KSPIN_LOCK*, u8 old_irql)
 WOS_IMPORT(KfReleaseSpinLock) {
   spin_release(base, ctx.r3.u32);
-  t_irql = ctx.r4.u32 & 0xFF;
+  set_irql(ctx.r4.u32 & 0xFF);
 }
 WOS_IMPORT(KeAcquireSpinLockAtRaisedIrql) { spin_acquire(base, ctx.r3.u32); }
 WOS_IMPORT(KeReleaseSpinLockFromRaisedIrql) { spin_release(base, ctx.r3.u32); }
@@ -828,12 +853,26 @@ WOS_IMPORT(KeReleaseSpinLockFromRaisedIrql) { spin_release(base, ctx.r3.u32); }
 WOS_IMPORT(KeRaiseIrqlToDpcLevel) {
   (void)base;
   ctx.r3.u64 = t_irql;
-  t_irql = 2;
+  set_irql(2);
 }
 // void KfLowerIrql(u8 irql)
 WOS_IMPORT(KfLowerIrql) {
   (void)base;
-  t_irql = ctx.r3.u32 & 0xFF;
+  set_irql(ctx.r3.u32 & 0xFF);
+}
+
+// Interrupt delivery to a processor: waits until no thread there is at
+// DISPATCH_LEVEL or above, and keeps them out while the handler runs.
+void wos_kernel_interrupt_enter(unsigned cpu) {
+  g_cpu_gate[cpu & 7u].lock();
+  t_cpu = cpu & 7u;
+  t_gate = -2;  // held by the interrupt, released by wos_kernel_interrupt_leave
+  t_irql = 3;
+}
+void wos_kernel_interrupt_leave(unsigned cpu) {
+  t_irql = 0;
+  t_gate = -1;
+  g_cpu_gate[cpu & 7u].unlock();
 }
 
 // Prints every guest thread that has been blocked for more than a second:
@@ -852,5 +891,18 @@ void wos_kernel_report_waits() {
       std::fprintf(stderr, " 0x%08X(type %u, state %d)", o, g_base ? rd8(g_base, o) : 0u,
                    g_base ? static_cast<std::int32_t>(rd32(g_base, o + 4)) : 0);
     std::fprintf(stderr, "\n");
+    // Guest stack walk: each frame's back chain at [sp], the caller's LR saved
+    // at back chain - 8 (mflr r12 / stw r12,-8(r1) before stwu).
+    if (g_base && kv.second.sp) {
+      std::fprintf(stderr, "    stack:");
+      std::uint32_t sp = kv.second.sp;
+      for (int depth = 0; depth < 12; ++depth) {
+        const std::uint32_t back = rd32(g_base, sp);
+        if (back <= sp || back - sp > 0x100000u) break;
+        std::fprintf(stderr, " 0x%08X", rd32(g_base, back - 8));
+        sp = back;
+      }
+      std::fprintf(stderr, "\n");
+    }
   }
 }

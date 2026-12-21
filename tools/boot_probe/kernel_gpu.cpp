@@ -73,7 +73,9 @@ void vsync_thread() {
     wr8(g_base, pcr + 0x10C, 0);  // vblank interrupts are taken on CPU 0
     ctx.r3.u64 = 0;  // interrupt source: vertical blank
     ctx.r4.u64 = g_callback_ctx.load();
+    wos_kernel_interrupt_enter(0);
     fn(ctx, g_base);
+    wos_kernel_interrupt_leave(0);
     g_vblanks.fetch_add(1);
   }
 }
@@ -166,7 +168,9 @@ void wos_gpu_interrupt(std::uint32_t source, std::uint32_t cpu) {
   wr8(g_base, pcr + 0x10C, static_cast<std::uint8_t>(cpu));
   ctx.r3.u64 = source;
   ctx.r4.u64 = g_callback_ctx.load();
+  wos_kernel_interrupt_enter(cpu);
   fn(ctx, g_base);
+  wos_kernel_interrupt_leave(cpu);
 }
 
 // u32 MmGetPhysicalAddress(void* address)
