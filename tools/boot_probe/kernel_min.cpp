@@ -270,3 +270,9 @@ WOS_IMPORT(VdIsHSIOTrainingSucceeded) {
   (void)base;
   ctx.r3.u64 = 1;
 }
+
+// void RtlFillMemoryUlong(void* dest, u32 length, u32 pattern)
+WOS_IMPORT(RtlFillMemoryUlong) {
+  const std::uint32_t dest = ctx.r3.u32, length = ctx.r4.u32, pattern = ctx.r5.u32;
+  for (std::uint32_t i = 0; i + 4 <= length; i += 4) wr32(base, dest + i, pattern);
+}

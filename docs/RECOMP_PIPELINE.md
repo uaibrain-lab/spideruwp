@@ -75,6 +75,13 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
 - Com a correção, o jogo passa do script de IA, continua o laço principal (2,4
   milhões de fences, 3.600 vblanks em 60 s) e pede o próximo pacote,
   `D:\packs\globaltext_ENGLISH.XEPACK`, que não está aqui. Sem crash.
+- Pacote de textos (21/12, manhã): com `packs/GLOBALTEXT_ENGLISH.XEPACK` (216 KB,
+  cópia própria) o jogo lê os textos, chega a 75 draws e faz a **primeira troca
+  de quadro**: `VdSwap`, `VdGetCurrentDisplayInformation`, `VdSetDisplayMode`,
+  `VdInitializeScalerCommandBuffer`, `VdPersistDisplay` e `RtlFillMemoryUlong`
+  agora são implementados no probe (o `VdSwap` grava o pacote PM4_XE_SWAP no
+  espaço reservado no ring, e o interpretador conta 1 quadro apresentado). Em
+  seguida pede `D:\packs\spidermanlogo.XEPACK`, que não está aqui. Sem crash.
 - Achado: o jogo registra o write-back do read pointer com o próprio bloco +
   0x3C e espera fences escritas pela GPU no início do bloco; por isso só o read
   pointer não bastava e foi preciso executar os pacotes.
@@ -131,8 +138,8 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. Mais arquivos do disco (`packs/globaltext_ENGLISH.XEPACK` e os pacotes que
-   vierem depois) e, em paralelo, um pacote de som substituto ou o arquivo real
+1. Mais arquivos do disco (`packs/spidermanlogo.XEPACK` e os pacotes que vierem
+   depois) e, em paralelo, um pacote de som substituto ou o arquivo real
    lido direto do PC do usuário.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
 3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.).

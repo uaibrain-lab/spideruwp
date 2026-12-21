@@ -19,6 +19,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <thread>
 
@@ -205,5 +206,67 @@ WOS_IMPORT(VdRetrainEDRAMWorker) {
 }
 WOS_IMPORT(VdRetrainEDRAM) {
   (void)base;
+  ctx.r3.u64 = 0;
+}
+
+// ---- Display and swap --------------------------------------------------
+// The calls below are what the game makes when it presents its first frame.
+// Layouts follow the public Xbox 360 SDK headers as documented by emulators;
+// only the fields the game reads back are filled.
+
+// void VdGetSystemCommandBuffer(u32* buffer, u32* value)
+WOS_IMPORT(VdGetSystemCommandBuffer) {
+  if (ctx.r3.u32) wr32(base, ctx.r3.u32, 0);
+  if (ctx.r4.u32) wr32(base, ctx.r4.u32, 0);
+}
+
+// void VdGetCurrentDisplayInformation(X_DISPLAY_INFO* info): 0x58 bytes.
+WOS_IMPORT(VdGetCurrentDisplayInformation) {
+  const std::uint32_t info = ctx.r3.u32;
+  if (!info) return;
+  std::memset(base + info, 0, 0x58);
+  wr16(base, info + 0x00, 1280);  // front buffer width
+  wr16(base, info + 0x02, 720);   // front buffer height
+  wr16(base, info + 0x48, 1280);  // display width
+  wr16(base, info + 0x4A, 720);   // display height
+  const float hz = 60.0f;
+  std::uint32_t bits;
+  std::memcpy(&bits, &hz, 4);
+  wr32(base, info + 0x4C, bits);  // refresh rate
+  wr16(base, info + 0x56, 1280);  // actual display width
+}
+
+WOS_IMPORT(VdSetDisplayMode) {
+  (void)base;
+  ctx.r3.u64 = 0;
+}
+WOS_IMPORT(VdPersistDisplay) {
+  (void)base;
+  ctx.r3.u64 = 0;
+}
+
+// VdInitializeScalerCommandBuffer(9 scaler args, u32* dest, u32 count): the
+// game copies the result into its command stream, so give it PM4 type-2
+// fillers. Arguments past r10 sit at r1+0x54 + 8*(n-8).
+WOS_IMPORT(VdInitializeScalerCommandBuffer) {
+  const std::uint32_t dest = rd32(base, ctx.r1.u32 + 0x5C);   // 10th argument
+  const std::uint32_t count = rd32(base, ctx.r1.u32 + 0x64);  // 11th argument
+  if (dest && count && count < 0x1000)
+    for (std::uint32_t i = 0; i < count; ++i) wr32(base, dest + i * 4, 0x80000000u);
+  ctx.r3.u64 = (dest && count < 0x1000) ? count : 0;
+}
+
+// void VdSwap(u32* buffer, ...): the game reserves 64 dwords in its ring for
+// the swap; the kernel writes a PM4_XE_SWAP packet there, which the GPU
+// thread counts as a presented frame.
+WOS_IMPORT(VdSwap) {
+  const std::uint32_t buffer = ctx.r3.u32;
+  if (buffer) {
+    wr32(base, buffer, 0xC0000000u | (62u << 16) | (0x64u << 8));
+    wr32(base, buffer + 4, 0x53574150u);  // 'SWAP'
+    const std::uint32_t front = ctx.r7.u32 ? rd32(base, ctx.r7.u32) : 0;
+    wr32(base, buffer + 8, front);
+    for (std::uint32_t i = 3; i < 64; ++i) wr32(base, buffer + i * 4, 0);
+  }
   ctx.r3.u64 = 0;
 }

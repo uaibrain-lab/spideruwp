@@ -705,3 +705,7 @@
 - `scripts/recompile_pipeline.py game` agora lê o código gerado, une os pedaços de cada função com caso fora dela e grava `functions = [...]` no TOML, repetindo até zerar (122 funções, 0 switches para fora). `--keep-switch-splits` desliga.
 - Testes novos em `tests/test_recompile_pipeline.py`; duplicata de `ImportStubTests` removida.
 - Boot: passa do script de IA sem crash e pede `D:\packs\globaltext_ENGLISH.XEPACK`. Nada do jogo entrou no Git.
+
+## 2026-12-21 — Primeira troca de quadro
+- Boot probe: `VdSwap` (pacote PM4_XE_SWAP no ring), `VdGetSystemCommandBuffer`, `VdGetCurrentDisplayInformation`, `VdSetDisplayMode`, `VdInitializeScalerCommandBuffer`, `VdPersistDisplay` e `RtlFillMemoryUlong`.
+- Com `GLOBALTEXT_ENGLISH.XEPACK` (cópia própria, fora do Git): 75 draws, 1 quadro apresentado; o próximo arquivo pedido é `D:\packs\spidermanlogo.XEPACK`.
