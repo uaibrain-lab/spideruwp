@@ -173,7 +173,8 @@ Variáveis de ambiente do probe (rodando `wos_boot_probe <xex> [segundos] [orça
 - `WOS_GAME_DIR`: pasta com os arquivos do disco (cópia própria, fora do Git).
 - `WOS_DUMP_DIR` + `WOS_DUMP_FRAMES=200,600,...`: grava, por quadro listado (e no último),
   `frameNNNNN.txt` com as texturas usadas, um PNG por textura e `frameNNNNN_sheet.png`.
-- `WOS_TRACE_IMPORT=<nome>`: cadeia de chamadas do jogo nas primeiras chamadas a um import stubado.
+- `WOS_TRACE_IMPORT=<nome>`: cadeia de chamadas do jogo nas primeiras chamadas a um import stubado
+  (`WOS_TRACE_IMPORT_SKIP=n` pula as n primeiras, para ver um laço mais tarde).
 - `WOS_PRESS_BUTTONS="start@50,a@60"`: aperta botões do controle 0 por meio segundo nesses segundos.
 - `WOS_CAPTURE_FILE=arquivo` + `WOS_CAPTURE_FRAME=n` ou `WOS_CAPTURE_AFTER=segundos`: grava um quadro
   inteiro no formato WCAP1 (`tools/boot_probe/wcap.h`, leitor `tools/render/wcap.py`). Arquivo privado.

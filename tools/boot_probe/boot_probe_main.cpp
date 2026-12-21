@@ -227,7 +227,10 @@ void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr) {
 void trace_import(unsigned index, const PPCContext& ctx, const unsigned char* base) {
   static const char* want = std::getenv("WOS_TRACE_IMPORT");
   if (!want || !*want || index >= kWosImportCount || std::strcmp(want, kWosImportNames[index]) != 0) return;
-  static int left = 4;
+  // WOS_TRACE_IMPORT_SKIP=n skips the first n calls (to see a later loop).
+  static long skip = std::getenv("WOS_TRACE_IMPORT_SKIP") ? std::atol(std::getenv("WOS_TRACE_IMPORT_SKIP")) : 0;
+  if (skip-- > 0) return;
+  static int left = 8;
   if (left-- <= 0) return;
   auto rd = [base](std::uint32_t a) {
     return (std::uint32_t(base[a]) << 24) | (std::uint32_t(base[a + 1]) << 16) |

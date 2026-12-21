@@ -34,6 +34,8 @@ struct HostExtra {
   std::int32_t limit = 0;          // semaphore maximum
   std::uint32_t owner = 0;         // mutant owner (guest thread object)
   std::uint32_t recursion = 0;     // mutant recursion count
+  std::uint32_t pulses = 0;        // NtPulseEvent count: wakes the threads waiting at the time
+  std::uint32_t pulse_taken = 0;   // synchronization events: the last pulse a waiter took
 };
 
 std::mutex g_k;                    // guards everything below and SignalState
@@ -200,7 +202,23 @@ std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all
   bool infinite = false;
   const auto until = deadline(ptimeout, &infinite);
   std::unique_lock<std::mutex> lock(g_k);
+  // A pulse sets and resets an event at once: it releases the threads already
+  // waiting, which see it by the pulse count they started with.
+  std::vector<std::uint32_t> pulses(objs.size());
+  for (std::size_t i = 0; i < objs.size(); ++i) pulses[i] = g_extra[objs[i]].pulses;
+  auto pulsed = [&](std::size_t i) {
+    auto& x = g_extra[objs[i]];
+    if (x.pulses == pulses[i]) return false;
+    if (rd8(g_base, objs[i]) == kSynchronizationEvent) {  // one waiter per pulse
+      if (x.pulse_taken == x.pulses) return false;
+      x.pulse_taken = x.pulses;
+    }
+    return true;
+  };
   for (;;) {
+    if (!wait_all)
+      for (std::size_t i = 0; i < objs.size(); ++i)
+        if (pulsed(i)) return static_cast<std::uint32_t>(i);
     if (wait_all) {
       bool all = true;
       for (auto o : objs) all = all && is_signaled(o);
@@ -602,12 +620,13 @@ WOS_IMPORT(NtClearEvent) {
   ctx.r3.u64 = obj ? kStatusSuccess : kStatusInvalidHandle;
 }
 WOS_IMPORT(NtPulseEvent) {
-  (void)base;
   std::lock_guard<std::mutex> lock(g_k);
   const std::uint32_t obj = object_of(ctx.r3.u32);
   if (obj) {
-    set_event_obj(obj);
-    set_signal_state(obj, 0);  // waiters already woken may miss it: approximate
+    auto& x = g_extra[obj];
+    ++x.pulses;
+    set_signal_state(obj, 0);
+    g_cv.notify_all();
   }
   ctx.r3.u64 = obj ? kStatusSuccess : kStatusInvalidHandle;
 }

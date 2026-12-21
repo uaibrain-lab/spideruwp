@@ -797,6 +797,10 @@
   y, x, w, z). Com isso posições compactadas, pesos e cores ficam certos: o Homem-Aranha sai inteiro
   e animado, a rua e o parque aparecem no lugar certo e a tela de carregamento mostra a faixa e o
   ícone do botão.
+- `NtPulseEvent` libera as threads que já esperavam (antes ligava e desligava o evento na hora, e
+  quem esperava podia perder o aviso). `WOS_TRACE_IMPORT_SKIP=n` pula as n primeiras chamadas.
+- Em aberto: em parte das rodadas a tela de carregamento do ACT3 não sai (o jogo não lê o controle
+  nela); em outras a cidade é desenhada por trás dela. As leituras de arquivo são iguais nos dois casos.
 - Reprodutor: resolve de profundidade (mapas de sombra, profundidade para passes seguintes) vira
   textura R32F; `xenos_hlsl` não emite mais busca de vértice sem componentes buscados (dois shaders
   de vértice falhavam ao compilar).
