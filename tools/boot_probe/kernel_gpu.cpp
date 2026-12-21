@@ -59,8 +59,12 @@ void vsync_thread() {
   const std::uint32_t pcr = guest_alloc(0x1000u, 0x1000u);
   wos_kernel_init_pcr(pcr, "vsync");
   auto next = std::chrono::steady_clock::now();
+  // WOS_VBLANK_HZ changes the vertical blank rate (60 by default), to test pacing.
+  const char* hz_env = std::getenv("WOS_VBLANK_HZ");
+  const double hz = hz_env && std::atof(hz_env) > 0 ? std::atof(hz_env) : 60.0;
+  const auto period = std::chrono::microseconds(static_cast<long long>(1e6 / hz));
   for (;;) {
-    next += std::chrono::microseconds(16667);
+    next += period;
     std::this_thread::sleep_until(next);
     const std::uint32_t cb = g_callback.load();
     if (!cb) continue;

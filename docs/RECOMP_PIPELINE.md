@@ -185,6 +185,9 @@ Variáveis de ambiente do probe (rodando `wos_boot_probe <xex> [segundos] [orça
 - `WOS_TRACE_BINS=segundos`: lista SET_BIN_* e os pacotes tipo 3 de um quadro nesse instante.
 - `WOS_ASYNC_IRQ=1`: entrega as interrupções da GPU de uma fila em thread própria (o padrão é na
   thread do processador de comandos; com a fila o jogo cai ao carregar a cidade).
+- `WOS_STALL_REGS=1`: o relatório de threads paradas também lista os registradores de cada thread do
+  jogo e, quando r29/r31 parece o device do D3D, a cerca (fence) concluída e a emitida.
+- `WOS_VBLANK_HZ=n`: muda a frequência do vblank (padrão 60), só para teste de ritmo.
 - `WOS_GUARD_NULL=1`: os primeiros 64 KB ficam sem acesso, como no console; a falha lista a cadeia.
 - `WOS_GPU_WATCH=1`: a cada 5 s, quadros, draws, rptr/wptr e a espera em curso do processador de comandos.
 - `WOS_TRACE_OPEN=<trecho>` e `WOS_TRACE_ODD_OPENS=1`: cadeia de chamadas de aberturas de arquivo

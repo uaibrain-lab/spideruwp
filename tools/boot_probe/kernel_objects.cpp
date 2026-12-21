@@ -175,6 +175,7 @@ struct WaitRecord {
 std::mutex g_wait_m;
 std::map<std::uint32_t, WaitRecord> g_waits;           // guest thread object -> current wait
 std::map<std::uint32_t, std::string> g_thread_label;   // guest thread object -> name
+std::map<std::uint32_t, const PPCContext*> g_thread_ctx;  // guest thread object -> its registers
 thread_local std::uint32_t t_wait_lr = 0, t_wait_sp = 0;
 
 struct WaitScope {
@@ -265,6 +266,17 @@ void run_guest_thread(std::uint32_t obj, std::uint32_t startup, std::uint32_t st
   g_threads_started.fetch_add(1);
   t_self = obj;
   PPCContext ctx{};
+  struct CtxEntry {  // listed for the stall report's register dump while the thread runs
+    std::uint32_t obj;
+    CtxEntry(std::uint32_t o, const PPCContext* c) : obj(o) {
+      std::lock_guard<std::mutex> lock(g_wait_m);
+      g_thread_ctx[o] = c;
+    }
+    ~CtxEntry() {
+      std::lock_guard<std::mutex> lock(g_wait_m);
+      g_thread_ctx.erase(obj);
+    }
+  } ctx_entry(obj, &ctx);
   ctx.fpscr.loadFromHost();
   const std::uint32_t size = stack_size < 0x40000u ? 0x40000u : stack_size;
   const std::uint32_t stack = guest_alloc(size, 0x1000u);
@@ -921,6 +933,24 @@ void wos_kernel_interrupt_leave(unsigned cpu) {
 void wos_kernel_report_waits() {
   std::lock_guard<std::mutex> lock(g_wait_m);
   const auto now = std::chrono::steady_clock::now();
+  // Every guest thread's registers as last stored (a racy read, for a stall that
+  // has no kernel wait: a thread polling memory keeps its pointers in r29-r31).
+  if (std::getenv("WOS_STALL_REGS") && g_base)
+    for (const auto& kv : g_thread_ctx) {
+      const PPCContext& c = *kv.second;
+      std::fprintf(stderr, "  regs 0x%08X lr %08X r1 %08X r3 %08X r4 %08X r28 %08X r29 %08X r30 %08X r31 %08X\n",
+                   kv.first, std::uint32_t(c.lr), c.r1.u32, c.r3.u32, c.r4.u32, c.r28.u32, c.r29.u32, c.r30.u32,
+                   c.r31.u32);
+      // D3D device fields a thread blocked on a GPU fence polls (r31 = device):
+      // +10896 points at the completed fence, +10908 is the last fence issued.
+      for (const std::uint32_t d : {c.r29.u32, c.r31.u32}) {
+        if (d < 0x40000000u || d >= 0x50000000u) continue;
+        const std::uint32_t p = rd32(g_base, d + 10896);
+        if (p < 0x10000u) continue;
+        std::fprintf(stderr, "    device %08X? fence ptr %08X -> %08X, issued %08X\n", d, p, rd32(g_base, p),
+                     rd32(g_base, d + 10908));
+      }
+    }
   std::fprintf(stderr, "[stall] %zu guest threads blocked:\n", g_waits.size());
   for (const auto& kv : g_waits) {
     const double secs = std::chrono::duration<double>(now - kv.second.since).count();
