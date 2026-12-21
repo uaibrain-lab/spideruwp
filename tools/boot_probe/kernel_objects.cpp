@@ -744,3 +744,54 @@ WOS_IMPORT(RtlRaiseException) {
   }
   wos_kernel_fatal("RtlRaiseException", code, ctx.lr);
 }
+
+// ---- spin locks and IRQL -------------------------------------------------
+// A spin lock is a guest dword: 0 when free, the owner's thread object while
+// held. Stubs that did nothing let two threads into the driver's ring-buffer
+// code at once, and the write pointer the GPU saw could move backwards.
+// IRQL is only tracked per thread so the raise/lower pairs return sensible
+// values; nothing is masked.
+namespace {
+thread_local std::uint32_t t_irql = 0;
+
+void spin_acquire(std::uint8_t* base, std::uint32_t lock) {
+  auto* word = reinterpret_cast<std::uint32_t*>(base + lock);
+  const std::uint32_t self = t_self ? t_self : 1u;
+  for (unsigned spins = 0;; ++spins) {
+    std::uint32_t expected = 0;
+    if (__atomic_compare_exchange_n(word, &expected, __builtin_bswap32(self), false, __ATOMIC_ACQUIRE,
+                                    __ATOMIC_RELAXED))
+      return;
+    if (expected == __builtin_bswap32(self)) return;  // already ours (recursive use)
+    if (spins > 64) std::this_thread::yield();
+  }
+}
+void spin_release(std::uint8_t* base, std::uint32_t lock) {
+  __atomic_store_n(reinterpret_cast<std::uint32_t*>(base + lock), 0u, __ATOMIC_RELEASE);
+}
+}  // namespace
+
+// u8 KfAcquireSpinLock(KSPIN_LOCK*): returns the previous IRQL.
+WOS_IMPORT(KfAcquireSpinLock) {
+  spin_acquire(base, ctx.r3.u32);
+  ctx.r3.u64 = t_irql;
+  t_irql = 2;
+}
+// void KfReleaseSpinLock(KSPIN_LOCK*, u8 old_irql)
+WOS_IMPORT(KfReleaseSpinLock) {
+  spin_release(base, ctx.r3.u32);
+  t_irql = ctx.r4.u32 & 0xFF;
+}
+WOS_IMPORT(KeAcquireSpinLockAtRaisedIrql) { spin_acquire(base, ctx.r3.u32); }
+WOS_IMPORT(KeReleaseSpinLockFromRaisedIrql) { spin_release(base, ctx.r3.u32); }
+// u8 KeRaiseIrqlToDpcLevel(): returns the previous IRQL.
+WOS_IMPORT(KeRaiseIrqlToDpcLevel) {
+  (void)base;
+  ctx.r3.u64 = t_irql;
+  t_irql = 2;
+}
+// void KfLowerIrql(u8 irql)
+WOS_IMPORT(KfLowerIrql) {
+  (void)base;
+  t_irql = ctx.r3.u32 & 0xFF;
+}

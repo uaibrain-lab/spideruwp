@@ -747,3 +747,5 @@
 - PM4: um pacote publicado só em parte no ring espera o resto (o read pointer não passa mais do write pointer). Antes o rptr gravado na memória passava do wptr, o driver achava o ring cheio e esperava espaço para sempre. Teste novo em `pm4_test.cpp`.
 - `XamAlloc`, `XamContentGetDeviceData` (HD de 20 GB), `XamContentCreateEnumerator`/`XamEnumerate` (sem saves), `XamCreateEnumeratorHandle`/`XamGetPrivateEnumStructureFromHandle`.
 - Com START, START: 2 de 3 execuções chegam na cidade em 200 s; a terceira ainda estava na tela LOADING (o tempo de carga varia).
+- Spin locks (`KfAcquireSpinLock`, `KeAcquireSpinLockAtRaisedIrql` e liberações) e IRQL por thread implementados: os stubs deixavam duas threads no código do ring do driver ao mesmo tempo.
+- Com isso 3 de 4 execuções passam do carregamento; numa delas, depois de ~200 s, o quadro tem 3.982 draws e 209 texturas, entre elas os uniformes vermelho e preto do Homem-Aranha, ruas e prédios (o personagem na cidade).
