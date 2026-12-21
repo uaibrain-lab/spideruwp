@@ -1,6 +1,6 @@
 # STATE — Spider-Man: Web of Shadows UWP
 Última atualização: 2026-12-20
-Status geral: **JOGO RECOMPILADO, COMPILADO E LIGADO NO LINUX x64; BOOT PASSA PELA GPU (PM4 MÍNIMO) E PARA SEM OS ARQUIVOS DO DISCO; NENHUM PORT UWP VALIDADO**. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
+Status geral: **JOGO RECOMPILADO, COMPILADO E LIGADO NO LINUX x64; BOOT LÊ O PACOTE DO JOGO E ENTRA NO LAÇO PRINCIPAL; PARA NUM PONTEIRO NULO (ARG_FROM_STATE); NENHUM PORT UWP VALIDADO**. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
 
 ## Achados concretos
 - Repositório privado `uaibrain-lab/spideruwp` existe em `main`; docs de bootstrap em andamento.
@@ -808,3 +808,4 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 
 - Rodada seguinte (mesma noite): kernel do probe com threads reais e sincronização; o jogo roda 8 threads, pede `D:\game_shared.ini` (precisa dos arquivos do disco) e espera a GPU consumir o ring buffer. Próximo gate: GPU mínima (ring buffer + vsync).
 - GPU mínima (PM4 + vsync): o boot passa da GPU, envia 24 draws, inicia controle e áudio, procura `D:\amalga.toc` e pacotes de som, mostra o erro de disco sujo e cai num ponteiro nulo. Próximo: arquivos do disco.
+- 21/12: com `game_shared.ini`, `amalga.toc` e `GAME.XEPACK` (cópia própria, fora do Git) e conclusão de I/O por APC, o jogo lê o pacote inteiro, entra no laço principal e cai ao chamar o tratador não registrado `ARG_FROM_STATE`. Som (1,39 GB) ausente.

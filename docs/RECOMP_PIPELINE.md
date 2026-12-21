@@ -49,6 +49,16 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   arquivos do disco (`D:\amalga.toc`, `D:\sound\soundsrc_rvb.pck`...), não acha,
   chama `XamShowDirtyDiscErrorUI` e cai numa chamada indireta para um ponteiro
   nulo. O próximo bloqueio são os arquivos do disco.
+- Arquivos do disco (21/12, 00h30): com `game_shared.ini`, `amalga.toc` e
+  `packs/GAME.XEPACK` da cópia própria em `WOS_GAME_DIR`, o aviso de disco sumiu.
+  A leitura do pacote é assíncrona (estilo ReadFileEx): o kernel do probe agora
+  enfileira a conclusão como APC (o bit 0 do ponteiro da rotina é uma flag) e a
+  entrega nas esperas alertáveis. O jogo lê o `GAME.XEPACK` inteiro (14,5 MB em
+  28 leituras), entra no laço principal e cai numa chamada para um ponteiro
+  nulo: a busca do tratador de estado `ARG_FROM_STATE` (sub_82404DB8) não acha
+  registro e o resultado é chamado sem checagem (sub_82405D10). Causa ainda não
+  investigada; suspeitos: instruções VMX descartadas, switches com limites
+  errados ou dados de som ausentes (`sound/soundsrc_rvb.pck`, 1,39 GB, não veio).
 - Achado: o jogo registra o write-back do read pointer com o próprio bloco +
   0x3C e espera fences escritas pela GPU no início do bloco; por isso só o read
   pointer não bastava e foi preciso executar os pacotes.
@@ -104,9 +114,9 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. Rodar com os arquivos do disco da cópia própria em `WOS_GAME_DIR` (ao menos
-   `game_shared.ini`, `amalga.toc` e os pacotes que ele indexa), para o boot
-   passar da checagem de disco.
+1. Investigar o registro de `ARG_FROM_STATE` (quem registra os tratadores e por
+   que não registrou) e, em paralelo, um pacote de som substituto ou o arquivo
+   real lido direto do PC do usuário.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
 3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.) e
    corrigir limites de função dos 123 switches.

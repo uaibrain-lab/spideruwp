@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -42,6 +43,41 @@ std::uint32_t g_next_handle = 0x1000;
 std::uint8_t* g_base = nullptr;
 
 thread_local std::uint32_t t_self = 0;  // current guest thread object
+
+// User APCs (ReadFileEx-style I/O completions) run on the thread that queued
+// them, at its next alertable wait, as routine(context, arg1, arg2).
+struct Apc {
+  std::uint32_t routine, context, arg1, arg2;
+};
+thread_local std::deque<Apc> t_apcs;
+thread_local PPCContext* t_ctx = nullptr;  // context of the waiting thread
+constexpr std::uint32_t kStatusUserApc = 0x000000C0u;
+
+// Runs queued APCs on a copy of the caller's context, below its stack.
+bool deliver_apcs() {
+  if (t_apcs.empty() || !t_ctx) return false;
+  while (!t_apcs.empty()) {
+    const Apc apc = t_apcs.front();
+    t_apcs.pop_front();
+    if ((apc.routine & 3u) || apc.routine < PPC_CODE_BASE ||
+        apc.routine >= PPC_CODE_BASE + PPC_CODE_SIZE) {
+      std::fprintf(stderr, "[kernel] APC routine 0x%08X is not code; dropped\n", apc.routine);
+      continue;
+    }
+    PPCFunc* fn = PPC_LOOKUP_FUNC(g_base, apc.routine);
+    if (!fn) {
+      std::fprintf(stderr, "[kernel] APC routine 0x%08X has no recompiled function\n", apc.routine);
+      continue;
+    }
+    PPCContext c = *t_ctx;
+    c.r1.u64 = (t_ctx->r1.u32 - 0x1000u) & ~0xFu;
+    c.r3.u64 = apc.context;
+    c.r4.u64 = apc.arg1;
+    c.r5.u64 = apc.arg2;
+    fn(c, g_base);
+  }
+  return true;
+}
 std::atomic<std::uint32_t> g_next_tid{0x100};
 
 std::int32_t signal_state(std::uint32_t obj) {
@@ -110,9 +146,10 @@ std::chrono::steady_clock::time_point deadline(std::uint32_t ptimeout, bool* inf
 
 // Waits for one (wait_all=false) or all objects. Returns index or status.
 std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all,
-                           std::uint32_t ptimeout) {
+                           std::uint32_t ptimeout, bool alertable = false) {
   for (auto o : objs)
     if (!o) return kStatusInvalidHandle;
+  if (alertable && deliver_apcs()) return kStatusUserApc;
   bool infinite = false;
   const auto until = deadline(ptimeout, &infinite);
   std::unique_lock<std::mutex> lock(g_k);
@@ -303,6 +340,11 @@ WOS_IMPORT(KeSetAffinityThread) {
 WOS_IMPORT(KeSetBasePriorityThread) { (void)base; ctx.r3.u64 = 0; }
 WOS_IMPORT(KeDelayExecutionThread) {
   // (mode, alertable, LARGE_INTEGER* interval)
+  t_ctx = &ctx;
+  if (ctx.r4.u32 && deliver_apcs()) {
+    ctx.r3.u64 = kStatusUserApc;
+    return;
+  }
   const auto t = static_cast<std::int64_t>(rd64(base, ctx.r5.u32));
   const std::int64_t rel = t < 0 ? -t : 0;
   if (rel) std::this_thread::sleep_for(std::chrono::nanoseconds(rel * 100));
@@ -354,6 +396,19 @@ std::uint32_t set_event_obj(std::uint32_t obj) {
   return static_cast<std::uint32_t>(prev);
 }
 }  // namespace
+
+// Used by kernel_files.cpp: queue an I/O completion APC on this thread.
+void wos_kernel_queue_apc(std::uint32_t routine, std::uint32_t context, std::uint32_t arg1,
+                          std::uint32_t arg2) {
+  t_apcs.push_back({routine, context, arg1, arg2});
+}
+
+// Used by kernel_files.cpp: completes I/O by signaling its event handle.
+void wos_kernel_signal_handle(std::uint32_t handle) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(handle);
+  if (obj) set_event_obj(obj);
+}
 
 WOS_IMPORT(NtSetEvent) {
   std::lock_guard<std::mutex> lock(g_k);
@@ -466,7 +521,8 @@ WOS_IMPORT(NtWaitForSingleObjectEx) {
     std::lock_guard<std::mutex> lock(g_k);
     obj = object_of(ctx.r3.u32);
   }
-  ctx.r3.u64 = wait_objects({obj}, false, ctx.r6.u32);
+  t_ctx = &ctx;
+  ctx.r3.u64 = wait_objects({obj}, false, ctx.r6.u32, ctx.r5.u32 != 0);
 }
 // NtWaitForMultipleObjectsEx(count, HANDLE*, wait_type, mode, alertable, timeout)
 WOS_IMPORT(NtWaitForMultipleObjectsEx) {
@@ -476,12 +532,14 @@ WOS_IMPORT(NtWaitForMultipleObjectsEx) {
     for (std::uint32_t i = 0; i < ctx.r3.u32 && i < 64; ++i)
       objs.push_back(object_of(rd32(base, ctx.r4.u32 + 4 * i)));
   }
-  ctx.r3.u64 = wait_objects(objs, ctx.r5.u32 == 0, ctx.r8.u32);
+  t_ctx = &ctx;
+  ctx.r3.u64 = wait_objects(objs, ctx.r5.u32 == 0, ctx.r8.u32, ctx.r7.u32 != 0);
 }
 // KeWaitForSingleObject(object*, reason, mode, alertable, LARGE_INTEGER* timeout)
 WOS_IMPORT(KeWaitForSingleObject) {
   (void)base;
-  ctx.r3.u64 = wait_objects({ctx.r3.u32}, false, ctx.r7.u32);
+  t_ctx = &ctx;
+  ctx.r3.u64 = wait_objects({ctx.r3.u32}, false, ctx.r7.u32, ctx.r6.u32 != 0);
 }
 // KeWaitForMultipleObjects(count, object**, wait_type, reason, mode, alertable,
 //                          timeout, wait_blocks)

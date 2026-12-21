@@ -33,6 +33,7 @@ std::mutex g_f;
 std::map<std::uint32_t, OpenFile> g_files;
 std::uint32_t g_next = 0x80000000u;  // distinct from object handles
 std::vector<std::string> g_paths;    // first requests, for the report
+std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> g_reads;  // host -> reads, bytes
 
 std::string ansi_string(const std::uint8_t* base, std::uint32_t pstr) {
   if (!pstr) return {};
@@ -153,6 +154,12 @@ void wos_kernel_report_files() {
   std::fprintf(stderr, "files requested (%s):\n",
                std::getenv("WOS_GAME_DIR") ? "WOS_GAME_DIR set" : "WOS_GAME_DIR not set");
   for (const auto& p : g_paths) std::fprintf(stderr, "  %s\n", p.c_str());
+  for (const auto& [host, r] : g_reads) {
+    const auto slash = host.rfind('/');
+    std::fprintf(stderr, "  read %s: %llu calls, %llu bytes\n",
+                 host.substr(slash == std::string::npos ? 0 : slash + 1).c_str(),
+                 static_cast<unsigned long long>(r.first), static_cast<unsigned long long>(r.second));
+  }
 }
 
 // NtCreateFile(HANDLE*, access, OBJECT_ATTRIBUTES*, IO_STATUS_BLOCK*, ...)
@@ -167,8 +174,22 @@ WOS_IMPORT(NtOpenFile) {
 }
 
 // NtReadFile(HANDLE, event, apc, apc_ctx, IO_STATUS_BLOCK*, buffer, length,
-//            LARGE_INTEGER* offset)
+//            LARGE_INTEGER* offset). Reads complete synchronously; the event of
+// an overlapped read is signaled so waiters see the completion.
+namespace {
+void read_file(PPCContext& ctx, std::uint8_t* base);
+}
 WOS_IMPORT(NtReadFile) {
+  const std::uint32_t event = ctx.r4.u32, apc = ctx.r5.u32, apc_ctx = ctx.r6.u32;
+  const std::uint32_t iosb = ctx.r7.u32;
+  read_file(ctx, base);
+  if (event) wos_kernel_signal_handle(event);
+  // ReadFileEx-style completion: run apc(apc_ctx, iosb, 0) at the next
+  // alertable wait. The routine pointer's low bit is a flag, not an address bit.
+  if (apc & ~1u) wos_kernel_queue_apc(apc & ~1u, apc_ctx, iosb, 0);
+}
+namespace {
+void read_file(PPCContext& ctx, std::uint8_t* base) {
   std::lock_guard<std::mutex> lock(g_f);
   auto it = g_files.find(ctx.r3.u32);
   if (it == g_files.end() || !it->second.fp) {
@@ -186,9 +207,13 @@ WOS_IMPORT(NtReadFile) {
   std::fseek(f.fp, static_cast<long>(f.pos), SEEK_SET);
   const std::size_t got = std::fread(base + buf, 1, len, f.fp);
   f.pos += got;
+  auto& r = g_reads[f.host];
+  ++r.first;
+  r.second += got;
   io_status(base, piosb, kStatusSuccess, static_cast<std::uint32_t>(got));
   ctx.r3.u64 = kStatusSuccess;
 }
+}  // namespace
 
 // NtQueryInformationFile(HANDLE, IO_STATUS_BLOCK*, info, length, class)
 WOS_IMPORT(NtQueryInformationFile) {
