@@ -28,7 +28,8 @@ enum Opcode : std::uint32_t {
 inline std::uint32_t gpu_swap(std::uint32_t v, std::uint32_t mode) {
   switch (mode & 3u) {
     case 1: return ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu);  // 8in16
-    case 2: return __builtin_bswap32(v);                                   // 8in32
+    case 2:                                                                 // 8in32
+      return (v << 24) | ((v & 0xFF00u) << 8) | ((v >> 8) & 0xFF00u) | (v >> 24);
     case 3: return (v << 16) | (v >> 16);                                   // 16in32
     default: return v;
   }
