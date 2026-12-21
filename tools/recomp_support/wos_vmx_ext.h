@@ -9,6 +9,7 @@
 // XenonRecomp keeps vector registers in host lane order: PowerPC word i
 // (x = 0 ... w = 3) is u32[3 - i].
 #pragma once
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -238,5 +239,14 @@ inline void vcfpuxws(PPCVRegister& vd, const PPCVRegister& vb, unsigned uimm) {
   }
   vd = r;
 }
+
+// Memory barriers. XenonRecomp emits nothing for lwsync/sync/eieio, so the
+// C++ compiler may move guest loads and stores across them; producer/consumer
+// queues between guest threads then read slots before they are written (seen
+// in the game's Direct3D command-buffer worker). x86 keeps stores in order and
+// loads in order, so lwsync only has to stop the compiler; sync also orders a
+// store before a later load.
+inline void lwsync() { std::atomic_signal_fence(std::memory_order_seq_cst); }
+inline void sync() { std::atomic_thread_fence(std::memory_order_seq_cst); }
 
 }  // namespace wos_vmx

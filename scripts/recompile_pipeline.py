@@ -265,6 +265,10 @@ def _dropped_op_code(mnemonic: str, ops: list):
         return f"wos_vmx::vspltish({v(ops[0])}, {int(ops[1], 0)});"
     if base == "vcfpuxws128" and len(ops) == 3 and not record:
         return f"wos_vmx::vcfpuxws({v(ops[0])}, {v(ops[1])}, {int(ops[2], 0)});"
+    if mnemonic in ("lwsync", "eieio") and ops == [""]:
+        return "wos_vmx::lwsync();"
+    if mnemonic == "sync" and ops == [""]:
+        return "wos_vmx::sync();"
     if base == "frsqrte" and len(ops) == 2 and not record:
         return f"{v(ops[0])}.f64 = 1.0 / std::sqrt({v(ops[1])}.f64);"
     return None
@@ -276,7 +280,7 @@ def fill_dropped_ops(text: str):
     import re
     lines = text.split("\n")
     out, counts = [], {}
-    comment = re.compile(r"^\t// ([a-z0-9.]+) (\S+)$")
+    comment = re.compile(r"^\t// ([a-z0-9.]+) ?(\S*)\s*$")
     for i, line in enumerate(lines):
         out.append(line)
         m = comment.match(line)

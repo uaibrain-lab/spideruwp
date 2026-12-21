@@ -253,6 +253,9 @@ class VmxPatchTests(unittest.TestCase):
                 "loc_82000040:",
                 "\t// vspltish v0,-2",
                 "\t// frsqrte f13,f0",
+                "\t// lwsync ",
+                "\t// sync ",
+                "\t// nop ",
                 "}",
             ]))
             counts = pipe.patch_vmx_traps(ppc)
@@ -270,6 +273,9 @@ class VmxPatchTests(unittest.TestCase):
             self.assertIn("wos_vmx::vsel(ctx.v41, ctx.v32, ctx.v33, ctx.v41);", text)
             self.assertIn("wos_vmx::vspltish(ctx.v0, -2);", text)
             self.assertIn("ctx.f13.f64 = 1.0 / std::sqrt(ctx.f0.f64);", text)
+            self.assertIn("\t// lwsync \n\twos_vmx::lwsync();", text)
+            self.assertIn("\t// sync \n\twos_vmx::sync();", text)
+            self.assertIn("\t// nop \n}", text)
             self.assertIn('#include "wos_vmx_ext.h"', text)
             self.assertTrue((ppc / "wos_vmx_ext.h").is_file())
             # The beq comment keeps its own code and gets nothing added.

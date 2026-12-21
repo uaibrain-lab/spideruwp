@@ -18,6 +18,7 @@
 #include <signal.h>
 #include <ucontext.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -221,6 +222,21 @@ int main(int argc, char** argv) {
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (mem == MAP_FAILED) { std::perror("mmap"); return 1; }
   g_base = static_cast<std::uint8_t*>(mem);
+  // Physical memory views: on the console 0xA0000000 (64 KB pages) and
+  // 0xC0000000 (16 MB pages) both map the same 512 MB of physical memory, and
+  // the game's Direct3D code reaches one buffer through both. Back the two
+  // windows with one shared mapping so a write through either is seen in both.
+  {
+    const int fd = static_cast<int>(syscall(SYS_memfd_create, "wos-physical", 0));
+    if (fd < 0 || ftruncate(fd, 0x20000000) != 0) { std::perror("memfd"); return 1; }
+    for (std::uint32_t view : {0xA0000000u, 0xC0000000u}) {
+      if (mmap(g_base + view, 0x20000000, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
+        std::perror("mmap physical view");
+        return 1;
+      }
+    }
+    close(fd);
+  }
   std::memcpy(g_base + image.base, image.data.get(), image.size);
   wos_kernel_set_base(g_base);
 

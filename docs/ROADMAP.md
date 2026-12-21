@@ -787,3 +787,8 @@ G0 segue **NÃO APROVADO**: pré-requisitos documentados não são build reprodu
 - A arquitetura desejada passou a ser **launcher universal separado**, com biblioteca, gerenciador de arquivos, Portal LAN e catálogo de compatibilidade compartilhados. Este repositório mantém somente dados/adaptadores específicos do jogo; evitar ampliar a UI duplicada daqui em diante.
 - Atualização do catálogo pode ser por dados assinados/verificados; atualização do pacote UWP não deve ser anunciada como automática até comprovar uma API de instalação autorizada no Xbox Developer Mode.
 - Evidência: manifesto publicado no GitHub; **nenhum build, CTest, instalação, gameplay ou teste no console executado nesta rodada**. Próximo: contrato de integração versionado, testes de schema e launcher central quando houver repositório próprio autorizado.
+
+## Pedidos do usuário para depois do desenho real (21/12/2026)
+Entram quando o jogo estiver desenhando de verdade (Xenos → D3D12), não antes:
+- **Pré-carregamento/cache de shaders**: traduzir e compilar os shaders do jogo antes de usá-los (e guardar o resultado entre sessões), para não travar na primeira vez que um efeito aparece.
+- **Upscaling de resolução**: render interno acima de 1280x720 e/ou upscaler na saída para a TV do Series S.

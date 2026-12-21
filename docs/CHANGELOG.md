@@ -735,3 +735,10 @@
 - Pipeline: `patch_vmx_traps` troca os `__builtin_debugtrap()` do XenonRecomp (`vpkd3d128`, `vupkd3d128`, `blrl`) e preenche instruções que ele pulava sem gerar código (`vrfip128`, `vcmpgtsw.`, `vcmpgtsh`, `vsel128`, `vslh`/`vsrh`/`vsrah`, `vspltish`, `vnor128`, `vcfpuxws128`, `frsqrte`) com `tools/recomp_support/wos_vmx_ext.h`. No jogo: 22 travas e 238 instruções.
 - `WOS_TRACE_READS=n` e `WOS_GPU_WATCH=1` (estado do processador de comandos a cada 5 s).
 - Estado: depois de carregar a fase, a CPU espera marcadores da GPU que estão em buffers de comando ainda não enviados à fila; a investigar.
+
+## 2026-12-21 — Memória física com duas janelas e a cidade desenhada
+- Boot probe: 0xA0000000 e 0xC0000000 agora são a mesma memória física (memfd compartilhado). O Direct3D do jogo escrevia buffers de comando por uma janela e o worker lia pela outra; com isso a GPU parava logo depois de carregar a primeira fase.
+- Barreiras: `lwsync`/`eieio` viram barreira do compilador e `sync` barreira completa (1.873 que o XenonRecomp deixava sem código).
+- `XamShowDeviceSelectorUI` (escolhe o HD) e `XamShowMessageBoxUI` (responde o botão em foco, texto no log) completam o XOVERLAPPED.
+- Resultado: depois do START, numa das execuções a GPU desenha a cidade (1.316 draws, 36 texturas por quadro: prédios, árvores, céu), estável por 300 s a ~30 quadros/s. Outra execução parou numa tela de 247 draws; o tempo dos botões simulados ainda muda o caminho.
+- Roadmap: cache de shaders e upscaling, pedidos para depois do desenho real.

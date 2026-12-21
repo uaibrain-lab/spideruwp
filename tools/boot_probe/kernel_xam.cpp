@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 using namespace wos_kernel;
 
@@ -27,6 +28,7 @@ std::uint32_t stack_arg(const std::uint8_t* base, const PPCContext& ctx, unsigne
 void complete_overlapped(std::uint8_t* base, std::uint32_t ov, std::uint32_t result, std::uint32_t length) {
   wr32(base, ov + 0, result);
   wr32(base, ov + 4, length);
+  wr32(base, ov + 24, 0);  // extended error
   if (const std::uint32_t event = rd32(base, ov + 12)) wos_kernel_signal_handle(event);
 }
 }  // namespace
@@ -122,4 +124,43 @@ WOS_IMPORT(XMACreateContext) {
 WOS_IMPORT(XMAReleaseContext) {
   (void)base;
   ctx.r3.u64 = 0;
+}
+
+// System UI. Nothing is drawn: each dialog completes at once as if the
+// player answered it. The storage device selector picks the hard drive
+// (device 1); a message box returns its focused button.
+// u32 XamShowDeviceSelectorUI(u32 user, u32 content_type, u32 content_flags,
+//     u64 bytes_requested, u32* device_id, XOVERLAPPED* overlapped)
+WOS_IMPORT(XamShowDeviceSelectorUI) {
+  const std::uint32_t pdevice = ctx.r7.u32, ov = ctx.r8.u32;
+  if (pdevice) wr32(base, pdevice, 1);
+  if (ov) {
+    complete_overlapped(base, ov, kErrorSuccess, 0);
+    ctx.r3.u64 = kErrorIoPending;
+    return;
+  }
+  ctx.r3.u64 = kErrorSuccess;
+}
+
+// u32 XamShowMessageBoxUI(u32 user, wchar* title, wchar* text, u32 buttons,
+//     wchar** labels, u32 focus, u32 flags, MESSAGEBOX_RESULT* result,
+//     XOVERLAPPED* overlapped)
+WOS_IMPORT(XamShowMessageBoxUI) {
+  const std::uint32_t count = ctx.r6.u32, focus = ctx.r8.u32, presult = ctx.r10.u32;
+  const std::uint32_t ov = stack_arg(base, ctx, 8);
+  const std::uint32_t text = ctx.r5.u32;
+  std::string msg;
+  for (std::uint32_t i = 0; text && i < 200; ++i) {
+    const std::uint16_t c = static_cast<std::uint16_t>((base[text + 2 * i] << 8) | base[text + 2 * i + 1]);
+    if (!c) break;
+    msg += (c >= 0x20 && c < 0x7F) ? static_cast<char>(c) : '?';
+  }
+  std::fprintf(stderr, "[xam] message box (%u buttons, focus %u): %s\n", count, focus, msg.c_str());
+  if (presult) wr32(base, presult, count ? std::min(focus, count - 1) : 0);
+  if (ov) {
+    complete_overlapped(base, ov, kErrorSuccess, 0);
+    ctx.r3.u64 = kErrorIoPending;
+    return;
+  }
+  ctx.r3.u64 = kErrorSuccess;
 }
