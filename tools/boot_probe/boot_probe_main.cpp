@@ -15,6 +15,7 @@
 #include <image.h>
 
 #include <dlfcn.h>
+#include <execinfo.h>
 #include <signal.h>
 #include <ucontext.h>
 #include <sys/mman.h>
@@ -127,6 +128,16 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
     if (dladdr(pc, &di) && di.dli_sname) {
       std::snprintf(line, sizeof line, "in host function %s\n", di.dli_sname);
       out(line);
+      // The callers, which name the guest call chain (sub_XXXXXXXX).
+      void* frames[24];
+      const int n = backtrace(frames, 24);
+      for (int i = 0, shown = 0; i < n && shown < 12; ++i) {
+        Dl_info fi{};
+        if (!dladdr(frames[i], &fi) || !fi.dli_sname || !std::strstr(fi.dli_sname, "sub_")) continue;
+        std::snprintf(line, sizeof line, "  called from %s\n", fi.dli_sname);
+        out(line);
+        ++shown;
+      }
     } else if (pc == nullptr) {
       // A call through a null host pointer: the return address names the caller.
       void* ret = *reinterpret_cast<void* const*>(uc->uc_mcontext.gregs[REG_RSP]);
@@ -290,6 +301,31 @@ int main(int argc, char** argv) {
   }
   std::memcpy(g_base + image.base, image.data.get(), image.size);
   wos_kernel_set_base(g_base);
+  {
+    // XEX2 optional header 0x00020104 (TLS info): slot count, raw data address,
+    // data size, raw data size. The header block is plain text in the file.
+    const auto* x = reinterpret_cast<const std::uint8_t*>(file.data());
+    auto be = [&](std::size_t at) {
+      return at + 4 <= file.size() ? (std::uint32_t(x[at]) << 24 | std::uint32_t(x[at + 1]) << 16 |
+                                      std::uint32_t(x[at + 2]) << 8 | x[at + 3])
+                                   : 0u;
+    };
+    const std::uint32_t headers = be(0x14);
+    for (std::uint32_t i = 0; i < headers && i < 256; ++i) {
+      if (be(0x18 + 8 * i) != 0x00020104u) continue;
+      const std::uint32_t at = be(0x1C + 8 * i);
+      wos_kernel_set_tls(be(at + 4), be(at + 12), be(at + 8), be(at));
+      std::fprintf(stderr, "tls: %u slots, %u bytes of static data from 0x%08X\n", be(at), be(at + 8),
+                   be(at + 4));
+    }
+  }
+  // On the console the first 64 KB of the address space are not mapped, so a
+  // load or store through a null pointer faults. WOS_GUARD_NULL=1 does the same
+  // here, to name the code that touches it instead of letting it corrupt state.
+  if (std::getenv("WOS_GUARD_NULL") && mprotect(g_base, 0x10000, PROT_NONE) != 0) {
+    std::perror("mprotect null page");
+    return 1;
+  }
 
   std::size_t mapped = 0;
   for (const PPCFuncMapping* m = PPCFuncMappings; m->host; ++m, ++mapped)

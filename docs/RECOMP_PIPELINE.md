@@ -180,6 +180,11 @@ Variáveis de ambiente do probe (rodando `wos_boot_probe <xex> [segundos] [orça
 - `WOS_DUMP_SHADERS=dir` (+ `WOS_DUMP_SHADERS_AT=segundos`, padrão 120): grava os containers de shader
   que estão na memória (privado; ver `docs/RENDER_PLAN.md`).
 - `WOS_TRACE_READS=n`: guarda as n primeiras leituras de cada arquivo no relatório (padrão 8).
+- `WOS_PM4_NO_PREDICATION=1`: ignora o tiling predicado (roda todo pacote em toda faixa).
+- `WOS_TRACE_BINS=segundos`: lista SET_BIN_* e os pacotes tipo 3 de um quadro nesse instante.
+- `WOS_ASYNC_IRQ=1`: entrega as interrupções da GPU de uma fila em thread própria (o padrão é na
+  thread do processador de comandos; com a fila o jogo cai ao carregar a cidade).
+- `WOS_GUARD_NULL=1`: os primeiros 64 KB ficam sem acesso, como no console; a falha lista a cadeia.
 - `WOS_GPU_WATCH=1`: a cada 5 s, quadros, draws, rptr/wptr e a espera em curso do processador de comandos.
 - `WOS_TRACE_OPEN=<trecho>` e `WOS_TRACE_ODD_OPENS=1`: cadeia de chamadas de aberturas de arquivo
   com esse trecho no nome ou com bytes não imprimíveis.

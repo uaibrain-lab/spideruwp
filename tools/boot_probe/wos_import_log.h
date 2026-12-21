@@ -13,6 +13,8 @@ void wos_kernel_trace(const char* name);
 [[noreturn]] void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr);
 // kernel_objects.cpp / kernel_files.cpp hooks used by boot_probe_main.cpp.
 void wos_kernel_set_base(unsigned char* base);
+// XEX TLS header: template address and size, data size, dynamic slot count.
+void wos_kernel_set_tls(unsigned raw_address, unsigned raw_size, unsigned data_size, unsigned slots);
 unsigned wos_kernel_threads_started();
 void wos_kernel_thread_name(const char* name);
 void wos_kernel_report_waits();  // blocked guest threads (stall report)

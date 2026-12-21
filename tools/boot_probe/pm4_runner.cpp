@@ -310,14 +310,17 @@ void gpu_thread() {
   };
   g_cp.store_raw32 = [](std::uint32_t a, std::uint32_t v) { std::memcpy(g_base + a, &v, 4); };
   g_cp.translate = [](std::uint32_t a) { return wos_gpu_virt(a); };
-  // Interrupts go through a queue to their own thread: delivery waits for the
-  // target processor to drop below DISPATCH_LEVEL, and the command processor
-  // must keep running meanwhile (a CPU can spin at raised IRQL on a GPU fence).
+  // Interrupts run on the command processor's thread once the target processor
+  // drops below DISPATCH_LEVEL. WOS_ASYNC_IRQ=1 delivers them from a queue on
+  // their own thread instead, which lets the command processor run ahead of the
+  // handler; with it the game crashes in the city loading (a stale object list).
   g_cp.interrupt = [](std::uint32_t source, std::uint32_t cpu) {
     static std::mutex m;
     static std::condition_variable cv;
     static std::deque<std::pair<std::uint32_t, std::uint32_t>> queue;
     static bool started = false;
+    static const bool sync = std::getenv("WOS_ASYNC_IRQ") == nullptr;
+    if (sync) return wos_gpu_interrupt(source, cpu);
     std::lock_guard<std::mutex> lock(m);
     if (!started) {
       started = true;

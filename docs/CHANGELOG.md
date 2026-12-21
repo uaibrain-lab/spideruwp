@@ -781,6 +781,13 @@
 - Interrupções da GPU e o vblank só entram num processador sem thread em IRQL ≥ DISPATCH (como no
   console) e chegam por fila em thread própria: o handler de vblank lia um callback trocado pela
   metade e o jogo caía ao carregar a fase.
+- TLS estática por thread: o compilador do jogo acessa `__declspec(thread)` pelo ponteiro em PCR+0,
+  que estava zerado, então todas as threads usavam o endereço 0 como TLS e corrompiam o estado umas
+  das outras (quedas aleatórias ao carregar a cidade). Agora cada thread recebe uma cópia do modelo
+  do cabeçalho TLS do XEX (64 slots, 16 bytes). Com isso o jogo roda a cidade por minutos.
+- Interrupções da GPU voltam a rodar na thread do processador de comandos (a fila em thread própria
+  fica em `WOS_ASYNC_IRQ=1`); chamada indireta para fora do código recompilado agora é nomeada.
+- `WOS_GUARD_NULL=1` protege os primeiros 64 KB como no console, e a falha lista a cadeia de chamadas.
 - Reprodutor: alvos com altura planejada pelo quadro todo, duas passadas (texturas que o quadro lê
   antes de resolver), `--stop`, dump dos alvos. Primeiro quadro completo correto: tela de dica de
   carregamento com texto; prédios da cidade com texturas e janelas acesas em quadro de fundo.

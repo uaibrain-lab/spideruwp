@@ -293,6 +293,21 @@ void wos_kernel_set_base(std::uint8_t* base) {
   wos_gpu_set_base(base);
 }
 
+// Static thread-local storage (__declspec(thread)) from the XEX TLS header:
+// the compiler reaches it through the pointer at PCR+0, so each thread needs
+// its own copy of the image's TLS template there. Without it every thread
+// shares address 0 as its TLS, and threads overwrite each other's state.
+namespace {
+std::uint32_t g_tls_raw = 0, g_tls_raw_size = 0, g_tls_size = 0, g_tls_slots = 0;
+}
+void wos_kernel_set_tls(std::uint32_t raw_address, std::uint32_t raw_size, std::uint32_t data_size,
+                        std::uint32_t slots) {
+  g_tls_raw = raw_address;
+  g_tls_raw_size = raw_size < data_size ? raw_size : data_size;
+  g_tls_size = data_size;
+  g_tls_slots = slots;
+}
+
 // PCR (r13) layout the game reads: +0x100 current thread object; the thread
 // object's +0x14C is its id (read by the renderer's ownership checks).
 void wos_kernel_init_pcr(std::uint32_t pcr, const char* role) {
@@ -302,6 +317,13 @@ void wos_kernel_init_pcr(std::uint32_t pcr, const char* role) {
   wr32(g_base, t_self + 0x14C, g_next_tid.fetch_add(1));
   wr32(g_base, t_self + kThreadPcr, pcr);
   wr8(g_base, pcr + kPcrProcessor, static_cast<std::uint8_t>(t_cpu));
+  if (rd32(g_base, pcr) == 0 && (g_tls_size || g_tls_slots)) {
+    // Layout as the kernel lays it out: the static data, then the slots.
+    const std::uint32_t tls = guest_alloc(g_tls_size + g_tls_slots * 4u + 16u, 16u);
+    std::memset(g_base + tls, 0, g_tls_size + g_tls_slots * 4u);
+    if (g_tls_raw && g_tls_raw_size) std::memcpy(g_base + tls, g_base + g_tls_raw, g_tls_raw_size);
+    wr32(g_base, pcr, tls);
+  }
 }
 
 unsigned wos_kernel_threads_started() { return g_threads_started.load(); }
