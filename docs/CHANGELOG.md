@@ -710,3 +710,9 @@
 - Boot probe: `VdSwap` (pacote PM4_XE_SWAP no ring), `VdGetSystemCommandBuffer`, `VdGetCurrentDisplayInformation`, `VdSetDisplayMode`, `VdInitializeScalerCommandBuffer`, `VdPersistDisplay` e `RtlFillMemoryUlong`.
 - Com `GLOBALTEXT_ENGLISH.XEPACK` (cópia própria, fora do Git): 75 draws, 1 quadro apresentado; o próximo arquivo pedido é `D:\packs\spidermanlogo.XEPACK`.
 - Com `SPIDERMANLOGO.XEPACK` (cópia própria): 179 draws, 3 quadros; próximo arquivo pedido `D:\packs\MEGACITY.XEPACK`.
+
+## 2026-12-21 — Sincronização CPU/GPU e a cidade
+- `pm4.h`: espelho dos registradores SCRATCH na memória, interrupção por máscara de CPUs, histograma de opcodes desconhecidos e detalhe da última espera expirada; testes novos em `pm4_test.cpp`.
+- `kernel_gpu.cpp`: registradores por MMIO compartilhados com o CP, tratador de interrupção com o número de CPU (PCR+0x10C), status de vblank (0x1951) ligado a cada vblank, contagem de registradores acessados.
+- `scripts/recompile_pipeline.py game`: `switch` dos jump tables passa a usar os 32 bits baixos do índice (512 switches); teste novo.
+- Com MEGACITY e 17 blocos da cidade (cópia própria, fora do Git), o jogo fica no laço lendo o controle, ~10.500 draws e 121 quadros, sem crash.

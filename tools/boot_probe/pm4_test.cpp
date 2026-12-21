@@ -113,20 +113,42 @@ int main() {
 
   // Indirect buffer and interrupt.
   int irq = 0;
-  m.interrupt = [&](std::uint32_t src) { irq += int(src); };
+  std::uint32_t cpus_seen = 0;
+  m.interrupt = [&](std::uint32_t src, std::uint32_t cpu) {
+    irq += int(src);
+    cpus_seen |= 1u << cpu;
+  };
   put_be(0x5000, t3(kInterrupt, 1));
-  put_be(0x5004, 0x3Fu);
+  put_be(0x5004, 0x14u);  // CPUs 2 and 4
   put_be(0x6000, t3(kIndirectBuffer, 2));
   put_be(0x6004, 0x5000u);
   put_be(0x6008, 2);
   m.execute(0x6000, 3);
-  check(irq == 1 && m.stats.indirect == 1, "indirect + interrupt");
+  check(irq == 2 && cpus_seen == 0x14u && m.stats.indirect == 1, "indirect + interrupt per CPU");
 
   // Truncated packet is reported, not overrun.
   put_be(0x7000, t3(kMemWrite, 8));
   const auto bad = m.stats.bad;
   m.execute(0x7000, 3);
   check(m.stats.bad == bad + 1, "truncated packet");
+
+  // Scratch registers mirror to memory only for the bits SCRATCH_UMSK enables.
+  put_be(0xC000, 0);
+  put_be(0xC004, 0);
+  const std::vector<std::uint32_t> scratch = {
+      t0(kScratchUmsk, 2), 0x1u, 0xC000u,          // UMSK = reg 0 only, ADDR
+      t0(kScratchReg0, 2), 0x55u, 0x66u,           // REG0 mirrored, REG1 not
+  };
+  for (std::size_t i = 0; i < scratch.size(); ++i) put_be(0xD000 + 4 * std::uint32_t(i), scratch[i]);
+  m.execute(0xD000, std::uint32_t(scratch.size()));
+  check(be(0xC000) == 0x55u && be(0xC004) == 0u, "scratch writeback");
+  check(m.regs[kScratchReg0 + 1] == 0x66u && m.stats.scratch_writebacks == 1, "scratch regs");
+
+  // Unknown type-3 opcodes are counted by opcode.
+  put_be(0xE000, t3(0x7Fu, 1));
+  put_be(0xE004, 0);
+  m.execute(0xE000, 2);
+  check(m.stats.unknown_ops[0x7F] == 1, "unknown opcode histogram");
 
   std::puts("PM4_OK");
   return 0;

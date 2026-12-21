@@ -86,6 +86,34 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   chega a 179 draws e **3 quadros apresentados**, lê notificações do sistema
   (`XNotifyGetNext`) e pede `D:\packs\MEGACITY.XEPACK` (a cidade), que não está
   aqui. Sem crash.
+- Cidade (21/12, manhã): com `packs/MEGACITY.XEPACK` (71 MB, enviado em partes
+  ZIP e conferido pelo CRC) o jogo lê o pacote inteiro e trava esperando a GPU.
+  Quatro correções, todas no probe ou no pipeline:
+  1. **Fences por registrador scratch** (`pm4.h`): o D3D do jogo marca o fim de
+     cada lote escrevendo SCRATCH_REG0..7, e o CP espelha esses valores na
+     memória (SCRATCH_ADDR, bits de SCRATCH_UMSK). Sem o espelho a CPU esperava
+     para sempre (sub_82ABA260).
+  2. **Interrupção por CPU**: o pacote INTERRUPT traz uma máscara de CPUs; o
+     tratador do jogo roda uma vez por CPU e limpa o bit dela (PCR+0x10C) no
+     contador que a GPU espera. Agora `kernel_gpu.cpp` chama o tratador com o
+     número de CPU certo.
+  3. **Status de vblank** (registrador 0x1951, bit 0): o tratador de vblank só
+     libera as trocas de quadro pendentes (e o contador SCRATCH_REG1 que a GPU
+     espera) com esse bit ligado; o jogo lê com um load comum.
+  4. **Switch com índice de 64 bits** (pipeline): o XenonRecomp gera
+     `switch (ctx.rN.u64)` mas o PowerPC limita o índice com `cmplwi` de 32 bits;
+     um `rlwinm` com máscara que dá a volta deixa lixo na metade alta e o host
+     lia a tabela fora do limite (crash em sub_826BCCE0). `game` agora troca os
+     512 switches para `.u32`.
+  Os registradores da GPU acessados por MMIO passaram a usar o mesmo arquivo de
+  registradores do CP, e o relatório lista registradores lidos/escritos, opcodes
+  PM4 desconhecidos e a última espera da GPU que expirou.
+- Blocos da cidade: depois o jogo pede `CH_SPIDERMAN_RVB` e blocos da grade
+  (`P05X1`, `L17`, `Q06`, `Q07`, `P18`, `P20`...), um por vez. Com 17 deles
+  (baixados da pasta do Drive do usuário, cópia própria, fora do Git) ele
+  **para de pedir arquivos e fica no laço lendo o controle** (1.036 chamadas de
+  `XamInputGetState` em 60 s), com ~10.500 draws e 121 quadros apresentados, sem
+  crash. O desenho ainda só é contado; nada aparece na tela.
 - Achado: o jogo registra o write-back do read pointer com o próprio bloco +
   0x3C e espera fences escritas pela GPU no início do bloco; por isso só o read
   pointer não bastava e foi preciso executar os pacotes.
@@ -142,8 +170,8 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. Mais arquivos do disco (`packs/MEGACITY.XEPACK` e os pacotes que vierem
-   depois) e, em paralelo, um pacote de som substituto ou o arquivo real
+1. Desenho de verdade (Xenos → imagem) para ver em que tela o jogo está; mais
+   blocos da cidade conforme ele pedir e, em paralelo, um pacote de som substituto ou o arquivo real
    lido direto do PC do usuário.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
 3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.).

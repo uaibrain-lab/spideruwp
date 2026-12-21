@@ -35,10 +35,21 @@ inline std::uint32_t gpu_swap(std::uint32_t v, std::uint32_t mode) {
   }
 }
 
+// Command processor registers with side effects.
+enum Register : std::uint32_t {
+  kScratchUmsk = 0x01DC,  // bit i: SCRATCH_REG<i> writes are mirrored to memory
+  kScratchAddr = 0x01DD,  // GPU address of the mirror (8 dwords)
+  kScratchReg0 = 0x0578,  // SCRATCH_REG0..7: D3D's fence counters
+};
+
 struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
-                indirect = 0, unknown = 0, bad = 0;
+                indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0;
+  std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
+  // The last wait that gave up: what it polled and what it wanted.
+  std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
+                timeout_value = 0;
 };
 
 class Machine {
@@ -49,7 +60,7 @@ class Machine {
   std::function<std::uint32_t(std::uint32_t)> read_be32;
   std::function<std::uint32_t(std::uint32_t)> load_raw32;
   std::function<void(std::uint32_t, std::uint32_t)> store_raw32;
-  std::function<void(std::uint32_t)> interrupt;   // source
+  std::function<void(std::uint32_t, std::uint32_t)> interrupt;  // source, cpu
   std::function<bool()> yield_wait;               // false = give up waiting
   std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
 
@@ -96,6 +107,21 @@ class Machine {
     return rptr;
   }
 
+  // Every register write goes through here: the scratch registers are how
+  // the CPU learns which command buffers the GPU has finished, through a
+  // memory mirror the CP keeps when SCRATCH_UMSK enables it.
+  void write_reg(std::uint32_t reg, std::uint32_t value) {
+    reg &= 0xFFFFu;
+    regs[reg] = value;
+    if (reg >= kScratchReg0 && reg < kScratchReg0 + 8) {
+      const std::uint32_t index = reg - kScratchReg0;
+      if ((regs[kScratchUmsk] >> index) & 1u) {
+        write_mem(((regs[kScratchAddr] & ~3u) + index * 4) | 2u, value);  // big-endian
+        ++stats.scratch_writebacks;
+      }
+    }
+  }
+
  private:
   std::uint32_t read_mem(std::uint32_t gpu_address) {
     return gpu_swap(load_raw32(translate(gpu_address & ~3u)), gpu_address);
@@ -126,14 +152,14 @@ class Machine {
         const std::uint32_t count = ((h >> 16) & 0x3FFFu) + 1;
         if (count + 1 > avail) return 0;
         for (std::uint32_t k = 0; k < count; ++k)
-          regs[(reg + (one ? 0 : k)) & 0xFFFFu] = d(1 + k);
+          write_reg(reg + (one ? 0 : k), d(1 + k));
         ++stats.type0;
         return count + 1;
       }
       case 1:  // type 1: two registers
         if (avail < 3) return 0;
-        regs[h & 0x7FFu] = d(1);
-        regs[(h >> 11) & 0x7FFu] = d(2);
+        write_reg(h & 0x7FFu, d(1));
+        write_reg((h >> 11) & 0x7FFu, d(2));
         return 3;
       case 2:  // type 2: filler
         return 1;
@@ -173,7 +199,7 @@ class Machine {
         const std::uint32_t value = (info & 0x10u) ? read_mem(poll) : regs[poll & 0xFFFFu];
         if (compare(info, value & mask, ref)) {
           if (info & 0x100u) write_mem(d(5), d(6));
-          else regs[d(5) & 0xFFFFu] = d(6);
+          else write_reg(d(5), d(6));
         }
         break;
       }
@@ -187,6 +213,11 @@ class Machine {
           if (compare(info, value & mask, ref)) break;
           if (!yield_wait || !yield_wait()) {
             ++stats.wait_timeouts;
+            stats.timeout_info = info;
+            stats.timeout_poll = poll;
+            stats.timeout_ref = ref;
+            stats.timeout_mask = mask;
+            stats.timeout_value = value;
             break;
           }
         }
@@ -195,12 +226,18 @@ class Machine {
       case kRegRmw: {  // info (reg in low 13 bits), and mask, or mask
         if (count < 3) break;
         const std::uint32_t reg = d(1) & 0x1FFFu;
-        regs[reg] = (regs[reg] & d(2)) | d(3);
+        write_reg(reg, (regs[reg] & d(2)) | d(3));
         break;
       }
       case kInterrupt:
+        // The payload is a mask of the CPUs (hardware threads 0..5) to
+        // interrupt; the handler runs once per CPU, on that CPU.
         ++stats.interrupts;
-        if (interrupt) interrupt(1);
+        if (interrupt) {
+          const std::uint32_t cpus = d(1) & 0x3Fu;
+          for (std::uint32_t cpu = 0; cpu < 6; ++cpu)
+            if (cpus & (1u << cpu)) interrupt(1, cpu);
+        }
         break;
       case kIndirectBuffer:
       case kIndirectBufferPfd: {
@@ -222,6 +259,7 @@ class Machine {
         break;
       default:
         ++stats.unknown;
+        ++stats.unknown_ops[op];
         break;
     }
     return count + 1;

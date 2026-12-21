@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -29,6 +30,10 @@ namespace {
 
 constexpr std::uint32_t kGpuRegBase = 0x7FC80000u, kGpuRegEnd = 0x7FD00000u;
 constexpr std::uint32_t kCpRbWptr = kGpuRegBase + 0x1C5u * 4u;
+// Display controller vertical-blank status (register 0x1951). The vblank
+// handler only retires pending swaps, and so frees the GPU's wait on them,
+// when bit 0 is set; the game reads it with a plain load.
+constexpr std::uint32_t kD1ModeVblankStatus = kGpuRegBase + 0x1951u * 4u;
 // The probe maps guest memory flat: MmGetPhysicalAddress is the identity, so a
 // "physical" address handed to the GPU is also the address the CPU uses.
 // Addresses below 512 MiB that the game derived itself are reached through
@@ -63,6 +68,9 @@ void vsync_thread() {
     if (!fn) continue;
     ctx.r1.u64 = stack + 0x40000u - 0x100;
     ctx.r13.u64 = pcr;
+    wr32(g_base, kD1ModeVblankStatus, rd32(g_base, kD1ModeVblankStatus) | 1u);
+    wos_pm4_write_reg(0x1951u, rd32(g_base, kD1ModeVblankStatus));
+    wr8(g_base, pcr + 0x10C, 0);  // vblank interrupts are taken on CPU 0
     ctx.r3.u64 = 0;  // interrupt source: vertical blank
     ctx.r4.u64 = g_callback_ctx.load();
     fn(ctx, g_base);
@@ -72,13 +80,33 @@ void vsync_thread() {
 
 }  // namespace
 
+// GPU registers seen by the CPU through MMIO share one register file with
+// the command processor, so a value the CP wrote (a scratch fence, an
+// interrupt status) reads back the same, and a CPU write reaches the CP.
+namespace {
+std::mutex g_mmio_m;
+std::map<std::uint32_t, std::uint64_t> g_mmio_loads, g_mmio_stores;  // register -> count
+}  // namespace
+
 std::uint32_t wos_mmio_load32(std::uint8_t* base, std::uint32_t address) {
-  return rd32(base, address);
+  if (address < kGpuRegBase || address >= kGpuRegEnd) return rd32(base, address);
+  const std::uint32_t reg = (address - kGpuRegBase) / 4u;
+  {
+    std::lock_guard<std::mutex> lock(g_mmio_m);
+    ++g_mmio_loads[reg];
+  }
+  return wos_pm4_read_reg(reg);
 }
 
 void wos_mmio_store32(std::uint8_t* base, std::uint32_t address, std::uint32_t value) {
   wr32(base, address, value);
   if (address < kGpuRegBase || address >= kGpuRegEnd) return;
+  const std::uint32_t reg = (address - kGpuRegBase) / 4u;
+  {
+    std::lock_guard<std::mutex> lock(g_mmio_m);
+    ++g_mmio_stores[reg];
+  }
+  if (address != kCpRbWptr) wos_pm4_write_reg(reg, value);
   if (address == kCpRbWptr) {
     g_wptr_writes.fetch_add(1);
     g_last_wptr = value;
@@ -94,6 +122,14 @@ void wos_gpu_report() {
                static_cast<unsigned long long>(g_wptr_writes.load()),
                static_cast<unsigned long long>(g_vblanks.load()), g_callback.load());
   std::fprintf(stderr, "gpu: last wptr %u\n", g_last_wptr.load());
+  {
+    std::lock_guard<std::mutex> lock(g_mmio_m);
+    std::fprintf(stderr, "gpu: mmio register loads:");
+    for (const auto& [reg, n] : g_mmio_loads) std::fprintf(stderr, " 0x%04X x%llu", reg, (unsigned long long)n);
+    std::fprintf(stderr, "\ngpu: mmio register stores:");
+    for (const auto& [reg, n] : g_mmio_stores) std::fprintf(stderr, " 0x%04X x%llu", reg, (unsigned long long)n);
+    std::fprintf(stderr, "\n");
+  }
   wos_pm4_report();
 }
 
@@ -109,7 +145,10 @@ void wos_gpu_ring(std::uint32_t* base_virt, std::uint32_t* size_bytes, std::uint
   *size_bytes = g_ring_bytes;
   *rptr_wb = g_rptr_writeback ? virt_of_phys(g_rptr_writeback) : 0;
 }
-void wos_gpu_interrupt(std::uint32_t source) {
+// The graphics interrupt handler runs once per CPU in the packet's mask and
+// clears that CPU's bit (PCR+0x10C, the current processor number) in the
+// pending mask the GPU waits on, so it must see the right CPU number.
+void wos_gpu_interrupt(std::uint32_t source, std::uint32_t cpu) {
   const std::uint32_t cb = g_callback.load();
   if (!cb || !g_base) return;
   PPCFunc* fn = PPC_LOOKUP_FUNC(g_base, cb);
@@ -124,6 +163,7 @@ void wos_gpu_interrupt(std::uint32_t source) {
   }
   ctx.r1.u64 = stack + 0x40000u - 0x100;
   ctx.r13.u64 = pcr;
+  wr8(g_base, pcr + 0x10C, static_cast<std::uint8_t>(cpu));
   ctx.r3.u64 = source;
   ctx.r4.u64 = g_callback_ctx.load();
   fn(ctx, g_base);

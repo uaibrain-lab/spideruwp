@@ -24,9 +24,11 @@ void wos_gpu_report();
 // GPU glue between kernel_gpu.cpp and pm4_runner.cpp.
 void wos_pm4_kick(unsigned wptr);
 void wos_pm4_report();
+unsigned wos_pm4_read_reg(unsigned reg);
+void wos_pm4_write_reg(unsigned reg, unsigned value);
 unsigned wos_gpu_virt(unsigned gpu_address);
 void wos_gpu_ring(unsigned* base_virt, unsigned* size_bytes, unsigned* rptr_writeback);
-void wos_gpu_interrupt(unsigned source);
+void wos_gpu_interrupt(unsigned source, unsigned cpu);
 void wos_pm4_set_base(unsigned char* base);
 void wos_kernel_signal_handle(unsigned handle);
 void wos_kernel_queue_apc(unsigned routine, unsigned context, unsigned arg1, unsigned arg2);

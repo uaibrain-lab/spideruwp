@@ -186,6 +186,27 @@ def boundary_overrides(escapes: dict, starts: list, previous: dict = None) -> di
     return result
 
 
+def narrow_switch_index(ppc: Path) -> int:
+    """Make each generated jump-table switch use the low 32 bits of its index.
+
+    The PowerPC code bounds the index with a 32-bit compare (cmplwi) and
+    builds the table offset from the low word, but XenonRecomp emits
+    `switch (ctx.rN.u64)` with an unreachable default. A 64-bit rlwinm whose
+    mask wraps keeps a copy of the low word in the high word, so the u64 value
+    is out of range and the host jump table is read out of bounds (seen as a
+    crash in sub_826BCCE0). Returns the number of switches rewritten."""
+    import re
+    pattern = re.compile(r"switch \(((?:ctx\.)?r\d+)\.u64\) \{")
+    total = 0
+    for unit in sorted(ppc.glob("ppc_recomp.*.cpp")):
+        text = unit.read_text(encoding="utf-8", errors="replace")
+        new, n = pattern.subn(r"switch (\1.u32) {", text)
+        if n:
+            unit.write_text(new, encoding="utf-8")
+            total += n
+    return total
+
+
 def write_function_overrides(toml: Path, overrides: dict):
     """Append explicit function bounds to the generated TOML's [main] table
     (the only table wos_config_gen writes). Replaces an earlier block."""
@@ -280,12 +301,15 @@ def game(args) -> dict:
         overrides = merged
         write_function_overrides(toml, overrides)
 
+    narrowed = narrow_switch_index(ppc)
+
     summary = {
         "mode": "game", "title_id": meta["title_id"], "media_id": meta["media_id"],
         "xex_sha256": meta["sha256"], "xexp": bool(xexp), "units": len(units),
         "generated_bytes": sum(p.stat().st_size for p in units),
         "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
         "switch_bound_overrides": len(overrides), "switches_still_escaping": len(escapes),
+        "switch_index_narrowed": narrowed,
         "work": str(work), "compiled": False,
     }
     if args.compile_check:

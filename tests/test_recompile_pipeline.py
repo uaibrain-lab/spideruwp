@@ -193,5 +193,20 @@ class SwitchBoundaryTests(unittest.TestCase):
             self.assertEqual(len(data["main"]["functions"]), 2)
 
 
+class SwitchIndexTests(unittest.TestCase):
+    def test_switch_index_narrowed_to_low_word(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            unit = ppc / "ppc_recomp.3.cpp"
+            unit.write_text("\tswitch (ctx.r11.u64) {\n\tswitch (r30.u64) {\n\tctx.r11.u64 = 1;\n")
+            (ppc / "ppc_config.h").write_text("switch (ctx.r3.u64) {\n")  # not a recomp unit
+            self.assertEqual(pipe.narrow_switch_index(ppc), 2)
+            text = unit.read_text()
+            self.assertIn("switch (ctx.r11.u32) {", text)
+            self.assertIn("switch (r30.u32) {", text)
+            self.assertIn("ctx.r11.u64 = 1;", text)
+            self.assertEqual(pipe.narrow_switch_index(ppc), 0)  # idempotent
+
+
 if __name__ == "__main__":
     unittest.main()

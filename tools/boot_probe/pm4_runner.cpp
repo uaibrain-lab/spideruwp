@@ -33,7 +33,7 @@ void gpu_thread() {
   };
   g_cp.store_raw32 = [](std::uint32_t a, std::uint32_t v) { std::memcpy(g_base + a, &v, 4); };
   g_cp.translate = [](std::uint32_t a) { return wos_gpu_virt(a); };
-  g_cp.interrupt = [](std::uint32_t source) { wos_gpu_interrupt(source); };
+  g_cp.interrupt = [](std::uint32_t source, std::uint32_t cpu) { wos_gpu_interrupt(source, cpu); };
   g_cp.yield_wait = [] {
     // A wait on memory the CPU has not written yet: give it up to ~2 s.
     thread_local unsigned spins = 0;
@@ -72,6 +72,11 @@ void wos_pm4_kick(unsigned wptr) {
 
 void wos_pm4_set_base(unsigned char* base) { g_base = base; }
 
+// CPU-side register access through MMIO. Writes take the CP's side effects
+// (scratch mirror); the register file is shared with the GPU thread.
+unsigned wos_pm4_read_reg(unsigned reg) { return g_cp.regs[reg & 0xFFFFu]; }
+void wos_pm4_write_reg(unsigned reg, unsigned value) { g_cp.write_reg(reg, value); }
+
 void wos_pm4_report() {
   const auto& s = g_cp.stats;
   std::fprintf(stderr,
@@ -84,4 +89,17 @@ void wos_pm4_report() {
                (unsigned long long)s.draws, (unsigned long long)s.swaps,
                (unsigned long long)s.interrupts, (unsigned long long)s.indirect,
                (unsigned long long)s.unknown, (unsigned long long)s.bad, g_rptr);
+  std::fprintf(stderr, "pm4: scratch writebacks %llu (umsk 0x%02X, addr 0x%08X, reg0..3 %u %u %u %u), unknown opcodes:",
+               (unsigned long long)s.scratch_writebacks, g_cp.regs[wos_pm4::kScratchUmsk],
+               g_cp.regs[wos_pm4::kScratchAddr], g_cp.regs[wos_pm4::kScratchReg0],
+               g_cp.regs[wos_pm4::kScratchReg0 + 1], g_cp.regs[wos_pm4::kScratchReg0 + 2],
+               g_cp.regs[wos_pm4::kScratchReg0 + 3]);
+  for (std::size_t op = 0; op < s.unknown_ops.size(); ++op)
+    if (s.unknown_ops[op]) std::fprintf(stderr, " 0x%02zX x%llu", op, (unsigned long long)s.unknown_ops[op]);
+  std::fprintf(stderr, "\n");
+  if (s.wait_timeouts)
+    std::fprintf(stderr,
+                 "pm4: last wait timeout: %s 0x%08X & 0x%08X func %u ref 0x%08X, saw 0x%08X\n",
+                 (s.timeout_info & 0x10u) ? "memory" : "register", s.timeout_poll,
+                 s.timeout_mask, s.timeout_info & 7u, s.timeout_ref, s.timeout_value);
 }
