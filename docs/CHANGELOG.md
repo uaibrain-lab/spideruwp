@@ -709,3 +709,4 @@
 ## 2026-12-21 — Primeira troca de quadro
 - Boot probe: `VdSwap` (pacote PM4_XE_SWAP no ring), `VdGetSystemCommandBuffer`, `VdGetCurrentDisplayInformation`, `VdSetDisplayMode`, `VdInitializeScalerCommandBuffer`, `VdPersistDisplay` e `RtlFillMemoryUlong`.
 - Com `GLOBALTEXT_ENGLISH.XEPACK` (cópia própria, fora do Git): 75 draws, 1 quadro apresentado; o próximo arquivo pedido é `D:\packs\spidermanlogo.XEPACK`.
+- Com `SPIDERMANLOGO.XEPACK` (cópia própria): 179 draws, 3 quadros; próximo arquivo pedido `D:\packs\MEGACITY.XEPACK`.

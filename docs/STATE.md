@@ -1,6 +1,6 @@
 # STATE — Spider-Man: Web of Shadows UWP
 Última atualização: 2026-12-20
-Status geral: **JOGO RECOMPILADO, COMPILADO E LIGADO NO LINUX x64; BOOT LÊ O PACOTE DO JOGO E ENTRA NO LAÇO PRINCIPAL SEM CRASH, APRESENTA O PRIMEIRO QUADRO (VdSwap) E PEDE O PRÓXIMO PACOTE (spidermanlogo.XEPACK); NENHUM PORT UWP VALIDADO**. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
+Status geral: **JOGO RECOMPILADO, COMPILADO E LIGADO NO LINUX x64; BOOT LÊ O PACOTE DO JOGO E ENTRA NO LAÇO PRINCIPAL SEM CRASH, APRESENTA 3 QUADROS (VdSwap) E PEDE O PACOTE DA CIDADE (MEGACITY.XEPACK); NENHUM PORT UWP VALIDADO**. Ver [RECOMP_PIPELINE.md](RECOMP_PIPELINE.md).
 
 ## Achados concretos
 - Repositório privado `uaibrain-lab/spideruwp` existe em `main`; docs de bootstrap em andamento.
@@ -811,3 +811,4 @@ Publicado validador portátil de cabeçalho HTTP Content-Range para upload retom
 - 21/12: com `game_shared.ini`, `amalga.toc` e `GAME.XEPACK` (cópia própria, fora do Git) e conclusão de I/O por APC, o jogo lê o pacote inteiro, entra no laço principal e cai ao chamar o tratador não registrado `ARG_FROM_STATE`. Som (1,39 GB) ausente.
 - 21/12 (madrugada): causa do ponteiro nulo achada: o XenonRecomp cortava funções com switch no primeiro `bctr` e gerava os casos como `return`. O pipeline agora une os pedaços e grava `functions = [...]` no TOML (122 funções, 0 switches para fora). O jogo passa do script de IA e pede `D:\packs\globaltext_ENGLISH.XEPACK`.
 - 21/12 (manhã): com `GLOBALTEXT_ENGLISH.XEPACK` o jogo lê os textos, faz 75 draws e a primeira troca de quadro (VdSwap e chamadas de display implementadas no probe). Pede `D:\packs\spidermanlogo.XEPACK`.
+- 21/12 (manhã): com `SPIDERMANLOGO.XEPACK`, 179 draws e 3 quadros; o jogo pede `D:\packs\MEGACITY.XEPACK`.

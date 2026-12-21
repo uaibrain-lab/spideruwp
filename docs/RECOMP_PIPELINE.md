@@ -82,6 +82,10 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   agora são implementados no probe (o `VdSwap` grava o pacote PM4_XE_SWAP no
   espaço reservado no ring, e o interpretador conta 1 quadro apresentado). Em
   seguida pede `D:\packs\spidermanlogo.XEPACK`, que não está aqui. Sem crash.
+- Pacote do logo (21/12, manhã): com `packs/SPIDERMANLOGO.XEPACK` (4 KB) o jogo
+  chega a 179 draws e **3 quadros apresentados**, lê notificações do sistema
+  (`XNotifyGetNext`) e pede `D:\packs\MEGACITY.XEPACK` (a cidade), que não está
+  aqui. Sem crash.
 - Achado: o jogo registra o write-back do read pointer com o próprio bloco +
   0x3C e espera fences escritas pela GPU no início do bloco; por isso só o read
   pointer não bastava e foi preciso executar os pacotes.
@@ -138,7 +142,7 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. Mais arquivos do disco (`packs/spidermanlogo.XEPACK` e os pacotes que vierem
+1. Mais arquivos do disco (`packs/MEGACITY.XEPACK` e os pacotes que vierem
    depois) e, em paralelo, um pacote de som substituto ou o arquivo real
    lido direto do PC do usuário.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
