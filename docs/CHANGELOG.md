@@ -763,3 +763,14 @@
   e ferramenta `xenos_hlsl` (container ou microcódigo puro).
 - Com a cópia do usuário: quadro da cidade gravado (1.317 draws, 44 shaders); os 44 shaders viram
   DXIL e SPIR-V com o DXC compilado do fonte. Imagem ainda não desenhada (falta EDRAM/resolve).
+
+## 2026-12-21 — Tiling preditivo, reprodutor Vulkan e queda no carregamento
+- `pm4.h`: `SET_BIN_MASK`/`SET_BIN_SELECT` e pacotes predicados (estado de render e draws); pacotes
+  visíveis à CPU sempre rodam (honrar neles derrubava o jogo ao carregar a fase).
+- Som: `XAudioGetVoiceCategoryVolumeChangeMask`/`XAudioGetVoiceCategoryVolume` agora escrevem a saída
+  (o stub genérico deixava lixo na máscara, e o motor de som chamava callbacks inválidos).
+- Probe: chamada indireta para endereço sem função mostra alvo, retorno e registradores
+  (`WOS_MISS_DUMP=n` despeja a memória apontada por rN); queda por ponteiro nulo mostra quem chamou.
+- `tools/render/wcap_replay.cpp` + `compile_capture_shaders.sh` + `wos_rectlist_gs.hlsl`: reprodutor
+  Vulkan de quadros gravados (primeira imagem ainda escura; ver docs/RENDER_PLAN.md).
+- CI: job novo compila o XenosRecomp com o patch WOS e o reprodutor (sem dados do jogo).

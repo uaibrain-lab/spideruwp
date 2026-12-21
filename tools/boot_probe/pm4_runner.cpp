@@ -276,6 +276,7 @@ void on_swap(std::uint32_t front) {
 void gpu_thread() {
   g_cp.on_draw = on_draw;
   g_cp.on_swap = on_swap;
+  if (std::getenv("WOS_PM4_NO_PREDICATION")) g_cp.honor_predication = false;
   g_cp.read_be32 = [](std::uint32_t a) { return rd32(g_base, a); };
   g_cp.load_raw32 = [](std::uint32_t a) {
     std::uint32_t v;
@@ -300,9 +301,18 @@ void gpu_thread() {
   };
   if (std::getenv("WOS_GPU_WATCH")) {  // every 5 s: where the command processor is
     std::thread([] {
+      std::uint64_t last_swaps = ~0ull;
+      unsigned still = 0;
       for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(5));
         const auto& st = g_cp.stats;
+        // No swap for 15 s after the game started presenting: say who is blocked, once.
+        if (st.swaps == last_swaps && st.swaps > 0) {
+          if (++still == 3) wos_kernel_report_waits();
+        } else {
+          still = 0;
+        }
+        last_swaps = st.swaps;
         std::fprintf(stderr, "[gpu-watch] swaps %llu draws %llu rptr %u wptr %u%s poll 0x%08X ref 0x%08X saw 0x%08X\n",
                      static_cast<unsigned long long>(st.swaps), static_cast<unsigned long long>(st.draws),
                      static_cast<unsigned>(g_rptr), static_cast<unsigned>(g_wptr), st.waiting ? " WAITING" : "", st.wait_poll, st.wait_ref,
@@ -382,6 +392,10 @@ void wos_pm4_report() {
                g_cp.regs[wos_pm4::kScratchReg0 + 3]);
   for (std::size_t op = 0; op < s.unknown_ops.size(); ++op)
     if (s.unknown_ops[op]) std::fprintf(stderr, " 0x%02zX x%llu", op, (unsigned long long)s.unknown_ops[op]);
+  std::fprintf(stderr, "\npm4: predicated packets skipped %llu:", (unsigned long long)s.predicated_skips);
+  for (std::size_t op = 0; op < s.predicated_ops.size(); ++op)
+    if (s.predicated_ops[op])
+      std::fprintf(stderr, " 0x%02zX x%llu", op, (unsigned long long)s.predicated_ops[op]);
   std::fprintf(stderr, "\n");
   if (s.wait_timeouts)
     std::fprintf(stderr,

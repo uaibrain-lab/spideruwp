@@ -67,8 +67,9 @@ struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
                 indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0,
-                constant_loads = 0, shader_loads = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
+                constant_loads = 0, shader_loads = 0, predicated_skips = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
   std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
+  std::array<std::uint64_t, 128> predicated_ops{};  // type-3 opcodes skipped by predication
   // The last wait that gave up: what it polled and what it wanted.
   std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
                 timeout_value = 0;
@@ -111,6 +112,9 @@ class Machine {
     std::uint32_t immediate = 0;    // inline index dwords (immediate source)
   };
   DrawCall draw;
+  // SET_BIN_MASK / SET_BIN_SELECT (predicated tiling); all bins until set.
+  std::uint64_t bin_mask = ~0ull, bin_select = ~0ull;
+  bool honor_predication = true;
   std::uint32_t swap_counter = 0;
 
   // Executes the packets of a linear buffer of `dwords` at CPU address `at`.
@@ -234,6 +238,21 @@ class Machine {
     const std::uint32_t op = (h >> 8) & 0x7Fu;
     const std::uint32_t count = ((h >> 16) & 0x3FFFu) + 1;
     if (count + 1 > avail) return 0;
+    // Predicated tiling: a type-3 packet with bit 0 set runs only when the
+    // current bin select shares a bit with the bin mask (D3D replays a scene
+    // once per screen tile, each tile's state predicated on its bin).
+    // Packets the CPU can observe (interrupts, memory writes, waits, swaps) still
+    // run: the boot probe has no real tiles, and skipping them changed the
+    // game's timing enough to expose a crash during level loads (see
+    // docs/RENDER_PLAN.md). Rendering state and draws follow the bins.
+    const bool cpu_visible = op == kInterrupt || op == kMemWrite || op == kEventWriteShd || op == kEventWriteExt ||
+                             op == kWaitRegMem || op == kCondWrite || op == kXeSwap || op == kIndirectBuffer ||
+                             op == kIndirectBufferPfd;
+    if ((h & 1u) && honor_predication && !cpu_visible && (bin_mask & bin_select) == 0) {
+      ++stats.predicated_skips;
+      ++stats.predicated_ops[op];
+      return count + 1;
+    }
     switch (op) {
       case kMemWrite: {
         const std::uint32_t addr = d(1);
@@ -397,7 +416,18 @@ class Machine {
       }
       case kNop: case kMeInit: case kEventWrite: case kEventWriteZpd:
       case kInvalidateState:
-      case kSetBinMaskLo: case kSetBinMaskHi: case kSetBinSelectLo: case kSetBinSelectHi:
+        break;
+      case kSetBinMaskLo:
+        bin_mask = (bin_mask & 0xFFFFFFFF00000000ull) | d(1);
+        break;
+      case kSetBinMaskHi:
+        bin_mask = (bin_mask & 0xFFFFFFFFull) | (std::uint64_t(d(1)) << 32);
+        break;
+      case kSetBinSelectLo:
+        bin_select = (bin_select & 0xFFFFFFFF00000000ull) | d(1);
+        break;
+      case kSetBinSelectHi:
+        bin_select = (bin_select & 0xFFFFFFFFull) | (std::uint64_t(d(1)) << 32);
         break;
       default:
         ++stats.unknown;

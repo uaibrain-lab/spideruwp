@@ -107,3 +107,24 @@ jobs:
         run: CC=clang-18 CXX=clang++-18 scripts/build_xenon_toolchain.sh "$RUNNER_TEMP/xenon"
       - name: Synthetic end-to-end recompilation and execution
         run: CXX=clang++-18 python scripts/recompile_pipeline.py synthetic --toolchain "$RUNNER_TEMP/xenon"
+
+  render-tools:
+    name: Render tools compile (XenosRecomp WOS patch, Vulkan replay; no game files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Vulkan headers
+        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev
+      - name: Fetch pinned XenosRecomp and apply the WOS patch
+        run: |
+          git clone --quiet https://github.com/hedge-dev/XenosRecomp "$RUNNER_TEMP/xenosrecomp"
+          git -C "$RUNNER_TEMP/xenosrecomp" checkout --quiet 70a084c2392378818a4da4086e8e3420b4c3ea8d
+          git -C "$RUNNER_TEMP/xenosrecomp" submodule update --init --quiet thirdparty/fmt
+          git -C "$RUNNER_TEMP/xenosrecomp" apply "$GITHUB_WORKSPACE/tools/render/xenosrecomp-wos.patch"
+      - name: Build xenos_hlsl
+        run: CXX=clang++-18 tools/render/build_xenos_hlsl.sh "$RUNNER_TEMP/xenosrecomp" "$RUNNER_TEMP/xenos_hlsl"
+      - name: Build wcap_replay
+        run: clang++-18 -std=c++17 -O2 -Wall -Wno-missing-field-initializers tools/render/wcap_replay.cpp -lvulkan -o "$RUNNER_TEMP/wcap_replay"

@@ -1,5 +1,5 @@
 diff --git a/XenosRecomp/shader_recompiler.cpp b/XenosRecomp/shader_recompiler.cpp
-index 698a418..9cddb61 100644
+index 698a418..b9cadd7 100644
 --- a/XenosRecomp/shader_recompiler.cpp
 +++ b/XenosRecomp/shader_recompiler.cpp
 @@ -170,6 +170,35 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
@@ -231,6 +231,18 @@ index 698a418..9cddb61 100644
                      }
  
                      if (simpleControlFlow)
+@@ -1832,7 +1936,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+                     if (!hasMtxProjection)
+                 #endif
+                     {
++                #ifdef WOS_RECOMP
++                        out += "\toPos = wos_position(oPos);\n";  // viewport transform done by the host
++                #else
+                         out += "\toPos.xy += g_HalfPixelOffset * oPos.w;\n";
++                #endif
+                     }
+                 }
+ 
 diff --git a/XenosRecomp/shader_recompiler.h b/XenosRecomp/shader_recompiler.h
 index b2e317d..be46081 100644
 --- a/XenosRecomp/shader_recompiler.h

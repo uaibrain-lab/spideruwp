@@ -127,6 +127,15 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
     if (dladdr(pc, &di) && di.dli_sname) {
       std::snprintf(line, sizeof line, "in host function %s\n", di.dli_sname);
       out(line);
+    } else if (pc == nullptr) {
+      // A call through a null host pointer: the return address names the caller.
+      void* ret = *reinterpret_cast<void* const*>(uc->uc_mcontext.gregs[REG_RSP]);
+      if (dladdr(ret, &di) && di.dli_sname) {
+        std::snprintf(line, sizeof line, "called from host function %s (+0x%llx)\n", di.dli_sname,
+                      static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(ret) -
+                                                      reinterpret_cast<std::uintptr_t>(di.dli_saddr)));
+        out(line);
+      }
     }
     report("FAULT");
   }
@@ -134,6 +143,47 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
 }
 
 }  // namespace
+
+// Called by PPC_CALL_INDIRECT_FUNC (wos_mmio.h) when the target has no function:
+// prints the target, the return address and the general registers.
+void wos_indirect_miss(std::uint32_t target, const void* ppc_context, std::uint8_t* base) {
+  const auto& c = *static_cast<const PPCContext*>(ppc_context);
+  char line[256];
+  std::snprintf(line, sizeof line,
+                "fault: indirect call to guest 0x%08X (no recompiled function there), return address "
+                "0x%08X\n", target, std::uint32_t(c.lr));
+  out(line);
+  const std::uint32_t r[32] = {c.r0.u32,  c.r1.u32,  c.r2.u32,  c.r3.u32,  c.r4.u32,  c.r5.u32,  c.r6.u32,
+                                c.r7.u32,  c.r8.u32,  c.r9.u32,  c.r10.u32, c.r11.u32, c.r12.u32, c.r13.u32,
+                                c.r14.u32, c.r15.u32, c.r16.u32, c.r17.u32, c.r18.u32, c.r19.u32, c.r20.u32,
+                                c.r21.u32, c.r22.u32, c.r23.u32, c.r24.u32, c.r25.u32, c.r26.u32, c.r27.u32,
+                                c.r28.u32, c.r29.u32, c.r30.u32, c.r31.u32};
+  for (int i = 0; i < 32; i += 4) {
+    std::snprintf(line, sizeof line, "  r%-2d %08X  r%-2d %08X  r%-2d %08X  r%-2d %08X\n", i, r[i], i + 1, r[i + 1],
+                  i + 2, r[i + 2], i + 3, r[i + 3]);
+    out(line);
+  }
+  // Optional: dump guest memory around an address (WOS_MISS_DUMP=register number).
+  if (const char* reg = std::getenv("WOS_MISS_DUMP")) {
+    const int n = std::atoi(reg);
+    if (n >= 0 && n < 32) {
+      const std::uint32_t at = (r[n] & ~15u) - 0x80u;
+      for (std::uint32_t row = 0; row < 0x140u; row += 16) {
+        std::snprintf(line, sizeof line, "  %08X:", at + row);
+        out(line);
+        for (std::uint32_t k = 0; k < 16; k += 4) {
+          std::uint32_t v;
+          std::memcpy(&v, base + at + row + k, 4);
+          std::snprintf(line, sizeof line, " %08X", __builtin_bswap32(v));
+          out(line);
+        }
+        out("\n");
+      }
+    }
+  }
+  report("INDIRECT CALL TO UNKNOWN CODE");
+  std::_Exit(3);
+}
 
 void wos_kernel_debug_text(const char* text) {
   std::lock_guard<std::mutex> lock(g_log);

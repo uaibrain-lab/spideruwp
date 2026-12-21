@@ -186,6 +186,20 @@ int main() {
   m.execute(0xF800, 2);
   check(seen.initiator == auto_init && seen.index_base == 0 && m.stats.shader_loads == 2, "DRAW_INDX_2 auto");
 
+  // Predicated packets run only when bin select and bin mask share a bit.
+  const std::vector<std::uint32_t> bins = {
+      t3(kSetBinMaskLo, 1), 0x1u, t3(kSetBinMaskHi, 1), 0x0u,
+      t3(kSetBinSelectLo, 1), 0x2u, t3(kSetBinSelectHi, 1), 0x0u,
+      t3(kSetConstant2, 2) | 1u, 0x2100u, 0x11u,   // predicated: skipped (0x1 & 0x2 == 0)
+      t3(kSetBinSelectLo, 1), 0x1u,
+      t3(kSetConstant2, 2) | 1u, 0x2101u, 0x22u,   // predicated: runs
+      t3(kSetConstant2, 2), 0x2102u, 0x33u,        // not predicated: runs
+  };
+  for (std::size_t i = 0; i < bins.size(); ++i) put_be(0xF900 + 4 * std::uint32_t(i), bins[i]);
+  m.execute(0xF900, std::uint32_t(bins.size()));
+  check(m.regs[0x2100] == 0 && m.regs[0x2101] == 0x22u && m.regs[0x2102] == 0x33u && m.stats.predicated_skips == 1,
+        "predicated tiling");
+
   std::puts("PM4_OK");
   return 0;
 }

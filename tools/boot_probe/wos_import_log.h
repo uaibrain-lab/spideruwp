@@ -15,6 +15,7 @@ void wos_kernel_trace(const char* name);
 void wos_kernel_set_base(unsigned char* base);
 unsigned wos_kernel_threads_started();
 void wos_kernel_thread_name(const char* name);
+void wos_kernel_report_waits();  // blocked guest threads (stall report)
 bool wos_kernel_close_file(unsigned handle);
 void wos_kernel_report_files();
 void wos_kernel_debug_text(const char* text);

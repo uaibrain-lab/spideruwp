@@ -54,6 +54,26 @@ quadro, cada draw (mudanças de registrador, draw initiator, buffer de índices,
 e a memória que eles leem (microcódigo, índices, vértices, texturas). `tools/render/wcap.py info|shaders`
 lê o arquivo. Uma gravação contém dados do jogo: fica só na pasta privada.
 
+## Tiling preditivo (descoberto no quadro gravado)
+A cena 1280x720 com MSAA 4x não cabe nos 10 MB de EDRAM, então o D3D do Xbox 360 desenha a tela em
+3 faixas (linhas 0–256, 256–512, 512–720), repetindo os comandos com `SET_BIN_SELECT` e pacotes
+predicados (bit 0 do cabeçalho type-3), e faz um resolve por faixa. `pm4.h` agora honra
+`SET_BIN_MASK`/`SET_BIN_SELECT` para estado de render e draws. Pacotes que a CPU enxerga (interrupt,
+escrita em memória, fences, waits, swap, IB) continuam sempre rodando: honrar a predicação também
+neles fez o jogo cair 4 de 4 vezes ~80 s depois (chamadas indiretas para lixo ao carregar a fase),
+e sem isso o caminho até a cidade volta ao normal. `WOS_PM4_NO_PREDICATION=1` desliga tudo.
+
+## Reprodutor (Linux, Vulkan)
+`tools/render/wcap_replay.cpp` desenha uma gravação com Vulkan (lavapipe serve) e grava o último
+resolve do quadro como PNG; `tools/render/compile_capture_shaders.sh` prepara os shaders da gravação
+(HLSL → SPIR-V e DXIL) e o geometry shader de rectangle list (`wos_rectlist_gs.hlsl`). Modela hoje:
+EDRAM como alvos do host por base/pitch/formato (sem MSAA), resolves como cópias para texturas pela
+endereço de destino (com clear de cor/profundidade), quad list, rectangle list, viewport, blend,
+máscara de cor, profundidade, teste alfa, texturas 2D (8888/DXT ou vindas de resolve). Falta: point
+sprites, stencil, MSAA, gama, texturas 1D/3D/cubo e formatos float, mips, resolve de profundidade.
+Opções de depuração: `--dump dir`, `--stop N`, `WOS_REPLAY_DEBUG_PS`, `WOS_REPLAY_EXPOSURE`,
+`WOS_REPLAY_STATS`, `WOS_REPLAY_NO_ALPHA_TEST`, `WOS_REPLAY_DEBUG_DEPTH`.
+
 ## Próximos passos
 1. Reproduzir o quadro gravado: EDRAM (alvos 1280x720 MSAA 4x e os pequenos), resolves
    (cópia da EDRAM para a memória, que vira textura do passo seguinte), estados de blend,

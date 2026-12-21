@@ -11,3 +11,15 @@ void wos_mmio_store32(std::uint8_t* base, std::uint32_t address, std::uint32_t v
 #define PPC_MM_LOAD_U32(x) wos_mmio_load32(base, static_cast<std::uint32_t>(x))
 #define PPC_MM_STORE_U32(x, y) \
   wos_mmio_store32(base, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y))
+
+// An indirect call (bctrl, function pointers, vtables) to a guest address that
+// has no recompiled function would call a null host pointer. Name the target
+// and the caller instead.
+[[noreturn]] void wos_indirect_miss(std::uint32_t target, const void* ppc_context, std::uint8_t* base);
+#define PPC_CALL_INDIRECT_FUNC(x)                                        \
+  do {                                                                   \
+    const std::uint32_t wos_target_ = static_cast<std::uint32_t>(x);     \
+    auto* wos_func_ = PPC_LOOKUP_FUNC(base, wos_target_);                \
+    if (!wos_func_) wos_indirect_miss(wos_target_, &ctx, base);          \
+    wos_func_(ctx, base);                                                \
+  } while (0)

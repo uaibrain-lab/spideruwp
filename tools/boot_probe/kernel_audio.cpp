@@ -107,6 +107,21 @@ WOS_IMPORT(XAudioSubmitRenderDriverFrame) {
   ctx.r3.u64 = 0;
 }
 
+// DWORD XAudioGetVoiceCategoryVolumeChangeMask(driver, DWORD* mask): no category
+// changed. The game walks the categories set in the mask and calls their
+// callbacks, so an unwritten mask (stack garbage) sends it through random
+// callback slots.
+WOS_IMPORT(XAudioGetVoiceCategoryVolumeChangeMask) {
+  if (ctx.r4.u32) wr32(base, ctx.r4.u32, 0);
+  ctx.r3.u64 = 0;
+}
+
+// DWORD XAudioGetVoiceCategoryVolume(DWORD category, float* volume): full volume.
+WOS_IMPORT(XAudioGetVoiceCategoryVolume) {
+  if (ctx.r4.u32) wr32(base, ctx.r4.u32, 0x3F800000u);
+  ctx.r3.u64 = 0;
+}
+
 // DWORD XAudioGetSpeakerConfig(DWORD* config): stereo.
 WOS_IMPORT(XAudioGetSpeakerConfig) {
   if (ctx.r3.u32) wr32(base, ctx.r3.u32, 0x00010001u);

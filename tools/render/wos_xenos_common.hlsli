@@ -9,6 +9,9 @@
 //   t0  g_Shared          the 512 MB of guest physical memory (vertex pulling)
 //   t1..                  textures by fetch slot, one table per dimension
 //   s0..s31               samplers by fetch slot
+// Vulkan (SPIR-V from the same HLSL), all in set 0: binding 0 vertex constants,
+// 8 pixel constants, 1 state, 2 shared memory, 3/4/5/6 1D/2D/3D/cube textures,
+// 7 samplers. tools/render/wcap_replay.cpp uses this layout.
 #ifndef WOS_XENOS_COMMON_HLSLI
 #define WOS_XENOS_COMMON_HLSLI
 
@@ -18,13 +21,18 @@
 #define FLT_MIN asfloat(0xff7fffff)
 #define FLT_MAX asfloat(0x7f7fffff)
 
+#ifdef WOS_PIXEL_SHADER
+[[vk::binding(8, 0)]]
+#else
+[[vk::binding(0, 0)]]
+#endif
 cbuffer WosAluConstants : register(b0)
 {
     float4 g_C[256];
 };
 #define C(INDEX) g_C[clamp(int(INDEX), 0, 255)]
 
-cbuffer WosState : register(b1)
+[[vk::binding(1, 0)]] cbuffer WosState : register(b1)
 {
     uint4 g_Fetch[48];          // 32 fetch slots x 6 dwords (96 vertex fetch constants x 2)
     int4 i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13, i14, i15,
@@ -34,8 +42,16 @@ cbuffer WosState : register(b1)
     float g_AlphaThreshold;
     uint g_SpecConstantBits;
     float g_VertexIndexOffset;  // VGT_INDX_OFFSET
-    uint3 g_Pad;
+    uint g_Pad0, g_Pad1, g_Pad2;
+    float4 g_PosScale;          // Xenos viewport (PA_CL_VPORT_*, PA_CL_VTE_CNTL) folded
+    float4 g_PosOffset;         // into clip space by the host: pos.xyz = pos.xyz * scale + offset * w
 };
+
+float4 wos_position(float4 p)
+{
+    p.xyz = p.xyz * g_PosScale.xyz + g_PosOffset.xyz * p.w;
+    return p;
+}
 
 uint g_SpecConstants() { return g_SpecConstantBits; }
 
@@ -50,13 +66,13 @@ uint wos_bool(uint n)
 #define g_Booleans (g_BoolConstants[0].x)
 #define g_SwappedTexcoords 0u
 
-ByteAddressBuffer g_Shared : register(t0);
+[[vk::binding(2, 0)]] ByteAddressBuffer g_Shared : register(t0);
 
-Texture1D<float4> g_Texture1D[32] : register(t1, space1);
-Texture2D<float4> g_Texture2D[32] : register(t1, space2);
-Texture3D<float4> g_Texture3D[32] : register(t1, space3);
-TextureCube<float4> g_TextureCube[32] : register(t1, space4);
-SamplerState g_Sampler[32] : register(s0);
+[[vk::binding(3, 0)]] Texture1D<float4> g_Texture1D[32] : register(t1, space1);
+[[vk::binding(4, 0)]] Texture2D<float4> g_Texture2D[32] : register(t1, space2);
+[[vk::binding(5, 0)]] Texture3D<float4> g_Texture3D[32] : register(t1, space3);
+[[vk::binding(6, 0)]] TextureCube<float4> g_TextureCube[32] : register(t1, space4);
+[[vk::binding(7, 0)]] SamplerState g_Sampler[32] : register(s0);
 
 // Textures and samplers bind by fetch slot N, named sN by the translator.
 #define WOS_SLOT(N) \

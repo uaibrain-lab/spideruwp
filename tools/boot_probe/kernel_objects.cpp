@@ -16,6 +16,7 @@
 #include <deque>
 #include <cstdio>
 #include <map>
+#include <string>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -161,10 +162,38 @@ std::chrono::steady_clock::time_point deadline(std::uint32_t ptimeout, bool* inf
 }
 
 // Waits for one (wait_all=false) or all objects. Returns index or status.
+// ---- wait registry (for the stall report) ---------------------------------
+struct WaitRecord {
+  const char* what = "";
+  std::vector<std::uint32_t> objs;
+  std::uint32_t lr = 0;
+  std::chrono::steady_clock::time_point since;
+};
+std::mutex g_wait_m;
+std::map<std::uint32_t, WaitRecord> g_waits;           // guest thread object -> current wait
+std::map<std::uint32_t, std::string> g_thread_label;   // guest thread object -> name
+thread_local std::uint32_t t_wait_lr = 0;
+
+struct WaitScope {
+  WaitScope(const char* what, const std::vector<std::uint32_t>& objs, std::uint32_t lr) {
+    std::lock_guard<std::mutex> lock(g_wait_m);
+    WaitRecord& r = g_waits[t_self];
+    r.what = what;
+    r.objs = objs;
+    r.lr = lr;
+    r.since = std::chrono::steady_clock::now();
+  }
+  ~WaitScope() {
+    std::lock_guard<std::mutex> lock(g_wait_m);
+    g_waits.erase(t_self);
+  }
+};
+
 std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all,
                            std::uint32_t ptimeout, bool alertable = false) {
   for (auto o : objs)
     if (!o) return kStatusInvalidHandle;
+  WaitScope scope(wait_all ? "wait all" : "wait any", objs, t_wait_lr);
   if (alertable && deliver_apcs()) return kStatusUserApc;
   bool infinite = false;
   const auto until = deadline(ptimeout, &infinite);
@@ -635,6 +664,7 @@ WOS_IMPORT(NtReleaseMutant) {
 
 // NtWaitForSingleObjectEx(HANDLE, mode, alertable, LARGE_INTEGER* timeout)
 WOS_IMPORT(NtWaitForSingleObjectEx) {
+  t_wait_lr = ctx.lr;
   (void)base;
   std::uint32_t obj;
   {
@@ -646,6 +676,7 @@ WOS_IMPORT(NtWaitForSingleObjectEx) {
 }
 // NtWaitForMultipleObjectsEx(count, HANDLE*, wait_type, mode, alertable, timeout)
 WOS_IMPORT(NtWaitForMultipleObjectsEx) {
+  t_wait_lr = ctx.lr;
   std::vector<std::uint32_t> objs;
   {
     std::lock_guard<std::mutex> lock(g_k);
@@ -657,6 +688,7 @@ WOS_IMPORT(NtWaitForMultipleObjectsEx) {
 }
 // KeWaitForSingleObject(object*, reason, mode, alertable, LARGE_INTEGER* timeout)
 WOS_IMPORT(KeWaitForSingleObject) {
+  t_wait_lr = ctx.lr;
   (void)base;
   t_ctx = &ctx;
   ctx.r3.u64 = wait_objects({ctx.r3.u32}, false, ctx.r7.u32, ctx.r6.u32 != 0);
@@ -664,6 +696,7 @@ WOS_IMPORT(KeWaitForSingleObject) {
 // KeWaitForMultipleObjects(count, object**, wait_type, reason, mode, alertable,
 //                          timeout, wait_blocks)
 WOS_IMPORT(KeWaitForMultipleObjects) {
+  t_wait_lr = ctx.lr;
   std::vector<std::uint32_t> objs;
   for (std::uint32_t i = 0; i < ctx.r3.u32 && i < 64; ++i)
     objs.push_back(rd32(base, ctx.r4.u32 + 4 * i));
@@ -714,7 +747,10 @@ WOS_IMPORT(RtlInitializeCriticalSectionAndSpinCount) {
 }
 WOS_IMPORT(RtlEnterCriticalSection) {
   (void)base;
-  cs(ctx.r3.u32).lock();
+  auto& m = cs(ctx.r3.u32);
+  if (m.try_lock()) return;
+  WaitScope scope("critical section", {ctx.r3.u32}, ctx.lr);
+  m.lock();
 }
 WOS_IMPORT(RtlLeaveCriticalSection) {
   (void)base;
@@ -739,6 +775,10 @@ WOS_IMPORT(RtlRaiseException) {
       char buf[64] = {};
       std::strncpy(buf, reinterpret_cast<const char*>(base + name), sizeof buf - 1);
       wos_kernel_thread_name(buf);
+      {
+        std::lock_guard<std::mutex> lock(g_wait_m);
+        g_thread_label[t_self] = buf;
+      }
     }
     return;
   }
@@ -794,4 +834,23 @@ WOS_IMPORT(KeRaiseIrqlToDpcLevel) {
 WOS_IMPORT(KfLowerIrql) {
   (void)base;
   t_irql = ctx.r3.u32 & 0xFF;
+}
+
+// Prints every guest thread that has been blocked for more than a second:
+// what it waits on (object, type byte, signal state) and where it was called.
+void wos_kernel_report_waits() {
+  std::lock_guard<std::mutex> lock(g_wait_m);
+  const auto now = std::chrono::steady_clock::now();
+  std::fprintf(stderr, "[stall] %zu guest threads blocked:\n", g_waits.size());
+  for (const auto& kv : g_waits) {
+    const double secs = std::chrono::duration<double>(now - kv.second.since).count();
+    if (secs < 1.0) continue;
+    auto label = g_thread_label.find(kv.first);
+    std::fprintf(stderr, "  thread 0x%08X %-16s %s, %.1f s, called from 0x%08X:", kv.first,
+                 label != g_thread_label.end() ? label->second.c_str() : "", kv.second.what, secs, kv.second.lr);
+    for (std::uint32_t o : kv.second.objs)
+      std::fprintf(stderr, " 0x%08X(type %u, state %d)", o, g_base ? rd8(g_base, o) : 0u,
+                   g_base ? static_cast<std::int32_t>(rd32(g_base, o + 4)) : 0);
+    std::fprintf(stderr, "\n");
+  }
 }
