@@ -27,12 +27,10 @@
 #include <algorithm>
 #include <cmath>
 
-using namespace winrt;
 using namespace winrt::Windows::ApplicationModel::Core;
 using namespace winrt::Windows::ApplicationModel::Activation;
 using namespace winrt::Windows::Gaming::Input;
 using namespace winrt::Windows::UI::Core;
-using namespace winrt::Windows::Foundation;
 using namespace wos_play;
 
 #if !defined(WOS_PLAY_NO_GAME)
@@ -43,10 +41,10 @@ namespace {
 
 FrameQueue g_frames;
 std::atomic<UINT> g_width{1920}, g_height{1080};
-agile_ref<CoreWindow> g_core_window;
+winrt::agile_ref<CoreWindow> g_core_window;
 
 std::string local_folder() {
-  return to_string(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path());
+  return winrt::to_string(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path());
 }
 
 #if !defined(WOS_PLAY_NO_GAME)
@@ -112,7 +110,7 @@ void set_size(float w, float h) {
   g_height = UINT(std::max(1.0f, h * dpi / 96.0f));
 }
 
-struct View : implements<View, IFrameworkViewSource, IFrameworkView> {
+struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
   IFrameworkView CreateView() { return *this; }
 
   void Initialize(const CoreApplicationView& view) {
@@ -126,7 +124,7 @@ struct View : implements<View, IFrameworkViewSource, IFrameworkView> {
     });
     set_size(window.Bounds().Width, window.Bounds().Height);
   }
-  void Load(const hstring&) {}
+  void Load(const winrt::hstring&) {}
   void Uninitialize() {}
 
   void Run() {
@@ -181,7 +179,7 @@ struct View : implements<View, IFrameworkViewSource, IFrameworkView> {
 }  // namespace
 
 int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-  init_apartment();
-  CoreApplication::Run(make<View>());
+  winrt::init_apartment();
+  CoreApplication::Run(winrt::make<View>());
   return 0;
 }
