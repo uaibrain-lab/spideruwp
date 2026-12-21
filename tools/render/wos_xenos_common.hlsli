@@ -122,7 +122,9 @@ float wos_component(uint v, uint bits, uint isSigned, uint isInteger)
 // Xenos vertex formats (VertexFormat): 8_8_8_8 6, 2_10_10_10 7, 10_11_11 16,
 // 11_11_10 17, 16_16 25, 16_16_16_16 26, 16_16_FLOAT 31, 16_16_16_16_FLOAT 32,
 // 32 33, 32_32 34, 32_32_32_32 35, 32_FLOAT 36, 32_32_FLOAT 37,
-// 32_32_32_32_FLOAT 38, 32_32_32_FLOAT 57.
+// 32_32_32_32_FLOAT 38, 32_32_32_FLOAT 57. After the endian swap the first
+// component sits in the low bits of the dword (for 8888 the low byte), as on the
+// console: 8in32 data comes out as (y, x, w, z), which the shader swizzles back.
 float4 wos_vfetch(uint fetchConstant, float indexValue, uint stride, int offset, uint format,
                   uint isSigned, uint isInteger, int expAdjust, uint isIndexRounded)
 {
@@ -138,8 +140,8 @@ float4 wos_vfetch(uint fetchConstant, float indexValue, uint stride, int offset,
     switch (format)
     {
     case 6:
-        r = float4(wos_component(w0 >> 24, 8, isSigned, isInteger), wos_component((w0 >> 16) & 0xFF, 8, isSigned, isInteger),
-                   wos_component((w0 >> 8) & 0xFF, 8, isSigned, isInteger), wos_component(w0 & 0xFF, 8, isSigned, isInteger));
+        r = float4(wos_component(w0 & 0xFF, 8, isSigned, isInteger), wos_component((w0 >> 8) & 0xFF, 8, isSigned, isInteger),
+                   wos_component((w0 >> 16) & 0xFF, 8, isSigned, isInteger), wos_component(w0 >> 24, 8, isSigned, isInteger));
         break;
     case 7:
         r = float4(wos_component(w0 & 0x3FF, 10, isSigned, isInteger), wos_component((w0 >> 10) & 0x3FF, 10, isSigned, isInteger),
@@ -154,22 +156,22 @@ float4 wos_vfetch(uint fetchConstant, float indexValue, uint stride, int offset,
                    wos_component(w0 >> 22, 10, isSigned, isInteger), 1.0);
         break;
     case 25:
-        r = float4(wos_component(w0 >> 16, 16, isSigned, isInteger), wos_component(w0 & 0xFFFF, 16, isSigned, isInteger), 0.0, 1.0);
+        r = float4(wos_component(w0 & 0xFFFF, 16, isSigned, isInteger), wos_component(w0 >> 16, 16, isSigned, isInteger), 0.0, 1.0);
         break;
     case 26:
     {
         uint w1 = wos_swap(g_Shared.Load(address + 4), endian);
-        r = float4(wos_component(w0 >> 16, 16, isSigned, isInteger), wos_component(w0 & 0xFFFF, 16, isSigned, isInteger),
-                   wos_component(w1 >> 16, 16, isSigned, isInteger), wos_component(w1 & 0xFFFF, 16, isSigned, isInteger));
+        r = float4(wos_component(w0 & 0xFFFF, 16, isSigned, isInteger), wos_component(w0 >> 16, 16, isSigned, isInteger),
+                   wos_component(w1 & 0xFFFF, 16, isSigned, isInteger), wos_component(w1 >> 16, 16, isSigned, isInteger));
         break;
     }
     case 31:
-        r = float4(f16tof32(w0 >> 16), f16tof32(w0 & 0xFFFF), 0.0, 1.0);
+        r = float4(f16tof32(w0 & 0xFFFF), f16tof32(w0 >> 16), 0.0, 1.0);
         break;
     case 32:
     {
         uint w1 = wos_swap(g_Shared.Load(address + 4), endian);
-        r = float4(f16tof32(w0 >> 16), f16tof32(w0 & 0xFFFF), f16tof32(w1 >> 16), f16tof32(w1 & 0xFFFF));
+        r = float4(f16tof32(w0 & 0xFFFF), f16tof32(w0 >> 16), f16tof32(w1 & 0xFFFF), f16tof32(w1 >> 16));
         break;
     }
     case 33:

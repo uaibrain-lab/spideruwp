@@ -791,7 +791,12 @@
 - Reprodutor: formatos de EDRAM com os mesmos bits (2_10_10_10_FLOAT e o AS_16_16_16_16, 8888 e
   8888_GAMMA) usam o mesmo alvo, e cada faixa da tela é copiada para as suas linhas da textura
   final (o endereço de destino desce a cada faixa). Com isso o primeiro quadro de jogo sai inteiro,
-  com o ajuste de luz e a dica na tela; a malha animada do Homem-Aranha ainda sai deformada.
+  com o ajuste de luz e a dica na tela.
+- `wos_vfetch`: depois da troca de endian, o primeiro componente de um vértice fica nos bits baixos
+  (byte baixo no 8888), como no console; o shader desfaz com o swizzle (dados 8in32 saem como
+  y, x, w, z). Com isso posições compactadas, pesos e cores ficam certos: o Homem-Aranha sai inteiro
+  e animado, a rua e o parque aparecem no lugar certo e a tela de carregamento mostra a faixa e o
+  ícone do botão.
 - Reprodutor: alvos com altura planejada pelo quadro todo, duas passadas (texturas que o quadro lê
   antes de resolver), `--stop`, dump dos alvos. Primeiro quadro completo correto: tela de dica de
   carregamento com texto; prédios da cidade com texturas e janelas acesas em quadro de fundo.
