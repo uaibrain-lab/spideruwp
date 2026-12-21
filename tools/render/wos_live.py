@@ -15,6 +15,12 @@ shader pre-cache. Everything in the cache comes from the game: keep it private.
 
 Options: --once (draw what is there and stop), --exposure X (brighten float
 targets), --keep (keep the recordings).
+
+    python3 tools/render/wos_live.py --pending cache XENOS_HLSL DXC
+
+translates the shaders a Direct3D 12 host (wcap_replay_d3d12 --cache, the UWP
+build) met but did not have, which it leaves in cache/pending, so the next run
+draws them.
 """
 import argparse
 import hashlib
@@ -80,11 +86,38 @@ class ShaderCache:
 
     def rectlist(self):
         path = os.path.join(self.root, 'rectlist_gs.spv')
+        src = os.path.join(HERE, 'wos_rectlist_gs.hlsl')
         if not os.path.exists(path):
             subprocess.run([self.dxc, '-spirv', '-fspv-target-env=vulkan1.1', '-T', 'gs_6_0', '-E', 'main',
-                            os.path.join(HERE, 'wos_rectlist_gs.hlsl'), '-Fo', path], check=True,
+                            src, '-Fo', path], check=True, stdout=subprocess.DEVNULL)
+        dxil = os.path.join(self.root, 'rectlist_gs.dxil')
+        if not os.path.exists(dxil):
+            subprocess.run([self.dxc, '-T', 'gs_6_0', '-E', 'main', src, '-Fo', dxil], check=True,
                            stdout=subprocess.DEVNULL)
         return path
+
+    def translate_pending(self):
+        """Translates what a Direct3D 12 host left in pending/ (<kind>_<key>.bin + .interp)."""
+        pending = os.path.join(self.root, 'pending')
+        done = 0
+        for n in sorted(os.listdir(pending)) if os.path.isdir(pending) else []:
+            if not n.endswith('.bin'):
+                continue
+            name = n[:-4]
+            kind = name.split('_', 1)[0]
+            code = open(os.path.join(pending, n), 'rb').read()
+            interp_path = os.path.join(pending, name + '.interp')
+            interp = int(open(interp_path).read().strip() or 16) if os.path.exists(interp_path) else 16
+            if kind not in ('vs', 'ps') or '%s_%s' % (kind, shader_key(kind, code, interp)) != name:
+                print('pending: %s does not match its microcode, skipped' % n)
+                continue
+            self.compile(kind, code, interp)
+            for ext in ('.bin', '.interp'):
+                if os.path.exists(os.path.join(pending, name + ext)):
+                    os.remove(os.path.join(pending, name + ext))
+            done += 1
+        self.rectlist()
+        return done
 
 
 def draw_frame(path, cache, out_dir, replay, exposure):
@@ -121,6 +154,11 @@ def draw_frame(path, cache, out_dir, replay, exposure):
 
 
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == '--pending':
+        cache = ShaderCache(sys.argv[2], sys.argv[3], sys.argv[4])
+        n = cache.translate_pending()
+        print('pending: %d shaders, %d translated, %d failed' % (n, n - cache.failed, cache.failed))
+        return 0
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('live_dir')
     ap.add_argument('cache_dir')

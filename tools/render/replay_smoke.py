@@ -8,8 +8,13 @@ colour of the resolved picture.
 
     python3 tools/render/replay_smoke.py --replay wcap_replay_d3d12.exe --dxc dxc.exe --dxil [--warp]
     python3 tools/render/replay_smoke.py --replay wcap_replay --dxc dxc --spirv
+
+--live (Direct3D 12 only) runs the replay as the host draws: shaders looked up
+in a shader cache by their microcode, the frame drawn three times with one
+renderer, and the picture presented scaled into a 128x96 image.
 """
 import argparse
+import hashlib
 import os
 import struct
 import subprocess
@@ -44,6 +49,8 @@ float4 main(float4 pos : SV_Position, float4 t0 : TEXCOORD0) : SV_Target0
 '''
 
 COLOR = (0.25, 0.5, 0.75, 1.0)
+# Stand-in microcode: the cache names shaders by it, nothing translates it here.
+CODE = {'vs': bytes(range(0, 96)), 'ps': bytes(range(96, 160))}
 
 
 def capture(path):
@@ -63,9 +70,14 @@ def capture(path):
     out = bytearray(b'WCAP' + struct.pack('<III', 1, 1, 0))
     body = struct.pack('<%dI' % REG_COUNT, *regs)
     out += b'REGS' + struct.pack('<I', len(body)) + body
+    for sid, (stype, kind) in enumerate(((0, 'vs'), (1, 'ps'))):
+        code = CODE[kind]
+        sh = struct.pack('<4I', 0, stype, 0x1000 * (sid + 1), len(code) // 4) + code
+        out += b'SHDR' + struct.pack('<I', len(sh)) + sh
 
     def draw(initiator, changes):
-        d = struct.pack('<8I', initiator, 0, 0, 0, 0, 0, 0, 0) + struct.pack('<I', len(changes))
+        # vs 0, ps 1
+        d = struct.pack('<8I', initiator, 0, 0, 0, 0, 1, 0, 0) + struct.pack('<I', len(changes))
         for r, v in changes:
             d += struct.pack('<II', r, v)
         return b'DRAW' + struct.pack('<I', len(d)) + d
@@ -128,29 +140,55 @@ def main():
     kind.add_argument('--dxil', action='store_true')
     kind.add_argument('--spirv', action='store_true')
     ap.add_argument('--warp', action='store_true')
+    ap.add_argument('--live', action='store_true')
     a = ap.parse_args()
     work = tempfile.mkdtemp(prefix='replay_smoke_')
     capture(os.path.join(work, 'smoke.wcap'))
     ext = 'dxil' if a.dxil else 'spv'
     target = [] if a.dxil else ['-spirv', '-fspv-target-env=vulkan1.1']
-    for name, src, profile in (('vs_000', VS, 'vs_6_0'), ('ps_000', PS, 'ps_6_0')):
+    shader_dir = work
+    if a.live:
+        if not a.dxil:
+            print('REPLAY_SMOKE_FAILED: --live needs --dxil')
+            return 1
+        shader_dir = os.path.join(work, 'cache')
+        os.makedirs(shader_dir)
+    for kind, src, profile in (('vs', VS, 'vs_6_0'), ('ps', PS, 'ps_6_0')):
+        if a.live:
+            # The key of wos_live.py: sha1(kind, interpolators, microcode); SQ_PROGRAM_CNTL is 0, so
+            # pixel shaders take 1 interpolator and vertex shaders 16.
+            h = hashlib.sha1()
+            h.update(kind.encode())
+            h.update(b'%d' % (1 if kind == 'ps' else 16))
+            h.update(CODE[kind])
+            name = '%s_%s' % (kind, h.hexdigest()[:20])
+        else:
+            name = 'vs_000' if kind == 'vs' else 'ps_001'
         with open(os.path.join(work, name + '.hlsl'), 'w') as f:
             f.write(src)
         subprocess.run([a.dxc] + target + ['-T', profile, '-E', 'main', '-HV', '2021', '-I', HERE,
                                            os.path.join(work, name + '.hlsl'), '-Fo',
-                                           os.path.join(work, '%s.%s' % (name, ext))], check=True)
+                                           os.path.join(shader_dir, '%s.%s' % (name, ext))], check=True)
     out = os.path.join(work, 'out.png')
-    cmd = [a.replay, os.path.join(work, 'smoke.wcap'), work, out] + (['--warp'] if a.warp else [])
+    cmd = [a.replay, os.path.join(work, 'smoke.wcap'), shader_dir, out] + (['--warp'] if a.warp else [])
+    if a.live:
+        cmd += ['--cache', '--repeat', '2', '--present', '128x96']
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print(r.stdout)
     if r.returncode != 0:
         print('REPLAY_SMOKE_FAILED: replay exited with %d' % r.returncode)
         return 1
+    if a.live and r.stdout.count('without shaders') != 3 or ' 0 draws drawn' in r.stdout:
+        print('REPLAY_SMOKE_FAILED: expected three frames that draw')
+        return 1
     want = tuple(round(c * 255) for c in COLOR[:3])
-    for x, y in ((1, 1), (32, 32), (62, 62)):
+    # Live: the 64x64 picture fills 96x96 in the middle of 128x96, black bars at the sides.
+    points = ((64, 48, want), (20, 4, want), (107, 91, want), (4, 48, (0, 0, 0)), (124, 48, (0, 0, 0))) if a.live \
+        else ((1, 1, want), (32, 32, want), (62, 62, want))
+    for x, y, expect in points:
         got = png_pixel(out, x, y)
-        if any(abs(g - w) > 2 for g, w in zip(got, want)):
-            print('REPLAY_SMOKE_FAILED: pixel %d,%d is %s, want %s' % (x, y, got, want))
+        if any(abs(g - w) > 2 for g, w in zip(got, expect)):
+            print('REPLAY_SMOKE_FAILED: pixel %d,%d is %s, want %s' % (x, y, got, expect))
             return 1
     print('REPLAY_SMOKE_OK')
     return 0

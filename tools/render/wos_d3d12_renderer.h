@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+// The Direct3D 12 drawer of Xenos frames, used by the capture replay
+// (wcap_replay_d3d12.cpp) and by a host that draws while the game runs.
+//
+// One D3D12Renderer lives as long as the host: device, pipelines, samplers and
+// decoded textures carry over from frame to frame, as do the EDRAM targets and
+// resolved textures (on the console they stay in EDRAM and memory). A frame is
+// a Capture (replay_common.h): the registers at its start, its draws with the
+// registers each one changed, the shaders it used and the guest memory blocks
+// it read. Shaders come from a ShaderSource as DXIL translated ahead of time;
+// a draw whose shader has no DXIL yet is skipped (and, for the cache source,
+// its microcode is kept so the PC can translate it for next time).
+#pragma once
+#if !defined(_WIN32)
+#error Windows SDK required
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <d3d12.h>
+
+#include "replay_common.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace wos_render {
+
+// Where translated shaders come from.
+class ShaderSource {
+ public:
+  virtual ~ShaderSource() = default;
+  // DXIL for the capture's shader `id` of this frame, used with `interp`
+  // interpolators (pixel shaders). Sets a key that names it across frames.
+  // Returns false when there is no DXIL for it.
+  virtual bool get(bool pixel, std::uint32_t id, const wos_replay::CapShader* shader, std::uint32_t interp,
+                   std::string& key, std::vector<std::uint8_t>& dxil) = 0;
+  // The geometry shader that expands rectangle lists (wos_rectlist_gs.hlsl).
+  virtual std::vector<std::uint8_t> rectlist_gs() = 0;
+};
+
+// vs_NNN.dxil / ps_NNN.dxil by capture shader id (compile_capture_shaders.sh).
+class ShaderDirectory : public ShaderSource {
+ public:
+  explicit ShaderDirectory(std::string dir) : dir_(std::move(dir)) {}
+  bool get(bool pixel, std::uint32_t id, const wos_replay::CapShader*, std::uint32_t, std::string& key,
+           std::vector<std::uint8_t>& dxil) override;
+  std::vector<std::uint8_t> rectlist_gs() override;
+
+ private:
+  std::string dir_;
+};
+
+// The shader cache of tools/render/wos_live.py: <kind>_<sha1 of kind,
+// interpolators and microcode>.dxil. A shader not in it yet is written to
+// <root>/pending/<kind>_<key>.bin with its interpolator count in
+// <kind>_<key>.interp, for `wos_live.py --pending` to translate on the PC.
+class ShaderCache : public ShaderSource {
+ public:
+  explicit ShaderCache(std::string root) : root_(std::move(root)) {}
+  bool get(bool pixel, std::uint32_t id, const wos_replay::CapShader* shader, std::uint32_t interp,
+           std::string& key, std::vector<std::uint8_t>& dxil) override;
+  std::vector<std::uint8_t> rectlist_gs() override;
+  unsigned pending() const { return pending_; }
+
+ private:
+  std::string root_;
+  unsigned pending_ = 0;
+};
+
+struct FrameStats {
+  unsigned drawn = 0, resolves = 0, skipped_points = 0, skipped_other = 0, missing_shader = 0, textures = 0,
+           texture_fallbacks = 0, blocks = 0;
+  std::uint64_t block_bytes = 0;
+};
+
+class D3D12Renderer {
+ public:
+  // warp: Microsoft's software rasterizer instead of the GPU (CI, machines
+  // without Direct3D 12 hardware).
+  D3D12Renderer(ShaderSource& shaders, bool warp);
+  ~D3D12Renderer();
+  D3D12Renderer(const D3D12Renderer&) = delete;
+  D3D12Renderer& operator=(const D3D12Renderer&) = delete;
+
+  ID3D12Device* device();
+  ID3D12CommandQueue* queue();
+
+  // Draws one frame and waits for the GPU. passes > 1 draws it again with the
+  // textures the first pass resolved (a capture read on its own); stop limits
+  // the draws.
+  void frame(const wos_replay::Capture& cap, int passes = 1, std::size_t stop = ~std::size_t(0));
+  const FrameStats& stats() const;
+
+  // The frame's picture: the last colour resolve. False when it had none.
+  bool picture(std::uint32_t& address, std::uint32_t& width, std::uint32_t& height) const;
+  // A resolve read back as RGBA8 (HDR formats scaled by exposure, then clamped).
+  std::vector<std::uint32_t> read_resolve(std::uint32_t address, std::uint32_t& width, std::uint32_t& height,
+                                          float exposure = 1.0f);
+  std::vector<std::uint32_t> resolve_addresses() const;
+
+  // Draws the frame's picture scaled to fill `target` (e.g. a swap chain
+  // buffer, now in `state`, which it is left in), keeping the picture's shape,
+  // and waits. False when there is no picture.
+  bool present(ID3D12Resource* target, DXGI_FORMAT format, D3D12_RESOURCE_STATES state, float exposure = 1.0f);
+
+  // present() into an RGBA8 texture of this size, read back (tests, offscreen hosts).
+  std::vector<std::uint32_t> present_offscreen(std::uint32_t width, std::uint32_t height, float exposure = 1.0f);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace wos_render

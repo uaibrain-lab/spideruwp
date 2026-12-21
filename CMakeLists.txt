@@ -50,9 +50,11 @@ if(WOS_BUILD_REPLAY_D3D12)
   if(NOT WIN32)
     message(FATAL_ERROR "The Direct3D 12 replay requires Windows")
   endif()
+  add_library(wos_d3d12_renderer STATIC tools/render/wos_d3d12_renderer.cpp)
+  target_compile_features(wos_d3d12_renderer PUBLIC cxx_std_17)
+  target_link_libraries(wos_d3d12_renderer PUBLIC d3d12 dxgi d3dcompiler)
   add_executable(wcap_replay_d3d12 tools/render/wcap_replay_d3d12.cpp)
-  target_compile_features(wcap_replay_d3d12 PRIVATE cxx_std_17)
-  target_link_libraries(wcap_replay_d3d12 PRIVATE d3d12 dxgi)
+  target_link_libraries(wcap_replay_d3d12 PRIVATE wos_d3d12_renderer)
 endif()
 
 # Experimental Windows Store/UWP host. Requires Windows 10 SDK and MSVC C++/CX.
