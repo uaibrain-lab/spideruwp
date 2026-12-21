@@ -121,6 +121,13 @@ mesmo cache serve de pré-carregamento para o build UWP, que vai usar o DXIL no 
   (CMake, alvo `wos_play`, só Windows), então só no PC de quem tem a cópia do jogo.
 - CI: `wos_play_test` passa uma captura sintética pelo mesmo caminho (janela, swap chain, WARP) e
   confere a imagem.
-- Falta: montar e rodar `wos_play` no Windows com o jogo (script de build), o mesmo caminho no
-  programa UWP do Xbox (CoreWindow, Windows.Gaming.Input) e o desempenho de decodificar texturas
-  na CPU.
+- Xbox/UWP: `tools/host/wos_play_uwp.cpp` (C++/WinRT, para o clang-cl montar junto com o código
+  recompilado): CoreWindow, controle por Windows.Gaming.Input, arquivos do jogo em
+  `LocalState\game`, shaders em `LocalState\shader-cache`, registro em
+  `LocalState\wos_play_log.txt`. O CI compila a versão sem o jogo (`wos_play_uwp_test`); nada é
+  empacotado.
+- `wos_play.exe` também sai daqui por clang com alvo mingw (`--target=x86_64-w64-mingw32`, lld),
+  com o código do jogo privado; VirtualAlloc2/MapViewOfFile3 são procurados em kernelbase.dll na
+  hora, sem biblioteca de importação.
+- Falta: rodar `wos_play` com o jogo num PC, montar a versão UWP com o código do jogo (no PC da
+  pessoa usuária, Visual Studio + clang-cl) e o desempenho de decodificar texturas na CPU.

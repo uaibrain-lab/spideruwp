@@ -857,3 +857,9 @@
 - `tools/host/wos_play_win32.cpp` (alvo `wos_play` em `tools/boot_probe`): o jogo numa janela do
   Windows. CI: `wos_play_test` (sem o jogo) no WARP, verde. Ainda não rodado com o jogo.
 - `wos_live.py --pending`: traduz os shaders que o host encontrou pela primeira vez.
+- `tools/host/wos_play_common.h` (fila de quadros e laço de desenho comuns) e
+  `tools/host/wos_play_uwp.cpp` (Xbox/UWP: CoreWindow, Windows.Gaming.Input, pasta LocalState).
+  CI compila `wos_play_uwp_test`, sem empacotar.
+- Windows: VirtualAlloc2/MapViewOfFile3 procurados em kernelbase.dll; falhas pelo filtro de exceção
+  não tratada (drivers tratam as próprias).
+
