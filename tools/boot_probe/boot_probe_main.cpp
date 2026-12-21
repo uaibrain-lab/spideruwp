@@ -316,7 +316,9 @@ void wos_import_called(unsigned index, PPCContext& ctx, unsigned char* base) {
   }
 }
 
-int main(int argc, char** argv) {
+// The probe's main. A host (tools/host/wos_play_win32.cpp) builds this file
+// with WOS_PROBE_NO_MAIN and calls it on a thread of its own.
+int wos_probe_main(int argc, char** argv) {
   if (argc < 2) {
     std::fprintf(stderr, "usage: %s <default.xex> [timeout_s] [import_budget]\n", argv[0]);
     return 2;
@@ -432,3 +434,7 @@ int main(int argc, char** argv) {
   report("_xstart RETURNED");
   return 0;
 }
+
+#if !defined(WOS_PROBE_NO_MAIN)
+int main(int argc, char** argv) { return wos_probe_main(argc, argv); }
+#endif

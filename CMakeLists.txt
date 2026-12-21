@@ -56,6 +56,13 @@ if(WOS_BUILD_REPLAY_D3D12)
   target_compile_definitions(wos_d3d12_renderer PUBLIC _CRT_SECURE_NO_WARNINGS)
   add_executable(wcap_replay_d3d12 tools/render/wcap_replay_d3d12.cpp)
   target_link_libraries(wcap_replay_d3d12 PRIVATE wos_d3d12_renderer)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+    # The game window's drawing path without the game: a capture fed as the
+    # GPU thread would (tools/host/wos_play_win32.cpp, WOS_PLAY_NO_GAME).
+    add_executable(wos_play_test tools/host/wos_play_win32.cpp)
+    target_compile_definitions(wos_play_test PRIVATE WOS_PLAY_NO_GAME)
+    target_link_libraries(wos_play_test PRIVATE wos_d3d12_renderer user32 gdi32)
+  endif()
 endif()
 
 # Experimental Windows Store/UWP host. Requires Windows 10 SDK and MSVC C++/CX.

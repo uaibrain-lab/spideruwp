@@ -167,8 +167,9 @@ struct D3D12Renderer::Impl {
     submit();
   }
 
-  void frame(const Capture& cap, int passes, std::size_t stop) {
+  void frame(const Capture& cap, int passes, std::size_t stop, const std::uint8_t* live) {
     cap_ = &cap;
+    live_ = live;
     begin_frame();
     for (int pass = 0; pass < passes; ++pass) {
       std::vector<std::uint32_t> regs = cap.regs0;
@@ -271,9 +272,16 @@ struct D3D12Renderer::Impl {
       a &= 0x1FFFFFFFu;
       const Block* b = find_block(a);
       if (!b) {
-        *dst++ = 0;
-        ++a;
-        --n;
+        // Up to the next block: live guest memory, or zeros.
+        auto next = mem_index_.upper_bound(a);
+        std::uint32_t take = n;
+        if (next != mem_index_.end()) take = std::min<std::uint32_t>(take, next->first - a);
+        take = std::min<std::uint32_t>(take, kMemorySize - a);
+        if (live_) std::memcpy(dst, live_ + a, take);
+        else std::memset(dst, 0, take);
+        dst += take;
+        a += take;
+        n -= take;
         continue;
       }
       const std::uint32_t off = a - b->address, take = std::min(n, b->size - off);
@@ -1344,6 +1352,7 @@ struct D3D12Renderer::Impl {
   ShaderSource& src_;
   bool warp_;
   const Capture* cap_ = nullptr;
+  const std::uint8_t* live_ = nullptr;
   std::uint32_t frame_no_ = 0;
   ComPtr<ID3D12Device> device_;
   ComPtr<ID3D12CommandQueue> queue_;
@@ -1436,7 +1445,9 @@ D3D12Renderer::D3D12Renderer(ShaderSource& shaders, bool warp) : impl_(std::make
 D3D12Renderer::~D3D12Renderer() = default;
 ID3D12Device* D3D12Renderer::device() { return impl_->device_.Get(); }
 ID3D12CommandQueue* D3D12Renderer::queue() { return impl_->queue_.Get(); }
-void D3D12Renderer::frame(const Capture& cap, int passes, std::size_t stop) { impl_->frame(cap, passes, stop); }
+void D3D12Renderer::frame(const Capture& cap, int passes, std::size_t stop, const std::uint8_t* live_memory) {
+  impl_->frame(cap, passes, stop, live_memory);
+}
 const FrameStats& D3D12Renderer::stats() const { return impl_->stats_; }
 
 bool D3D12Renderer::picture(std::uint32_t& address, std::uint32_t& width, std::uint32_t& height) const {

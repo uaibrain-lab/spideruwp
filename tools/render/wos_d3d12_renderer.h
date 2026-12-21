@@ -91,8 +91,11 @@ class D3D12Renderer {
 
   // Draws one frame and waits for the GPU. passes > 1 draws it again with the
   // textures the first pass resolved (a capture read on its own); stop limits
-  // the draws.
-  void frame(const wos_replay::Capture& cap, int passes = 1, std::size_t stop = ~std::size_t(0));
+  // the draws. live_memory: guest physical memory (512 MB) read where the frame
+  // holds no block, for a host whose frames leave out unchanged blocks
+  // (wos_frames.h); without it such reads give zeros.
+  void frame(const wos_replay::Capture& cap, int passes = 1, std::size_t stop = ~std::size_t(0),
+             const std::uint8_t* live_memory = nullptr);
   const FrameStats& stats() const;
 
   // The frame's picture: the last colour resolve. False when it had none.

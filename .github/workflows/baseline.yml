@@ -75,7 +75,7 @@ jobs:
       - name: Configure Direct3D 12 replay
         run: cmake -S . -B build-replay -DBUILD_TESTING=OFF -DWOS_BUILD_REPLAY_D3D12=ON
       - name: Build Direct3D 12 replay
-        run: cmake --build build-replay --config Release --target wcap_replay_d3d12 --parallel 2
+        run: cmake --build build-replay --config Release --target wcap_replay_d3d12 wos_play_test --parallel 2
       - name: Draw a synthetic frame with WARP
         shell: pwsh
         run: |
@@ -85,7 +85,7 @@ jobs:
         shell: pwsh
         run: |
           $dxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe" | Sort-Object FullName | Select-Object -Last 1
-          python tools/render/replay_smoke.py --replay build-replay/Release/wcap_replay_d3d12.exe --dxc $dxc.FullName --dxil --warp --live
+          python tools/render/replay_smoke.py --replay build-replay/Release/wcap_replay_d3d12.exe --dxc $dxc.FullName --dxil --warp --live --play build-replay/Release/wos_play_test.exe
 
   uwp-host-compile:
     name: Windows SDK UWP x64 host compile (no deployment)

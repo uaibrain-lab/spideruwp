@@ -45,3 +45,15 @@ find_package(Threads REQUIRED)
 target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads ${CMAKE_DL_LIBS})
 # Export symbols so the fault handler can name the recompiled function.
 set_target_properties(wos_boot_probe PROPERTIES ENABLE_EXPORTS ON)
+
+# wos_play: the game in a window on Windows (tools/host/wos_play_win32.cpp),
+# the probe's code plus the Direct3D 12 renderer.
+if(WIN32)
+  add_executable(wos_play boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp
+                 kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp
+                 ../host/wos_play_win32.cpp ../render/wos_d3d12_renderer.cpp "${WOS_IMPORT_STUBS}")
+  target_compile_definitions(wos_play PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32
+                        onecore)
+  # A console program that opens a window: the probe's reports stay on the console.
+endif()

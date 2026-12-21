@@ -11,7 +11,9 @@ colour of the resolved picture.
 
 --live (Direct3D 12 only) runs the replay as the host draws: shaders looked up
 in a shader cache by their microcode, the frame drawn three times with one
-renderer, and the picture presented scaled into a 128x96 image.
+renderer, and the picture presented scaled into a 128x96 image. With
+--play wos_play_test.exe it then feeds the capture through the game window's
+path (frames handed over as the GPU thread does) and checks its picture.
 """
 import argparse
 import hashlib
@@ -141,6 +143,7 @@ def main():
     kind.add_argument('--spirv', action='store_true')
     ap.add_argument('--warp', action='store_true')
     ap.add_argument('--live', action='store_true')
+    ap.add_argument('--play')
     a = ap.parse_args()
     work = tempfile.mkdtemp(prefix='replay_smoke_')
     capture(os.path.join(work, 'smoke.wcap'))
@@ -190,6 +193,21 @@ def main():
         if any(abs(g - w) > 2 for g, w in zip(got, expect)):
             print('REPLAY_SMOKE_FAILED: pixel %d,%d is %s, want %s' % (x, y, got, expect))
             return 1
+    if a.play:
+        play_png = os.path.join(work, 'play.png')
+        cmd = [a.play, os.path.join(work, 'smoke.wcap'), shader_dir, '5', play_png] + (['--warp'] if a.warp else [])
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+        print(r.stdout)
+        if r.returncode != 0 or 'PLAY_TEST_OK' not in r.stdout:
+            print('REPLAY_SMOKE_FAILED: wos_play_test exited with %d' % r.returncode)
+            return 1
+        # 64x64 picture in 256x144: 144x144 from x 56 to 200, black bars beside it.
+        for x, y, expect in ((128, 72, want), (60, 4, want), (196, 140, want), (20, 72, (0, 0, 0)),
+                             (236, 72, (0, 0, 0))):
+            got = png_pixel(play_png, x, y)
+            if any(abs(g - w) > 2 for g, w in zip(got, expect)):
+                print('REPLAY_SMOKE_FAILED: play picture pixel %d,%d is %s, want %s' % (x, y, got, expect))
+                return 1
     print('REPLAY_SMOKE_OK')
     return 0
 

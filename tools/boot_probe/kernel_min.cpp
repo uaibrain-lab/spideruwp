@@ -5,9 +5,12 @@
 // is named WOS_IMPORT(Name) so gen_import_stubs.py skips its logging stub.
 // This is a diagnostic kernel for boot research, not a runtime for the port.
 #include "kernel_common.h"
+#include "wos_frames.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
+#include <functional>
 #include <vector>
 
 #include <chrono>
@@ -363,7 +366,14 @@ std::uint16_t buttons_now() {
   return mask;
 }
 std::atomic<std::uint32_t> g_input_packet{0};
+std::mutex g_input_lock;
+std::function<bool(WosPad&)> g_input_source;
 }  // namespace
+
+void wos_set_input_source(std::function<bool(WosPad&)> source) {
+  std::lock_guard<std::mutex> lock(g_input_lock);
+  g_input_source = std::move(source);
+}
 
 // u32 XamInputGetState(u32 user, u32 flags, XINPUT_STATE* state)
 WOS_IMPORT(XamInputGetState) {
@@ -373,17 +383,34 @@ WOS_IMPORT(XamInputGetState) {
     return;
   }
   if (state) {
-    const std::uint16_t b = buttons_now();
-    static std::uint16_t last = 0;
-    if (b != last) {
-      last = b;
+    WosPad pad;
+    {
+      std::lock_guard<std::mutex> lock(g_input_lock);
+      if (g_input_source && !g_input_source(pad)) pad = WosPad{};
+    }
+    pad.buttons |= buttons_now();
+    const std::uint16_t b = pad.buttons;
+    // XINPUT_STATE, big-endian: packet number, buttons, triggers, four stick axes.
+    std::uint8_t now[12];
+    now[0] = std::uint8_t(b >> 8);
+    now[1] = std::uint8_t(b);
+    now[2] = pad.left_trigger;
+    now[3] = pad.right_trigger;
+    const std::int16_t axes[4] = {pad.lx, pad.ly, pad.rx, pad.ry};
+    for (int i = 0; i < 4; ++i) {
+      now[4 + 2 * i] = std::uint8_t(std::uint16_t(axes[i]) >> 8);
+      now[5 + 2 * i] = std::uint8_t(std::uint16_t(axes[i]));
+    }
+    static std::uint8_t last[12] = {};
+    static std::uint16_t last_buttons = 0;
+    if (std::memcmp(now, last, sizeof now) != 0) {
+      std::memcpy(last, now, sizeof now);
       g_input_packet.fetch_add(1);
-      if (b) std::fprintf(stderr, "[input] buttons 0x%04X\n", b);
+      if (b != last_buttons && b && !g_input_source) std::fprintf(stderr, "[input] buttons 0x%04X\n", b);
+      last_buttons = b;
     }
     wr32(base, state, g_input_packet.load());
-    base[state + 4] = static_cast<std::uint8_t>(b >> 8);
-    base[state + 5] = static_cast<std::uint8_t>(b);
-    for (std::uint32_t o = 6; o < 16; ++o) base[state + o] = 0;
+    std::memcpy(&base[state + 4], now, sizeof now);
   }
   ctx.r3.u64 = 0;
 }

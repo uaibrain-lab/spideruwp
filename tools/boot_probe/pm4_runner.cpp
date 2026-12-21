@@ -125,9 +125,22 @@ void cap_init() {
 // buffer is read once per frame (not per draw).
 std::set<std::pair<std::uint32_t, std::uint32_t>> g_cap_seen;
 
+// For a host's sink: what each block held when it was last handed over. A
+// block that has not changed since is left out of the frame (the host keeps it).
+std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> g_sent;
+std::atomic<bool> g_resend{false};
+
 std::vector<std::uint8_t> cap_read(std::uint32_t gpu, std::uint32_t bytes, bool once = true) {
   std::vector<std::uint8_t> v;
   if (once && !g_cap_seen.insert({gpu, bytes}).second) return v;
+  if (once && g_sink_set && gpu && bytes && bytes <= kCapBlockLimit &&
+      (gpu & 0x1FFFFFFFu) + std::uint64_t(bytes) <= 0x20000000ull) {
+    const std::uint32_t p = gpu & 0x1FFFFFFFu;
+    const std::uint64_t h = wcap::hash64(g_base + wos_gpu_virt(p), bytes);
+    auto& known = g_sent[{p, bytes}];
+    if (known == h) return v;
+    known = h;
+  }
   if (!gpu || !bytes || bytes > kCapBlockLimit || g_cap.mem_bytes() + bytes > kCapTotalLimit) return v;
   if ((gpu & 0x1FFFFFFFu) + std::uint64_t(bytes) > 0x20000000ull) return v;  // past 512 MB
   v.resize(bytes);
@@ -200,6 +213,7 @@ void cap_draw() {
 
 // A host's sink (wos_frames.h): every frame it wants, recorded in memory.
 void cap_swap_sink(unsigned index, std::uint32_t front) {
+  if (g_resend.exchange(false)) g_sent.clear();
   WosFrameSink sink;
   {
     std::lock_guard<std::mutex> lock(g_sink_lock);
@@ -518,7 +532,11 @@ void wos_set_frame_sink(WosFrameSink sink) {
   std::lock_guard<std::mutex> lock(g_sink_lock);
   g_sink = std::move(sink);
   g_sink_set = bool(g_sink.frame);
+  g_resend = true;
 }
+
+void wos_frames_resend_all() { g_resend = true; }
+const std::uint8_t* wos_guest_physical() { return g_base ? g_base + wos_gpu_virt(0) : nullptr; }
 
 // CPU-side register access through MMIO. Writes take the CP's side effects
 // (scratch mirror); the register file is shared with the GPU thread.

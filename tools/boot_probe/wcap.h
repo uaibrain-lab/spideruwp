@@ -46,6 +46,20 @@ inline std::uint64_t fnv1a(const std::uint8_t* p, std::size_t n) {
   return h;
 }
 
+// A fast 64-bit hash (8 bytes a step) for telling blocks apart.
+inline std::uint64_t hash64(const std::uint8_t* p, std::size_t n) {
+  std::uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
+  std::size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    std::uint64_t w;
+    std::memcpy(&w, p + i, 8);
+    h = (h ^ (w * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
+    h ^= h >> 29;
+  }
+  for (; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ull;
+  return h ^ (h >> 32);
+}
+
 class Writer {
  public:
   bool open(const std::string& path, std::uint32_t frame, std::uint32_t front) {
@@ -89,7 +103,7 @@ class Writer {
   // Writes a block of guest memory unless the same bytes at the same place were written.
   void memory(std::uint32_t address, const std::vector<std::uint8_t>& bytes) {
     if (bytes.empty()) return;
-    const auto key = std::make_tuple(address, std::uint32_t(bytes.size()), fnv1a(bytes.data(), bytes.size()));
+    const auto key = std::make_tuple(address, std::uint32_t(bytes.size()), hash64(bytes.data(), bytes.size()));
     if (!blocks_.insert(key).second) return;
     head(kMem, 8 + std::uint32_t(bytes.size()));
     u32(address);
