@@ -181,10 +181,11 @@ Variáveis de ambiente do probe (rodando `wos_boot_probe <xex> [segundos] [orça
   com esse trecho no nome ou com bytes não imprimíveis.
 
 ## Próximos passos técnicos
-1. Ler os bancos de som de `sound\soundsrc_rvb.pck` (pelo menos o índice e os bancos do começo
-   do arquivo) para passar da tela de carregamento; depois os vídeos `attract.bik` se pedidos.
+1. Descobrir por que, depois de carregar a primeira fase, buffers de comando com marcadores
+   (fences) ficam fora da fila da GPU (um worker de D3D fica num laço do interpretador de
+   comandos); depois os vídeos `attract.bik` se pedidos.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
-3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.).
+3. Conferir as instruções VMX preenchidas por `patch_vmx_traps` contra hardware ou Xenia (ordem dos tipos D3D raros).
 4. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33
    switches com fluxo incorreto).
 5. Levar a camada de imports para Windows x64 e depois para o host UWP; a GPU

@@ -60,11 +60,13 @@ enum Register : std::uint32_t {
   kScratchReg0 = 0x0578,  // SCRATCH_REG0..7: D3D's fence counters
 };
 
+constexpr int kMaxIbDepth = 64;
+
 struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
                 indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0,
-                constant_loads = 0;
+                constant_loads = 0, ib_too_deep = 0, max_ib_depth = 0;
   std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
   // The last wait that gave up: what it polled and what it wanted.
   std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
@@ -269,7 +271,16 @@ class Machine {
         break;
       case kIndirectBuffer:
       case kIndirectBufferPfd: {
-        if (count < 2 || depth > 4) break;
+        if (count < 2) break;
+        // Real hardware nests two levels, but the driver also chains command
+        // buffer segments (a segment ending in a jump to the next), which
+        // shows up here as deeper nesting. Dropping those lost the fences
+        // the CPU was waiting on.
+        if (depth >= kMaxIbDepth) {
+          ++stats.ib_too_deep;
+          break;
+        }
+        if (static_cast<std::uint64_t>(depth + 1) > stats.max_ib_depth) stats.max_ib_depth = depth + 1;
         ++stats.indirect;
         execute(translate(d(1) & ~3u), d(2) & 0xFFFFFu, depth + 1);
         break;

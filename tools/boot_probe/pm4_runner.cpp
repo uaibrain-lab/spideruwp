@@ -248,7 +248,9 @@ void wos_pm4_report() {
                (unsigned long long)s.draws, (unsigned long long)s.swaps,
                (unsigned long long)s.interrupts, (unsigned long long)s.indirect,
                (unsigned long long)s.unknown, (unsigned long long)s.bad, g_rptr);
-  std::fprintf(stderr, "pm4: constant loads %llu\n", (unsigned long long)s.constant_loads);
+  std::fprintf(stderr, "pm4: constant loads %llu, deepest indirect buffer %llu, too deep %llu\n",
+               (unsigned long long)s.constant_loads, (unsigned long long)s.max_ib_depth,
+               (unsigned long long)s.ib_too_deep);
   std::fprintf(stderr, "pm4: scratch writebacks %llu (umsk 0x%02X, addr 0x%08X, reg0..3 %u %u %u %u), unknown opcodes:",
                (unsigned long long)s.scratch_writebacks, g_cp.regs[wos_pm4::kScratchUmsk],
                g_cp.regs[wos_pm4::kScratchAddr], g_cp.regs[wos_pm4::kScratchReg0],
