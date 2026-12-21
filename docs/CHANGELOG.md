@@ -797,6 +797,9 @@
   y, x, w, z). Com isso posições compactadas, pesos e cores ficam certos: o Homem-Aranha sai inteiro
   e animado, a rua e o parque aparecem no lugar certo e a tela de carregamento mostra a faixa e o
   ícone do botão.
+- Reprodutor: resolve de profundidade (mapas de sombra, profundidade para passes seguintes) vira
+  textura R32F; `xenos_hlsl` não emite mais busca de vértice sem componentes buscados (dois shaders
+  de vértice falhavam ao compilar).
 - Reprodutor: alvos com altura planejada pelo quadro todo, duas passadas (texturas que o quadro lê
   antes de resolver), `--stop`, dump dos alvos. Primeiro quadro completo correto: tela de dica de
   carregamento com texto; prédios da cidade com texturas e janelas acesas em quadro de fundo.

@@ -624,7 +624,8 @@ class Replay {
     if (it != targets_.end()) return it->second;
     height = planned(key, height);
     Image im = gpu_.image(VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, pitch, height, 1, VK_FORMAT_D32_SFLOAT,
-                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                              VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                           VK_IMAGE_ASPECT_DEPTH_BIT);
     // Start from the clear value the frame began with: the previous frame's
     // resolve cleared EDRAM depth to it.
@@ -691,6 +692,37 @@ class Replay {
     end_rendering();
     gpu_.barrier();
     ++stats_.resolves;
+    if (src == 4 && command != 3 && dw && dh && pitch) {
+      // Depth resolve (shadow maps, depth for later passes): the texture reads it
+      // as 24_8 or 24_8_FLOAT, whose first component is the depth. Keep it as R32F.
+      Image& z = depth_target(r[RB_DEPTH_INFO], pitch, std::max(y1, dh));
+      auto it = resolved_.find(dest);
+      if (it == resolved_.end() || it->second.width != dw || it->second.height != dh ||
+          it->second.format != VK_FORMAT_R32_SFLOAT) {
+        resolved_[dest] = gpu_.image(VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, dw, dh, 1, VK_FORMAT_R32_SFLOAT,
+                                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                         VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     VK_IMAGE_ASPECT_COLOR_BIT);
+        sub_textures_.erase(dest);
+      }
+      Image& dst = resolved_[dest];
+      const std::uint32_t w = std::min({x1, z.width, dw}), h = std::min({y1, z.height, dh});
+      if (w && h) {
+        Buffer b = gpu_.buffer(VkDeviceSize(z.width) * z.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        VkBufferImageCopy c{};
+        c.bufferRowLength = z.width;
+        c.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        c.imageExtent = {w, h, 1};
+        vkCmdCopyImageToBuffer(gpu_.cmd, z.image, VK_IMAGE_LAYOUT_GENERAL, b.buffer, 1, &c);
+        gpu_.barrier();
+        c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        vkCmdCopyBufferToImage(gpu_.cmd, b.buffer, dst.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+        gpu_.barrier();
+        staging_.push_back(b);
+      }
+      ++resolve_generation_[dest];
+    }
     if (src < 4 && command != 3 && dw && dh && pitch) {
       const std::uint32_t info = src == 0 ? r[RB_COLOR_INFO] : r[RB_COLOR1_INFO + src - 1];
       Image& rt = color_target(info, pitch, std::max(y1, dh));

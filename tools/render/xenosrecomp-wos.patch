@@ -1,8 +1,8 @@
 diff --git a/XenosRecomp/shader_recompiler.cpp b/XenosRecomp/shader_recompiler.cpp
-index 698a418..b9cadd7 100644
+index 698a418..d03b997 100644
 --- a/XenosRecomp/shader_recompiler.cpp
 +++ b/XenosRecomp/shader_recompiler.cpp
-@@ -170,6 +170,35 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
+@@ -170,6 +170,45 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
          ++indentation;
      }
  
@@ -13,6 +13,15 @@ index 698a418..b9cadd7 100644
 +        const uint32_t stride = instr.isMiniFetch ? wosLastStride : instr.stride;
 +        if (!instr.isMiniFetch)
 +            wosLastStride = instr.stride;
++        // A fetch whose destination takes only 0, 1 or nothing writes no fetched value.
++        bool wosFetches = false;
++        for (size_t i = 0; i < 4; i++)
++        {
++            const auto swizzle = getDestSwizzle(instr.dstSwizzle, i);
++            wosFetches |= swizzle >= FetchDestinationSwizzle::X && swizzle <= FetchDestinationSwizzle::W;
++        }
++        if (wosFetches)
++        {
 +        indent();
 +        print("r{}.", instr.dstRegister);
 +        printDstSwizzle(instr.dstSwizzle, false);
@@ -24,6 +33,7 @@ index 698a418..b9cadd7 100644
 +        out.pop_back();
 +        printDstSwizzle(instr.dstSwizzle, true);
 +        out += ";\n";
++        }
 +        printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
 +        if (instr.isPredicated)
 +        {
@@ -38,7 +48,7 @@ index 698a418..b9cadd7 100644
      indent();
      print("r{}.", instr.dstRegister);
      printDstSwizzle(instr.dstSwizzle, false);
-@@ -253,6 +282,9 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
+@@ -253,6 +292,9 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
  #endif
  
      auto findResult = samplers.find(instr.constIndex);
@@ -48,7 +58,7 @@ index 698a418..b9cadd7 100644
      if (findResult != samplers.end())
      {
          constNamePtr = findResult->second;
-@@ -453,6 +485,25 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+@@ -453,6 +495,25 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
              {
                  regFormatted = fmt::format("r{}", reg);
              }
@@ -74,7 +84,7 @@ index 698a418..b9cadd7 100644
              else
              {
                  auto findResult = float4Constants.find(reg);
-@@ -486,6 +537,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+@@ -486,6 +547,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
                      regFormatted = fmt::format("c{}", reg);
                  }
              }
@@ -82,7 +92,7 @@ index 698a418..b9cadd7 100644
  
              std::string result;
  
-@@ -626,6 +678,13 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+@@ -626,6 +688,13 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
              default:
              {
                  auto findResult = interpolators.find(instr.vectorDest);
@@ -96,7 +106,7 @@ index 698a418..b9cadd7 100644
                  assert(findResult != interpolators.end());
                  exportRegister = findResult->second;
                  break;
-@@ -764,7 +823,11 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+@@ -764,7 +833,11 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
              break;
  
          case AluVectorOpcode::Cube:
@@ -108,7 +118,7 @@ index 698a418..b9cadd7 100644
              break;
  
          case AluVectorOpcode::Max4:
-@@ -1105,14 +1168,20 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1105,14 +1178,20 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
      assert((shaderContainer->flags & 0xFFFFFF00) == 0x102A1100);
      assert(shaderContainer->constantTableOffset != NULL);
  
@@ -131,7 +141,7 @@ index 698a418..b9cadd7 100644
      out += "#ifdef __spirv__\n\n";
  
  #ifdef UNLEASHED_RECOMP
-@@ -1245,6 +1314,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1245,6 +1324,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
      out += "};\n\n";
  
      out += "#endif\n";
@@ -142,7 +152,7 @@ index 698a418..b9cadd7 100644
  
      for (uint32_t i = 0; i < constantTableContainer->constantTable.constants; i++)
      {
-@@ -1302,7 +1375,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1302,7 +1385,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
      else
      {
          auto vertexShader = reinterpret_cast<const VertexShader*>(shader);
@@ -155,7 +165,7 @@ index 698a418..b9cadd7 100644
          {
              union
              {
-@@ -1383,6 +1461,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1383,6 +1471,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
              {
                  println("\tfloat4 c{} = asfloat(uint4(0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}));",
                      definition->registerIndex + i - (isPixelShader ? 256 : 0), value[0].get(), value[1].get(), value[2].get(), value[3].get());
@@ -165,7 +175,7 @@ index 698a418..b9cadd7 100644
  
                  value += 4;
              }
-@@ -1418,7 +1499,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1418,7 +1509,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
          out += "\n";
      }
  
@@ -179,7 +189,7 @@ index 698a418..b9cadd7 100644
  
      uint32_t interpolatorCount = (shader->interpolatorInfo >> 5) & 0x1F;
  
-@@ -1457,7 +1543,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1457,7 +1553,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
          out += "\n";
      }
  
@@ -188,7 +198,7 @@ index 698a418..b9cadd7 100644
      {
          if (!printedRegisters[i])
          {
-@@ -1466,6 +1552,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1466,6 +1562,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
              {
                  out += "float4((iPos.xy - 0.5) * float2(iFace ? 1.0 : -1.0, 1.0), 0.0, 0.0);\n";
              }
@@ -201,7 +211,7 @@ index 698a418..b9cadd7 100644
          #ifdef UNLEASHED_RECOMP
              else if (!isPixelShader && hasIndexCount && i == 0)
              {
-@@ -1479,6 +1571,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1479,6 +1581,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
          }
      }
  
@@ -211,7 +221,7 @@ index 698a418..b9cadd7 100644
      out += "\tint a0 = 0;\n";
      out += "\tint aL = 0;\n";
      out += "\tbool p0 = false;\n";
-@@ -1695,10 +1790,19 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1695,10 +1800,19 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                      else
                      {
                          auto findResult = boolConstants.find(cfInstr.condJmp.boolAddress);
@@ -231,7 +241,7 @@ index 698a418..b9cadd7 100644
                      }
  
                      if (simpleControlFlow)
-@@ -1832,7 +1936,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1832,7 +1946,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                      if (!hasMtxProjection)
                  #endif
                      {
