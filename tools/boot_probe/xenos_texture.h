@@ -85,6 +85,16 @@ inline TextureInfo parse_fetch(const std::uint32_t* d) {
   return t;
 }
 
+// Bytes from one cube face (or array slice) to the next: the face's tiled
+// size (rows and pitch in elements rounded up to 32) rounded up to 4 KB.
+inline std::uint32_t face_stride(const TextureInfo& t) {
+  const bool bc = is_block_compressed(t.format);
+  const std::uint32_t bw = bc ? 4u : 1u;
+  const std::uint32_t cols = (((t.pitch + bw - 1) / bw) + 31u) & ~31u;
+  const std::uint32_t rows = (((t.height + bw - 1) / bw) + 31u) & ~31u;
+  return (cols * rows * element_bytes(t.format) + 0xFFFu) & ~0xFFFu;
+}
+
 // Byte offset of element (x, y) in a tiled 2D surface whose row pitch is
 // `pitch` elements (a multiple of 32) and whose elements are 2^log2_bpp bytes.
 inline std::uint32_t tiled_offset(std::uint32_t x, std::uint32_t y, std::uint32_t pitch,

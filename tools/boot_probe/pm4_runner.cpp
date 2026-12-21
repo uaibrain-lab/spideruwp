@@ -203,7 +203,10 @@ void cap_draw() {
     const std::uint32_t bw = bc ? 4u : 1u;
     const std::uint32_t rows = (((height + bw - 1) / bw) + 31u) & ~31u;
     const std::uint32_t cols = (((pitch + bw - 1) / bw) + 31u) & ~31u;
-    g_cap.memory(base, cap_read(base, cols * rows * eb));
+    std::uint32_t bytes = cols * rows * eb;
+    // A cube map keeps its six faces one after another, each 4 KB aligned.
+    if (((d[5] >> 9) & 3u) == 3u) bytes = ((bytes + 0xFFFu) & ~0xFFFu) * 6u;
+    g_cap.memory(base, cap_read(base, bytes));
   }
   const std::uint32_t call[8] = {dc.initiator, dc.index_base, dc.index_size, dc.immediate,
                                  g_cap_shader_id[0], g_cap_shader_id[1], g_cp.shader[0].start,

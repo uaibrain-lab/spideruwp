@@ -21,7 +21,7 @@
 //   - blend, colour mask, depth test and write, alpha test;
 //   - 2D textures from guest memory (formats xenos_texture.h decodes) or from
 //     earlier resolves.
-// Not yet: point sprites, stencil, MSAA, gamma, 1D/3D/cube textures, mips,
+// Not yet: point sprites, stencil, MSAA, gamma, 1D/3D textures, mips,
 // depth resolves, mid-frame memory changes (the last write of each block wins).
 #include <vulkan/vulkan.h>
 
@@ -726,6 +726,46 @@ class Replay {
     return (textures_[key] = im).view;
   }
 
+  // A cube map: six faces one after another in memory (+X, -X, +Y, -Y, +Z, -Z).
+  VkImageView texture_cube(const std::uint32_t* d) {
+    std::uint32_t dd[6];
+    std::memcpy(dd, d, sizeof dd);
+    const xenos::TextureInfo t = xenos::parse_fetch(dd);
+    const auto key = std::make_tuple(t.base, t.format, t.width, t.height);
+    auto it = cubes_.find(key);
+    if (it != cubes_.end()) return it->second.view;
+    if (!t.valid || t.width != t.height) {
+      ++stats_.texture_fallbacks;
+      cubes_[key] = dummycube_;
+      return dummycube_.view;
+    }
+    const std::uint32_t stride = xenos::face_stride(t);
+    const auto& mem = cap_.memory;
+    std::vector<std::uint32_t> px;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+      xenos::TextureInfo f = t;
+      f.base = t.base + face * stride;
+      const auto one = xenos::decode(f, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) {
+        for (std::uint32_t i = 0; i < n; ++i) dst[i] = mem[(a + i) & 0x1FFFFFFFu];
+      });
+      px.insert(px.end(), one.begin(), one.end());
+    }
+    end_rendering();
+    gpu_.barrier();
+    Image im = gpu_.image(VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_CUBE, t.width, t.height, 6, VK_FORMAT_R8G8B8A8_UNORM,
+                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    Buffer staging = gpu_.buffer(VkDeviceSize(px.size()) * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    std::memcpy(staging.map, px.data(), px.size() * 4);
+    VkBufferImageCopy c{};
+    c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 6};
+    c.imageExtent = {t.width, t.height, 1};
+    vkCmdCopyBufferToImage(gpu_.cmd, staging.buffer, im.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    gpu_.barrier();
+    staging_.push_back(staging);
+    ++stats_.textures;
+    return (cubes_[key] = im).view;
+  }
+
   VkSampler sampler(const std::uint32_t* d) {
     const std::uint32_t cx = (d[0] >> 10) & 7u, cy = (d[0] >> 13) & 7u;
     const std::uint32_t mag = (d[3] >> 19) & 3u, min = (d[3] >> 21) & 3u;
@@ -966,6 +1006,8 @@ class Replay {
       texcube[s] = {VK_NULL_HANDLE, dummycube_.view, VK_IMAGE_LAYOUT_GENERAL};
       samp[s] = {sampler(f), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
       if ((f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 1u) tex2d[s].imageView = texture2d(f);
+      if ((f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 3u && !std::getenv("WOS_REPLAY_NO_CUBES"))
+        texcube[s].imageView = texture_cube(f);
     }
 
     // Constants and state.
@@ -1150,6 +1192,7 @@ class Replay {
   std::vector<Buffer> staging_;
   VkDeviceSize uniform_at_ = 0, index_at_ = 0;
   Image dummy1d_, dummy2d_, dummy3d_, dummycube_;
+  std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, Image> cubes_;
   VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
   VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;

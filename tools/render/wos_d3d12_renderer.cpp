@@ -227,7 +227,12 @@ struct D3D12Renderer::Impl {
       known = h;
       ++stats_.blocks;
       stats_.block_bytes += b.size;
-      // Decoded textures that start in this block are stale now.
+      // Decoded textures and cube maps that start in this block are stale now.
+      for (auto t = cubes_.lower_bound(std::make_tuple(b.address, 0u, 0u, 0u));
+           t != cubes_.end() && std::get<0>(t->first) < b.address + b.size;) {
+        if (t->second) drop(*t->second);
+        t = cubes_.erase(t);
+      }
       for (auto t = textures_.lower_bound(std::make_tuple(b.address, 0u, 0u, 0u));
            t != textures_.end() && std::get<0>(t->first) < b.address + b.size;) {
         if (t->second) drop(*t->second);
@@ -781,10 +786,80 @@ struct D3D12Renderer::Impl {
     return &*textures_[key];
   }
 
+  // A cube map: six faces one after another in memory (+X, -X, +Y, -Y, +Z, -Z),
+  // as a six-slice texture with a cube view. nullptr: not decodable (null view).
+  Tex* texture_cube(const std::uint32_t* d) {
+    std::uint32_t dd[6];
+    std::memcpy(dd, d, sizeof dd);
+    const xenos::TextureInfo t = xenos::parse_fetch(dd);
+    const auto key = std::make_tuple(t.base & 0x1FFFF000u, t.format, t.width, t.height);
+    auto it = cubes_.find(key);
+    if (it != cubes_.end()) return it->second ? &*it->second : nullptr;
+    if (!t.valid || t.width != t.height) {
+      ++stats_.texture_fallbacks;
+      cubes_[key] = nullptr;
+      return nullptr;
+    }
+    const std::uint32_t stride = xenos::face_stride(t), w = t.width, h = t.height;
+    D3D12_HEAP_PROPERTIES hp{};
+    hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = w;
+    rd.Height = h;
+    rd.DepthOrArraySize = 6;
+    rd.MipLevels = 1;
+    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    rd.SampleDesc.Count = 1;
+    auto tex = std::make_unique<Tex>();
+    tex->width = w;
+    tex->height = h;
+    tex->format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    tex->state = D3D12_RESOURCE_STATE_COPY_DEST;
+    HR(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, tex->state, nullptr, IID_PPV_ARGS(&tex->res)));
+    const std::uint32_t pitch = (w * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
+                                ~std::uint32_t(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+    for (std::uint32_t face = 0; face < 6; ++face) {
+      xenos::TextureInfo f = t;
+      f.base = t.base + face * stride;
+      const auto px = xenos::decode(f, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) { read_guest(a, dst, n); });
+      void* where = nullptr;
+      const D3D12_GPU_VIRTUAL_ADDRESS at =
+          upload(nullptr, std::size_t(pitch) * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &where);
+      for (std::uint32_t y = 0; y < h; ++y)
+        std::memcpy(static_cast<std::uint8_t*>(where) + std::size_t(y) * pitch, &px[std::size_t(y) * w], w * 4);
+      D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+      src.pResource = upload_.Get();
+      src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+      src.PlacedFootprint.Offset = at - upload_->GetGPUVirtualAddress();
+      src.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch};
+      dst.pResource = tex->res.Get();
+      dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+      dst.SubresourceIndex = face;
+      list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+    sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sd.TextureCube.MipLevels = 1;
+    if (!free_slots_.empty()) {
+      tex->slot = int(free_slots_.back());
+      free_slots_.pop_back();
+    } else {
+      tex->slot = int(srv_count_++);
+    }
+    tex->srv = cpu_srv(std::uint32_t(tex->slot));
+    device_->CreateShaderResourceView(tex->res.Get(), &sd, tex->srv);
+    ++stats_.textures;
+    return &*(cubes_[key] = std::move(tex));
+  }
+
   // A shader-visible table of 128 texture views (1D, 2D, 3D, cube), shared by draws
   // that bind the same 2D textures.
-  D3D12_GPU_DESCRIPTOR_HANDLE texture_table(const std::vector<Tex*>& tex2d) {
+  D3D12_GPU_DESCRIPTOR_HANDLE texture_table(const std::vector<Tex*>& tex2d, const std::vector<Tex*>& cubes) {
     std::vector<const void*> key(tex2d.begin(), tex2d.end());
+    key.insert(key.end(), cubes.begin(), cubes.end());
     auto it = srv_tables_.find(key);
     if (it != srv_tables_.end()) return it->second;
     if (gpu_srv_count_ + 128 > kGpuSrvs) {
@@ -801,7 +876,9 @@ struct D3D12Renderer::Impl {
       dst.ptr += SIZE_T(i) * srv_size_;
       const UINT table = i / 32, slot = i % 32;
       const D3D12_CPU_DESCRIPTOR_HANDLE src =
-          table == 1 ? tex2d[slot]->srv : null_srv_[table == 0 ? 0 : (table == 2 ? 1 : 2)];
+          table == 1 ? tex2d[slot]->srv
+          : table == 3 ? (cubes[slot] ? cubes[slot]->srv : null_srv_[2])
+                       : null_srv_[table == 0 ? 0 : 1];
       device_->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     }
     return srv_tables_[key] = gpu;
@@ -1063,16 +1140,19 @@ struct D3D12Renderer::Impl {
     if (prim != 6 && prim != 3) restart = false;
 
     // Textures (may record copies, so before the draw's own commands).
-    std::vector<Tex*> tex2d(32, &dummy2d_);
+    std::vector<Tex*> tex2d(32, &dummy2d_), cubes(32, nullptr);
     std::vector<std::uint32_t> samp(32);
     for (std::uint32_t s = 0; s < 32; ++s) {
       const std::uint32_t* f = &r[FETCH_CONSTANTS + s * 6];
       samp[s] = sampler_key(f);
       if ((f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 1u) tex2d[s] = texture2d(f);
+      if ((f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 3u) cubes[s] = texture_cube(f);
     }
+    for (Tex* t : cubes)
+      if (t) transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     for (Tex* t : tex2d)
       transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    const D3D12_GPU_DESCRIPTOR_HANDLE srv_table = texture_table(tex2d);
+    const D3D12_GPU_DESCRIPTOR_HANDLE srv_table = texture_table(tex2d, cubes);
     const D3D12_GPU_DESCRIPTOR_HANDLE sampler_tab = sampler_table(samp);
 
     // Constants and state.
@@ -1390,6 +1470,7 @@ struct D3D12Renderer::Impl {
   std::map<std::uint32_t, std::uint32_t> resolve_generation_;
   std::map<std::uint32_t, std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, Tex>> sub_textures_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> textures_;
+  std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> cubes_;
   std::map<std::uint32_t, const Block*> mem_index_;
   std::map<std::uint32_t, std::uint64_t> block_hash_;
   std::uint32_t last_resolve_ = 0;
