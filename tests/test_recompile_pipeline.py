@@ -230,5 +230,54 @@ class DivisionGuardTests(unittest.TestCase):
             self.assertEqual(pipe.guard_division(ppc), 0)
 
 
+class VmxPatchTests(unittest.TestCase):
+    def test_traps_and_dropped_ops_become_code(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            unit = ppc / "ppc_recomp.0.cpp"
+            unit.write_text("\n".join([
+                '#include "ppc_recomp_shared.h"',
+                "PPC_FUNC_IMPL(__imp__sub_82000000) {",
+                "\t// vpkd3d128 v57,v63,3,1,3",
+                "\tctx.fpscr.enableFlushModeUnconditional();",
+                "\t__builtin_debugtrap();",
+                "\t// vupkd3d128 v63,v0,20",
+                "\t__builtin_debugtrap();",
+                "\t// blrl ",
+                "__builtin_debugtrap();",
+                "\t// vrfip128 v41,v42",
+                "\t// vcmpgtsw. v12,v13,v0",
+                "\t// beq cr6,0x82000040",
+                "\tif (ctx.cr6.eq) goto loc_82000040;",
+                "\t// vsel128 v41,v32,v33,v41",
+                "loc_82000040:",
+                "\t// vspltish v0,-2",
+                "\t// frsqrte f13,f0",
+                "}",
+            ]))
+            counts = pipe.patch_vmx_traps(ppc)
+            text = unit.read_text()
+            self.assertEqual(counts["vpkd3d128"], 1)
+            self.assertEqual(counts["vupkd3d128"], 1)
+            self.assertEqual(counts["blrl"], 1)
+            self.assertEqual(counts["other"], 0)
+            self.assertNotIn("__builtin_debugtrap", text)
+            self.assertIn("wos_vmx::vpkd3d128(ctx.v57, ctx.v63, 3, 1, 3);", text)
+            self.assertIn("wos_vmx::vupkd3d128(ctx.v63, ctx.v0, 20);", text)
+            self.assertIn("PPC_CALL_INDIRECT_FUNC(uint32_t(ctx.lr));", text)
+            self.assertIn("wos_vmx::vrfip128(ctx.v41, ctx.v42);", text)
+            self.assertIn("wos_vmx::vcmpgtsw(ctx.v12, ctx.v13, ctx.v0); wos_vmx::set_cr6(ctx.cr6, ctx.v12);", text)
+            self.assertIn("wos_vmx::vsel(ctx.v41, ctx.v32, ctx.v33, ctx.v41);", text)
+            self.assertIn("wos_vmx::vspltish(ctx.v0, -2);", text)
+            self.assertIn("ctx.f13.f64 = 1.0 / std::sqrt(ctx.f0.f64);", text)
+            self.assertIn('#include "wos_vmx_ext.h"', text)
+            self.assertTrue((ppc / "wos_vmx_ext.h").is_file())
+            # The beq comment keeps its own code and gets nothing added.
+            self.assertEqual(text.count("goto loc_82000040"), 1)
+            again = pipe.patch_vmx_traps(ppc)  # idempotent
+            self.assertEqual(sum(v for v in again.values()), 0)
+            self.assertEqual(unit.read_text(), text)
+
+
 if __name__ == "__main__":
     unittest.main()

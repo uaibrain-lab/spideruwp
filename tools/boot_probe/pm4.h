@@ -69,6 +69,8 @@ struct Stats {
   // The last wait that gave up: what it polled and what it wanted.
   std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
                 timeout_value = 0;
+  // The wait in progress, if any (for a watchdog on another thread).
+  volatile std::uint32_t waiting = 0, wait_poll = 0, wait_ref = 0, wait_value = 0;
 };
 
 class Machine {
@@ -228,10 +230,14 @@ class Machine {
         if (count < 5) break;
         const std::uint32_t info = d(1), poll = d(2), ref = d(3), mask = d(4);
         ++stats.waits;
+        stats.wait_poll = poll;
+        stats.wait_ref = ref;
         for (;;) {
           const std::uint32_t value =
               (info & 0x10u) ? read_mem(poll) : regs[poll & 0xFFFFu];
+          stats.wait_value = value;
           if (compare(info, value & mask, ref)) break;
+          stats.waiting = 1;
           if (!yield_wait || !yield_wait()) {
             ++stats.wait_timeouts;
             stats.timeout_info = info;
@@ -242,6 +248,7 @@ class Machine {
             break;
           }
         }
+        stats.waiting = 0;
         break;
       }
       case kRegRmw: {  // info (reg in low 13 bits), and mask, or mask

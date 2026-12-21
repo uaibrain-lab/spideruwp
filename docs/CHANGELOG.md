@@ -727,3 +727,11 @@
 - `NtReadFileScatter`, `RootDirectory` em `OBJECT_ATTRIBUTES`, rastro de leituras por arquivo; `WOS_TRACE_OPEN`, `WOS_TRACE_ODD_OPENS` e `WOS_TRACE_IMPORT` mostram a cadeia de chamadas do jogo.
 - Pipeline: divisões inteiras protegidas (PPC não gera exceção em divisão por zero, x64 sim; 2271 divisões) e saída do boot probe lida com `errors="replace"`.
 - Estado: o carregamento termina e o jogo pede os bancos de som (`init.bnk`, `common*.bnk`) dentro de `sound\soundsrc_rvb.pck`; sem o conteúdo real desse arquivo fica na tela de carregamento. Nada do jogo entrou no Git.
+
+## 2026-12-21 — Bancos de som, controle simulado e instruções VMX
+- Com os primeiros 239 MB de `sound\soundsrc_rvb.pck` (cópia própria, fora do Git) o jogo lê o índice e todos os bancos de som.
+- Boot probe: controle simulado (`WOS_PRESS_BUTTONS="start@50,a@60"`), perfil local conectado (`XamUserGetSigninState`, `XamUserGetXUID`, `XamUserGetName`, `XamUserReadProfileSettings`), fila de notificações (`XNotifyGetNext`, `XamShowSigninUI`), `XMACreateContext`.
+- START na primeira tela abre o menu (ícones dos botões); o segundo START começa um jogo novo e carrega `ACT3` e `ACT3_MIDNIGHT`.
+- Pipeline: `patch_vmx_traps` troca os `__builtin_debugtrap()` do XenonRecomp (`vpkd3d128`, `vupkd3d128`, `blrl`) e preenche instruções que ele pulava sem gerar código (`vrfip128`, `vcmpgtsw.`, `vcmpgtsh`, `vsel128`, `vslh`/`vsrh`/`vsrah`, `vspltish`, `vnor128`, `vcfpuxws128`, `frsqrte`) com `tools/recomp_support/wos_vmx_ext.h`. No jogo: 22 travas e 238 instruções.
+- `WOS_TRACE_READS=n` e `WOS_GPU_WATCH=1` (estado do processador de comandos a cada 5 s).
+- Estado: depois de carregar a fase, a CPU espera marcadores da GPU que estão em buffers de comando ainda não enviados à fila; a investigar.

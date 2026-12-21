@@ -411,10 +411,31 @@ WOS_IMPORT(NtCreateEvent) {
   const ObjType type = ctx.r5.u32 ? kSynchronizationEvent : kNotificationEvent;
   ctx.r3.u64 = create_handle(ctx.r3.u32, type, 0x10, ctx.r6.u32 ? 1 : 0);
 }
-// HANDLE XamNotifyCreateListener(u64 areas, u32 version): a waitable listener
-// for system notifications (sign-in, storage, UI). The probe never posts any,
-// so the listener stays unsignaled and XNotifyGetNext keeps reporting none;
-// a null handle makes the game's sound system give up during init.
+// System notifications. A listener is a notification event with a queue of
+// (id, param) pairs; XNotifyGetNext pops one and the event stays signaled
+// while any are left. A null listener handle makes the game's sound system
+// give up during init. The probe plays a console with one local profile
+// signed in, so every new listener starts with a sign-in change for user 0,
+// and the sign-in UI only opens and closes.
+namespace {
+constexpr std::uint32_t kXnSysUi = 0x00000009u, kXnSysSigninChanged = 0x0000000Au;
+std::map<std::uint32_t, std::deque<std::pair<std::uint32_t, std::uint32_t>>> g_listeners;  // obj -> queue
+
+void post_notification_locked(std::uint32_t id, std::uint32_t param) {
+  for (auto& [obj, q] : g_listeners) {
+    q.emplace_back(id, param);
+    set_signal_state(obj, 1);
+  }
+  g_cv.notify_all();
+}
+}  // namespace
+
+void wos_kernel_post_notification(std::uint32_t id, std::uint32_t param) {
+  std::lock_guard<std::mutex> lock(g_k);
+  post_notification_locked(id, param);
+}
+
+// HANDLE XamNotifyCreateListener(u64 areas, u32 version)
 WOS_IMPORT(XamNotifyCreateListener) {
   wos_kernel_trace("XamNotifyCreateListener");
   const std::uint32_t slot = guest_alloc(4u, 4u);
@@ -422,7 +443,45 @@ WOS_IMPORT(XamNotifyCreateListener) {
     ctx.r3.u64 = 0;
     return;
   }
-  ctx.r3.u64 = rd32(base, slot);
+  const std::uint32_t h = rd32(base, slot);
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(h);
+  auto& q = g_listeners[obj];
+  q.emplace_back(kXnSysSigninChanged, 1u);  // user 0 signed in
+  set_signal_state(obj, 1);
+  ctx.r3.u64 = h;
+}
+
+// BOOL XNotifyGetNext(HANDLE listener, u32 match_id, u32* id, u32* param)
+WOS_IMPORT(XNotifyGetNext) {
+  std::lock_guard<std::mutex> lock(g_k);
+  const std::uint32_t obj = object_of(ctx.r3.u32), match = ctx.r4.u32;
+  const std::uint32_t pid = ctx.r5.u32, pparam = ctx.r6.u32;
+  auto it = g_listeners.find(obj);
+  ctx.r3.u64 = 0;
+  if (it == g_listeners.end()) return;
+  auto& q = it->second;
+  auto e = q.begin();
+  if (match) {
+    while (e != q.end() && e->first != match) ++e;
+  }
+  if (e != q.end()) {
+    if (pid) wr32(base, pid, e->first);
+    if (pparam) wr32(base, pparam, e->second);
+    q.erase(e);
+    ctx.r3.u64 = 1;
+  }
+  if (q.empty()) set_signal_state(obj, 0);
+}
+
+// u32 XamShowSigninUI(u32 panes, u32 flags): the profile is already signed in.
+WOS_IMPORT(XamShowSigninUI) {
+  std::lock_guard<std::mutex> lock(g_k);
+  post_notification_locked(kXnSysUi, 1);
+  post_notification_locked(kXnSysUi, 0);
+  post_notification_locked(kXnSysSigninChanged, 1);
+  ctx.r3.u64 = 0;
+  (void)base;
 }
 
 // NtCreateSemaphore(HANDLE*, OBJECT_ATTRIBUTES*, s32 initial, s32 maximum)

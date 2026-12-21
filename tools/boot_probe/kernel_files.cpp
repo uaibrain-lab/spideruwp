@@ -271,7 +271,11 @@ std::uint32_t read_core(std::uint8_t* base, std::uint32_t handle, std::uint32_t 
   }
   std::fseek(f.fp, static_cast<long>(f.pos), SEEK_SET);
   auto& tr = g_trace[f.host];
-  if (tr.first.size() < 8) tr.first.emplace_back(f.pos, len);
+  static const std::size_t keep = [] {  // WOS_TRACE_READS=n keeps the first n reads per file
+    const char* v = std::getenv("WOS_TRACE_READS");
+    return v ? static_cast<std::size_t>(std::strtoul(v, nullptr, 10)) : std::size_t{8};
+  }();
+  if (tr.first.size() < keep) tr.first.emplace_back(f.pos, len);
   out.resize(len);
   const std::size_t got = std::fread(out.data(), 1, len, f.fp);
   out.resize(got);

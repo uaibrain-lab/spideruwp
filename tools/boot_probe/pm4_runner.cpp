@@ -164,11 +164,28 @@ void gpu_thread() {
   g_cp.yield_wait = [] {
     // A wait on memory the CPU has not written yet: give it up to ~2 s.
     thread_local unsigned spins = 0;
+    thread_local std::uint64_t wait_no = 0;
+    if (wait_no != g_cp.stats.waits) {  // a new wait starts a new budget
+      wait_no = g_cp.stats.waits;
+      spins = 0;
+    }
     std::this_thread::sleep_for(std::chrono::microseconds(100));
     if (++spins < 20000) return true;
     spins = 0;
     return false;
   };
+  if (std::getenv("WOS_GPU_WATCH")) {  // every 5 s: where the command processor is
+    std::thread([] {
+      for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        const auto& st = g_cp.stats;
+        std::fprintf(stderr, "[gpu-watch] swaps %llu draws %llu rptr %u wptr %u%s poll 0x%08X ref 0x%08X saw 0x%08X\n",
+                     static_cast<unsigned long long>(st.swaps), static_cast<unsigned long long>(st.draws),
+                     static_cast<unsigned>(g_rptr), static_cast<unsigned>(g_wptr), st.waiting ? " WAITING" : "", st.wait_poll, st.wait_ref,
+                     st.wait_value);
+      }
+    }).detach();
+  }
   for (;;) {
     std::uint32_t wptr;
     {

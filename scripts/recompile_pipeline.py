@@ -240,6 +240,104 @@ def guard_division(ppc: Path) -> int:
     return total
 
 
+VMX_EXT_HEADER = REPO / "tools" / "recomp_support" / "wos_vmx_ext.h"
+
+# Instructions XenonRecomp drops without emitting code (the comment with the
+# disassembly is followed directly by the next instruction's comment).
+def _dropped_op_code(mnemonic: str, ops: list):
+    v = lambda r: f"ctx.{r}"
+    base = mnemonic.rstrip(".")
+    record = mnemonic.endswith(".")
+    if base == "vrfip128" and len(ops) == 2:
+        return f"wos_vmx::vrfip128({v(ops[0])}, {v(ops[1])});"
+    if base in ("vcmpgtsw", "vcmpgtsh") and len(ops) == 3:
+        code = f"wos_vmx::{base}({v(ops[0])}, {v(ops[1])}, {v(ops[2])});"
+        if record:
+            code += f" wos_vmx::set_cr6(ctx.cr6, {v(ops[0])});"
+        return code
+    if base in ("vslh", "vsrh", "vsrah") and len(ops) == 3 and not record:
+        return f"wos_vmx::{base}({v(ops[0])}, {v(ops[1])}, {v(ops[2])});"
+    if base in ("vnor", "vnor128") and len(ops) == 3 and not record:
+        return f"wos_vmx::vnor({v(ops[0])}, {v(ops[1])}, {v(ops[2])});"
+    if base in ("vsel", "vsel128") and len(ops) == 4 and not record:
+        return f"wos_vmx::vsel({v(ops[0])}, {v(ops[1])}, {v(ops[2])}, {v(ops[3])});"
+    if base == "vspltish" and len(ops) == 2 and not record:
+        return f"wos_vmx::vspltish({v(ops[0])}, {int(ops[1], 0)});"
+    if base == "vcfpuxws128" and len(ops) == 3 and not record:
+        return f"wos_vmx::vcfpuxws({v(ops[0])}, {v(ops[1])}, {int(ops[2], 0)});"
+    if base == "frsqrte" and len(ops) == 2 and not record:
+        return f"{v(ops[0])}.f64 = 1.0 / std::sqrt({v(ops[1])}.f64);"
+    return None
+
+
+def fill_dropped_ops(text: str):
+    """Insert code after disassembly comments that XenonRecomp left empty.
+    Returns (text, {mnemonic: count})."""
+    import re
+    lines = text.split("\n")
+    out, counts = [], {}
+    comment = re.compile(r"^\t// ([a-z0-9.]+) (\S+)$")
+    for i, line in enumerate(lines):
+        out.append(line)
+        m = comment.match(line)
+        if not m:
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if not (nxt.startswith("\t// ") or nxt.startswith("loc_") or nxt == "}"):
+            continue
+        code = _dropped_op_code(m.group(1), m.group(2).split(","))
+        if code:
+            out.append("\t" + code)
+            counts[m.group(1)] = counts.get(m.group(1), 0) + 1
+    return "\n".join(out), counts
+
+
+def patch_vmx_traps(ppc: Path) -> dict:
+    """Replace the __builtin_debugtrap() XenonRecomp emits for instructions it
+    does not translate: vpkd3d128, vupkd3d128 and vrfip128 become calls into
+    tools/recomp_support/wos_vmx_ext.h (copied next to the generated code) and
+    blrl becomes an indirect call through LR. Also fills in instructions it
+    drops silently (vrfip128, vcmpgtsw., vsel128, ... see fill_dropped_ops).
+    Returns counts per instruction; traps for anything else are left alone
+    (and counted as "other")."""
+    import re
+    rules = [
+        ("vpkd3d128", re.compile(r"(\t// vpkd3d128 v(\d+),v(\d+),(\d+),(\d+),(\d+)\n(?:\t[^\n]*Flush[^\n]*\n)?)\t?__builtin_debugtrap\(\);"),
+         r"\1\twos_vmx::vpkd3d128(ctx.v\2, ctx.v\3, \4, \5, \6);"),
+        ("vupkd3d128", re.compile(r"(\t// vupkd3d128 v(\d+),v(\d+),(\d+)\n(?:\t[^\n]*Flush[^\n]*\n)?)\t?__builtin_debugtrap\(\);"),
+         r"\1\twos_vmx::vupkd3d128(ctx.v\2, ctx.v\3, \4);"),
+        ("vrfip128", re.compile(r"(\t// vrfip128 v(\d+),v(\d+)\n(?:\t[^\n]*Flush[^\n]*\n)?)\t?__builtin_debugtrap\(\);"),
+         r"\1\twos_vmx::vrfip128(ctx.v\2, ctx.v\3);"),
+        ("blrl", re.compile(r"(\t// blrl \n)\t?__builtin_debugtrap\(\);"),
+         r"\1\tPPC_CALL_INDIRECT_FUNC(uint32_t(ctx.lr));"),
+    ]
+    counts = {name: 0 for name, _, _ in rules}
+    counts["other"] = 0
+    include = '#include "wos_vmx_ext.h"\n'
+    for unit in sorted(ppc.glob("ppc_recomp.*.cpp")):
+        text = unit.read_text(encoding="utf-8", errors="replace")
+        changed = 0
+        for name, pattern, replacement in rules:
+            text, n = pattern.subn(replacement, text)
+            counts[name] += n
+            changed += n
+        counts["other"] += text.count("__builtin_debugtrap")
+        text, dropped = fill_dropped_ops(text)
+        for name, n in dropped.items():
+            counts["dropped " + name] = counts.get("dropped " + name, 0) + n
+            changed += n
+        if changed:
+            if include not in text:
+                lines = text.split("\n")
+                at = next((i + 1 for i, line in enumerate(lines) if line.startswith("#include")), 0)
+                lines.insert(at, include.rstrip("\n"))
+                text = "\n".join(lines)
+            unit.write_text(text, encoding="utf-8")
+    if any(v for k, v in counts.items() if k != "other"):
+        shutil.copyfile(VMX_EXT_HEADER, ppc / "wos_vmx_ext.h")
+    return counts
+
+
 def write_function_overrides(toml: Path, overrides: dict):
     """Append explicit function bounds to the generated TOML's [main] table
     (the only table wos_config_gen writes). Replaces an earlier block."""
@@ -336,6 +434,7 @@ def game(args) -> dict:
 
     narrowed = narrow_switch_index(ppc)
     guarded = guard_division(ppc)
+    vmx = patch_vmx_traps(ppc)
 
     summary = {
         "mode": "game", "title_id": meta["title_id"], "media_id": meta["media_id"],
@@ -344,6 +443,7 @@ def game(args) -> dict:
         "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
         "switch_bound_overrides": len(overrides), "switches_still_escaping": len(escapes),
         "switch_index_narrowed": narrowed, "divisions_guarded": guarded,
+        "vmx_traps_patched": vmx,
         "work": str(work), "compiled": False,
     }
     if args.compile_check:

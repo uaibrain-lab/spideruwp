@@ -174,6 +174,9 @@ Variáveis de ambiente do probe (rodando `wos_boot_probe <xex> [segundos] [orça
 - `WOS_DUMP_DIR` + `WOS_DUMP_FRAMES=200,600,...`: grava, por quadro listado (e no último),
   `frameNNNNN.txt` com as texturas usadas, um PNG por textura e `frameNNNNN_sheet.png`.
 - `WOS_TRACE_IMPORT=<nome>`: cadeia de chamadas do jogo nas primeiras chamadas a um import stubado.
+- `WOS_PRESS_BUTTONS="start@50,a@60"`: aperta botões do controle 0 por meio segundo nesses segundos.
+- `WOS_TRACE_READS=n`: guarda as n primeiras leituras de cada arquivo no relatório (padrão 8).
+- `WOS_GPU_WATCH=1`: a cada 5 s, quadros, draws, rptr/wptr e a espera em curso do processador de comandos.
 - `WOS_TRACE_OPEN=<trecho>` e `WOS_TRACE_ODD_OPENS=1`: cadeia de chamadas de aberturas de arquivo
   com esse trecho no nome ou com bytes não imprimíveis.
 

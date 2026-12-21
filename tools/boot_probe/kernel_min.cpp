@@ -7,6 +7,8 @@
 #include "kernel_common.h"
 
 #include <algorithm>
+#include <atomic>
+#include <vector>
 
 #include <chrono>
 #include <cstdio>
@@ -309,5 +311,90 @@ WOS_IMPORT(RtlMultiByteToUnicodeN) {
     base[out + 2 * i + 1] = base[in + i];
   }
   if (pout_len) wr32(base, pout_len, n * 2);
+  ctx.r3.u64 = 0;
+}
+
+// Controller. With no input the game sees a connected pad with nothing held.
+// WOS_PRESS_BUTTONS="start@30,a@35,a@40" presses a button for half a second
+// at each time (seconds since the first poll), so the probe can get past
+// "press START" and menu screens. Buttons: start, back, a, b, x, y, up, down,
+// left, right.
+namespace {
+struct Press {
+  double at;
+  std::uint16_t mask;
+};
+std::vector<Press> parse_presses() {
+  std::vector<Press> out;
+  const char* env = std::getenv("WOS_PRESS_BUTTONS");
+  if (!env) return out;
+  static const struct { const char* name; std::uint16_t mask; } kButtons[] = {
+      {"up", 0x0001}, {"down", 0x0002}, {"left", 0x0004}, {"right", 0x0008}, {"start", 0x0010},
+      {"back", 0x0020}, {"a", 0x1000}, {"b", 0x2000}, {"x", 0x4000}, {"y", 0x8000}};
+  std::string s(env);
+  std::size_t i = 0;
+  while (i < s.size()) {
+    std::size_t j = s.find(',', i);
+    if (j == std::string::npos) j = s.size();
+    const std::string item = s.substr(i, j - i);
+    const std::size_t at = item.find('@');
+    if (at != std::string::npos) {
+      const std::string name = item.substr(0, at);
+      for (const auto& b : kButtons)
+        if (name == b.name) out.push_back({std::atof(item.c_str() + at + 1), b.mask});
+    }
+    i = j + 1;
+  }
+  return out;
+}
+std::uint16_t buttons_now() {
+  static const std::vector<Press> presses = parse_presses();
+  static const auto start = std::chrono::steady_clock::now();
+  const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  std::uint16_t mask = 0;
+  for (const Press& p : presses)
+    if (t >= p.at && t < p.at + 0.5) mask |= p.mask;
+  return mask;
+}
+std::atomic<std::uint32_t> g_input_packet{0};
+}  // namespace
+
+// u32 XamInputGetState(u32 user, u32 flags, XINPUT_STATE* state)
+WOS_IMPORT(XamInputGetState) {
+  const std::uint32_t user = ctx.r3.u32, state = ctx.r5.u32;
+  if (user != 0 && user != 0xFF) {
+    ctx.r3.u64 = 1167;  // ERROR_DEVICE_NOT_CONNECTED
+    return;
+  }
+  if (state) {
+    const std::uint16_t b = buttons_now();
+    static std::uint16_t last = 0;
+    if (b != last) {
+      last = b;
+      g_input_packet.fetch_add(1);
+      if (b) std::fprintf(stderr, "[input] buttons 0x%04X\n", b);
+    }
+    wr32(base, state, g_input_packet.load());
+    base[state + 4] = static_cast<std::uint8_t>(b >> 8);
+    base[state + 5] = static_cast<std::uint8_t>(b);
+    for (std::uint32_t o = 6; o < 16; ++o) base[state + o] = 0;
+  }
+  ctx.r3.u64 = 0;
+}
+
+// u32 XamInputGetCapabilities(u32 user, u32 flags, XINPUT_CAPABILITIES* caps)
+WOS_IMPORT(XamInputGetCapabilities) {
+  const std::uint32_t user = ctx.r3.u32, caps = ctx.r5.u32;
+  if (user != 0 && user != 0xFF) {
+    ctx.r3.u64 = 1167;
+    return;
+  }
+  if (caps) {
+    for (std::uint32_t o = 0; o < 20; ++o) base[caps + o] = 0;
+    base[caps] = 1;      // XINPUT_DEVTYPE_GAMEPAD
+    base[caps + 1] = 1;  // XINPUT_DEVSUBTYPE_GAMEPAD
+    base[caps + 4] = 0xFF;  // every button reported
+    base[caps + 5] = 0xFF;
+  }
   ctx.r3.u64 = 0;
 }

@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+// Profile and XMA imports for the boot probe. The probe plays a console with
+// one local (offline) profile signed in on controller 0 and no saved title
+// settings, which is what a fresh console with a new profile shows a game.
+// XMA contexts are plain zeroed blocks: nothing decodes audio. Written from
+// public descriptions of the Xbox 360 interfaces; no Microsoft or game code.
+#include "kernel_common.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+using namespace wos_kernel;
+
+namespace {
+constexpr std::uint32_t kErrorSuccess = 0, kErrorInsufficientBuffer = 122, kErrorIoPending = 997;
+constexpr std::uint32_t kErrorNoSuchUser = 0x525;
+constexpr std::uint64_t kOfflineXuid = 0xE000000000000001ull;  // offline XUIDs start with 0xE
+constexpr std::uint32_t kSettingSize = 40;  // XUSER_PROFILE_SETTING
+
+// Arguments past the eighth are on the caller's stack.
+std::uint32_t stack_arg(const std::uint8_t* base, const PPCContext& ctx, unsigned index) {
+  return rd32(base, ctx.r1.u32 + 0x54 + (index - 8) * 8);
+}
+
+// Fills an XOVERLAPPED as completed with `result` and signals its event.
+void complete_overlapped(std::uint8_t* base, std::uint32_t ov, std::uint32_t result, std::uint32_t length) {
+  wr32(base, ov + 0, result);
+  wr32(base, ov + 4, length);
+  if (const std::uint32_t event = rd32(base, ov + 12)) wos_kernel_signal_handle(event);
+}
+}  // namespace
+
+// u32 XamUserGetSigninState(u32 user): 1 = signed in locally.
+WOS_IMPORT(XamUserGetSigninState) {
+  (void)base;
+  ctx.r3.u64 = ctx.r3.u32 == 0 ? 1 : 0;
+}
+
+// u32 XamUserGetXUID(u32 user, u32 type_mask, u64* xuid)
+WOS_IMPORT(XamUserGetXUID) {
+  if (ctx.r3.u32 != 0) {
+    ctx.r3.u64 = kErrorNoSuchUser;
+    return;
+  }
+  if (ctx.r5.u32) wr64(base, ctx.r5.u32, kOfflineXuid);
+  ctx.r3.u64 = kErrorSuccess;
+}
+
+// u32 XamUserGetName(u32 user, char* buffer, u32 length)
+WOS_IMPORT(XamUserGetName) {
+  const std::uint32_t buf = ctx.r4.u32, len = ctx.r5.u32;
+  if (ctx.r3.u32 != 0) {
+    ctx.r3.u64 = kErrorNoSuchUser;
+    return;
+  }
+  static const char kName[] = "Player";
+  if (buf && len) {
+    const std::uint32_t n = std::min<std::uint32_t>(len - 1, sizeof kName - 1);
+    std::memcpy(base + buf, kName, n);
+    base[buf + n] = 0;
+  }
+  ctx.r3.u64 = kErrorSuccess;
+}
+
+// u32 XamUserReadProfileSettings(u32 title, u32 user, u32 xuid_count, u64* xuids,
+//     u32 setting_count, u32* setting_ids, u32* buffer_size, void* buffer,
+//     XOVERLAPPED* overlapped). Every setting comes back with no stored value.
+WOS_IMPORT(XamUserReadProfileSettings) {
+  const std::uint32_t xuid_count = ctx.r5.u32, count = ctx.r7.u32, ids = ctx.r8.u32;
+  const std::uint32_t psize = ctx.r9.u32, buf = ctx.r10.u32;
+  const std::uint32_t ov = stack_arg(base, ctx, 8);
+  const std::uint32_t users = xuid_count ? xuid_count : 1;
+  const std::uint32_t needed = 8 + users * count * kSettingSize;
+  if (!psize) {
+    ctx.r3.u64 = 87;  // ERROR_INVALID_PARAMETER
+    return;
+  }
+  if (!buf || rd32(base, psize) < needed) {
+    wr32(base, psize, needed);
+    ctx.r3.u64 = kErrorInsufficientBuffer;
+    return;
+  }
+  const std::uint32_t settings = buf + 8;
+  wr32(base, buf, users * count);
+  wr32(base, buf + 4, settings);
+  for (std::uint32_t u = 0; u < users; ++u) {
+    for (std::uint32_t i = 0; i < count; ++i) {
+      const std::uint32_t id = rd32(base, ids + i * 4);
+      const std::uint32_t s = settings + (u * count + i) * kSettingSize;
+      std::memset(base + s, 0, kSettingSize);
+      const std::uint8_t type = static_cast<std::uint8_t>((id >> 28) & 0xF);
+      wr32(base, s + 0, type == 6 ? 0 : 1);  // binary blobs: not set; others: default
+      if (xuid_count) wr64(base, s + 8, rd64(base, ctx.r6.u32 + u * 8));
+      else wr32(base, s + 8, ctx.r4.u32);
+      wr32(base, s + 16, id);
+      base[s + 24] = type;
+    }
+  }
+  if (ov) {
+    complete_overlapped(base, ov, kErrorSuccess, 0);
+    ctx.r3.u64 = kErrorIoPending;
+    return;
+  }
+  ctx.r3.u64 = kErrorSuccess;
+}
+
+// u32 XMACreateContext(u32* context): a zeroed hardware context block.
+WOS_IMPORT(XMACreateContext) {
+  const std::uint32_t out = ctx.r3.u32;
+  const std::uint32_t c = guest_alloc(64u, 64u);
+  if (!c || !out) {
+    ctx.r3.u64 = 0x8007000Eu;  // E_OUTOFMEMORY
+    return;
+  }
+  std::memset(base + c, 0, 64);
+  wr32(base, out, c);
+  ctx.r3.u64 = 0;
+}
+
+// void XMAReleaseContext(u32 context)
+WOS_IMPORT(XMAReleaseContext) {
+  (void)base;
+  ctx.r3.u64 = 0;
+}
