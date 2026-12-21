@@ -5,12 +5,14 @@
 #include "kernel_common.h"
 #include "pm4.h"
 #include "wcap.h"
+#include "wos_frames.h"
 #include "xenos_texture.h"
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -73,6 +75,11 @@ void dump_init() {
 }
 
 void read_gpu(std::uint32_t gpu, std::uint8_t* dst, std::uint32_t n) {
+  // Physical memory is one run in the guest space (wos_gpu_virt is linear below 512 MB).
+  if (std::uint64_t(gpu) + n <= 0x20000000ull) {
+    std::memcpy(dst, g_base + wos_gpu_virt(gpu), n);
+    return;
+  }
   for (std::uint32_t i = 0; i < n; ++i) dst[i] = g_base[wos_gpu_virt(gpu + i)];
 }
 
@@ -88,6 +95,9 @@ bool g_cap_done = false, g_cap_init = false;
 // Live mode: WOS_LIVE_DIR=dir records a frame every WOS_LIVE_EVERY seconds (default
 // 10) as dir/live_<frame>.wcap, for tools/render/wos_live.py to draw while the
 // game runs. It skips a frame while 2 recorded frames still wait to be drawn.
+WosFrameSink g_sink;
+std::mutex g_sink_lock;
+bool g_sink_set = false;
 std::string g_live_dir;
 double g_live_every = 10;
 std::chrono::steady_clock::time_point g_gpu_start = std::chrono::steady_clock::now();
@@ -111,8 +121,13 @@ void cap_init() {
   if (g_cap_path.empty() && g_live_dir.empty()) g_cap_done = true;
 }
 
-std::vector<std::uint8_t> cap_read(std::uint32_t gpu, std::uint32_t bytes) {
+// Blocks already recorded in this frame, by address and size: a texture or
+// buffer is read once per frame (not per draw).
+std::set<std::pair<std::uint32_t, std::uint32_t>> g_cap_seen;
+
+std::vector<std::uint8_t> cap_read(std::uint32_t gpu, std::uint32_t bytes, bool once = true) {
   std::vector<std::uint8_t> v;
+  if (once && !g_cap_seen.insert({gpu, bytes}).second) return v;
   if (!gpu || !bytes || bytes > kCapBlockLimit || g_cap.mem_bytes() + bytes > kCapTotalLimit) return v;
   if ((gpu & 0x1FFFFFFFu) + std::uint64_t(bytes) > 0x20000000ull) return v;  // past 512 MB
   v.resize(bytes);
@@ -126,7 +141,7 @@ void cap_shader(int type) {
   g_cap_serial[type] = b.serial;
   std::vector<std::uint8_t> code;
   if (b.address) {
-    code = cap_read(b.address, b.dwords * 4);
+    code = cap_read(b.address, b.dwords * 4, false);
   } else {
     for (std::uint32_t w : b.inline_code)
       for (int k = 3; k >= 0; --k) code.push_back(std::uint8_t(w >> (8 * k)));
@@ -137,7 +152,10 @@ void cap_shader(int type) {
 void cap_draw() {
   // Register changes since the previous draw.
   std::vector<std::pair<std::uint32_t, std::uint32_t>> changed;
-  for (std::uint32_t r = 0; r < wcap::kRegCount; ++r)
+  static std::vector<std::uint32_t> written;
+  g_cp.take_dirty(written);
+  std::sort(written.begin(), written.end());
+  for (std::uint32_t r : written)
     if (g_cp.regs[r] != g_cap_prev[r]) {
       changed.emplace_back(r, g_cp.regs[r]);
       g_cap_prev[r] = g_cp.regs[r];
@@ -180,7 +198,35 @@ void cap_draw() {
   g_cap.draw(call, changed);
 }
 
+// A host's sink (wos_frames.h): every frame it wants, recorded in memory.
+void cap_swap_sink(unsigned index, std::uint32_t front) {
+  WosFrameSink sink;
+  {
+    std::lock_guard<std::mutex> lock(g_sink_lock);
+    sink = g_sink;
+  }
+  if (g_cap.is_open()) {
+    g_cap.close();
+    if (sink.frame) sink.frame(g_cap.take());
+  }
+  if (!sink.want || !sink.want()) return;
+  g_cap.open_memory(index + 1, front);
+  g_cap.regs(g_cp.regs.data());
+  g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
+  g_cap_seen.clear();
+  {
+    std::vector<std::uint32_t> drop;
+    g_cp.take_dirty(drop);
+    g_cp.track_dirty = true;
+  }
+  g_cap_serial[0] = g_cap_serial[1] = ~0ull;
+}
+
 void cap_swap(unsigned index, std::uint32_t front) {
+  if (g_sink_set) {
+    cap_swap_sink(index, front);
+    return;
+  }
   cap_init();
   if (g_cap_done) return;
   const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count();
@@ -222,6 +268,12 @@ void cap_swap(unsigned index, std::uint32_t front) {
   }
   g_cap.regs(g_cp.regs.data());
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
+  g_cap_seen.clear();
+  {
+    std::vector<std::uint32_t> drop;
+    g_cp.take_dirty(drop);
+    g_cp.track_dirty = true;
+  }
   g_cap_serial[0] = g_cap_serial[1] = ~0ull;
   std::fprintf(stderr, "[capture] recording frame %u\n", index + 1);
 }
@@ -461,6 +513,12 @@ void wos_pm4_kick(unsigned wptr) {
 }
 
 void wos_pm4_set_base(unsigned char* base) { g_base = base; }
+
+void wos_set_frame_sink(WosFrameSink sink) {
+  std::lock_guard<std::mutex> lock(g_sink_lock);
+  g_sink = std::move(sink);
+  g_sink_set = bool(g_sink.frame);
+}
 
 // CPU-side register access through MMIO. Writes take the CP's side effects
 // (scratch mirror); the register file is shared with the GPU thread.

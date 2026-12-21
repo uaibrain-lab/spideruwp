@@ -50,23 +50,24 @@ class Writer {
  public:
   bool open(const std::string& path, std::uint32_t frame, std::uint32_t front) {
     close();
-    shaders_.clear();  // a writer can record one frame after another
-    blocks_.clear();
-    mem_bytes_ = 0;
-    draws_ = 0;
     f_ = std::fopen(path.c_str(), "wb");
     if (!f_) return false;
-    std::fwrite("WCAP", 1, 4, f_);
-    u32(1);
-    u32(frame);
-    u32(front);
+    start(frame, front);
     return true;
   }
-  bool is_open() const { return f_ != nullptr; }
+  // Records into memory instead of a file; close() then take() hands the bytes over.
+  void open_memory(std::uint32_t frame, std::uint32_t front) {
+    close();
+    in_memory_ = true;
+    buf_.clear();
+    start(frame, front);
+  }
+  bool is_open() const { return f_ != nullptr || in_memory_; }
+  std::vector<std::uint8_t> take() { return std::move(buf_); }
 
   void regs(const std::uint32_t* r) {
     head(kRegs, kRegCount * 4);
-    std::fwrite(r, 4, kRegCount, f_);
+    put(r, 4 * kRegCount);
   }
 
   // Returns the id of this microcode, writing it once per distinct content.
@@ -81,7 +82,7 @@ class Writer {
     u32(type);
     u32(address);
     u32(std::uint32_t(be_code.size() / 4));
-    std::fwrite(be_code.data(), 1, be_code.size(), f_);
+    put(be_code.data(), be_code.size());
     return id;
   }
 
@@ -93,7 +94,7 @@ class Writer {
     head(kMem, 8 + std::uint32_t(bytes.size()));
     u32(address);
     u32(std::uint32_t(bytes.size()));
-    std::fwrite(bytes.data(), 1, bytes.size(), f_);
+    put(bytes.data(), bytes.size());
     mem_bytes_ += bytes.size();
   }
 
@@ -109,10 +110,11 @@ class Writer {
   }
 
   void close() {
-    if (!f_) return;
+    if (!is_open()) return;
     head(kEnd, 0);
-    std::fclose(f_);
+    if (f_) std::fclose(f_);
     f_ = nullptr;
+    in_memory_ = false;
   }
   ~Writer() { close(); }
 
@@ -121,12 +123,32 @@ class Writer {
   std::size_t shaders() const { return shaders_.size(); }
 
  private:
-  void u32(std::uint32_t v) { std::fwrite(&v, 4, 1, f_); }
+  void start(std::uint32_t frame, std::uint32_t front) {
+    shaders_.clear();  // a writer can record one frame after another
+    blocks_.clear();
+    mem_bytes_ = 0;
+    draws_ = 0;
+    put("WCAP", 4);
+    u32(1);
+    u32(frame);
+    u32(front);
+  }
+  void put(const void* p, std::size_t n) {
+    if (f_) {
+      std::fwrite(p, 1, n, f_);
+    } else {
+      const auto* b = static_cast<const std::uint8_t*>(p);
+      buf_.insert(buf_.end(), b, b + n);
+    }
+  }
+  void u32(std::uint32_t v) { put(&v, 4); }
   void head(std::uint32_t t, std::uint32_t n) {
     u32(t);
     u32(n);
   }
   std::FILE* f_ = nullptr;
+  bool in_memory_ = false;
+  std::vector<std::uint8_t> buf_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint64_t>, std::uint32_t> shaders_;
   std::set<std::tuple<std::uint32_t, std::uint32_t, std::uint64_t>> blocks_;
   std::uint64_t mem_bytes_ = 0;

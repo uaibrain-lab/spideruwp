@@ -3,6 +3,8 @@
 #define _CRT_SECURE_NO_WARNINGS  // std::fopen in wcap.h (MSVC)
 #include "wcap.h"
 
+#include "../render/replay_common.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -18,11 +20,27 @@ int main() {
   const char* path = "wcap_test.wcap";
   std::vector<std::uint32_t> regs(wcap::kRegCount, 0);
   regs[0x2180] = 0x00100000u;
+  const std::vector<std::uint8_t> code = {0x00, 0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13};
+  auto record = [&](wcap::Writer& w) {
+    w.regs(regs.data());
+    w.shader(0, 0x4000u, code);
+    w.shader(1, 0x5000u, code);
+    w.memory(0x8000u, std::vector<std::uint8_t>(64, 0xAB));
+    const std::uint32_t call[8] = {0x01000004u, 0x8000u, 4u, 0, 0, 1, 0, 0};
+    w.draw(call, {{0x2181u, 0x300u}});
+  };
+  std::vector<std::uint8_t> in_memory;
+  {
+    wcap::Writer w;
+    w.open_memory(7, 0x1000u);
+    record(w);
+    w.close();
+    in_memory = w.take();
+  }
   {
     wcap::Writer w;
     check(w.open(path, 7, 0x1000u), "open");
     w.regs(regs.data());
-    const std::vector<std::uint8_t> code = {0x00, 0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13};
     check(w.shader(0, 0x4000u, code) == 0, "first shader id");
     check(w.shader(0, 0x4000u, code) == 0, "same shader reuses its id");
     check(w.shader(1, 0x5000u, code) == 1, "second shader id");
@@ -60,6 +78,20 @@ int main() {
   const std::vector<std::uint32_t> want = {wcap::kRegs, wcap::kShader, wcap::kShader, wcap::kMem, wcap::kDraw,
                                            wcap::kEnd};
   check(tags == want, "chunk order");
+  check(in_memory == d, "recording to memory gives the same bytes as to a file");
+  // The replay side reads it back.
+  wos_replay::Capture cap;
+  check(wos_replay::parse_capture(in_memory, cap, false), "parse");
+  check(cap.frame == 7 && cap.front == 0x1000u && cap.regs0[0x2180] == 0x00100000u, "parsed header and registers");
+  check(cap.shaders.size() == 2 && cap.shaders[1].type == 1 && cap.shaders[1].address == 0x5000u &&
+            cap.shaders[1].code == code,
+        "parsed shaders");
+  check(cap.blocks.size() == 1 && cap.blocks[0].address == 0x8000u && cap.blocks[0].size == 64 &&
+            cap.bytes[cap.blocks[0].at] == 0xAB,
+        "parsed memory block");
+  check(cap.draws.size() == 1 && cap.draws[0].ps == 1 && cap.draws[0].changes.size() == 1 &&
+            cap.draws[0].changes[0].second == 0x300u,
+        "parsed draw");
   std::puts("WCAP_OK");
   return 0;
 }

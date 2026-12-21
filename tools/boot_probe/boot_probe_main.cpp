@@ -11,6 +11,7 @@
 #include "ppc_recomp_shared.h"
 #include "guest_memory.h"
 #include "wos_import_log.h"
+#include "wos_frames.h"
 
 #include <file.h>
 #include <image.h>
@@ -27,6 +28,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 #endif
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -394,6 +396,31 @@ int main(int argc, char** argv) {
   // enableFlushMode() write MXCSR with every FP exception unmasked (SIGFPE).
   ctx.fpscr.loadFromHost();
   wos_shader_dump_start(g_base);
+  // WOS_SINK_TEST=1: record every frame in memory as a drawing host would, and
+  // report how many and how big (the cost of handing frames over).
+  if (std::getenv("WOS_SINK_TEST")) {
+    struct Count {
+      std::atomic<unsigned> frames{0};
+      std::uint64_t bytes = 0;
+      std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
+    };
+    static Count count;
+    WosFrameSink sink;
+    sink.want = [] { return true; };
+    sink.frame = [](std::vector<std::uint8_t>&& f) {
+      count.bytes += f.size();
+      const unsigned n = ++count.frames;
+      const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - count.since).count();
+      if (s >= 5.0) {
+        std::fprintf(stderr, "[sink] %u frames in %.1f s (%.1f per second), %.1f MB each\n", n, s, n / s,
+                     count.bytes / 1048576.0 / n);
+        count.frames = 0;
+        count.bytes = 0;
+        count.since = std::chrono::steady_clock::now();
+      }
+    };
+    wos_set_frame_sink(std::move(sink));
+  }
 #if defined(_WIN32)
   start_time_limit(timeout);
   _xstart(ctx, g_base);

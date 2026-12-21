@@ -13,6 +13,8 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 namespace wos_pm4 {
@@ -95,6 +97,19 @@ class Machine {
   std::function<void(std::uint32_t)> on_swap;                // front buffer GPU address
 
   std::array<std::uint32_t, 0x10000> regs{};
+  // Registers written since take_dirty() (only while track_dirty is set): the
+  // frame recorder diffs these instead of the whole register file per draw.
+  // CPU threads write registers too (MMIO), hence the lock.
+  bool track_dirty = false;
+  std::unique_ptr<std::mutex> dirty_lock = std::make_unique<std::mutex>();
+  std::vector<std::uint32_t> dirty;
+  std::array<std::uint8_t, 0x10000> dirty_flag{};
+  void take_dirty(std::vector<std::uint32_t>& out) {
+    out.clear();
+    std::lock_guard<std::mutex> lock(*dirty_lock);
+    out.swap(dirty);
+    for (std::uint32_t r : out) dirty_flag[r] = 0;
+  }
   Stats stats;
 
   // Shader microcode bound by the last IM_LOAD / IM_LOAD_IMMEDIATE of each type
@@ -185,6 +200,13 @@ class Machine {
   void write_reg(std::uint32_t reg, std::uint32_t value) {
     reg &= 0xFFFFu;
     regs[reg] = value;
+    if (track_dirty) {
+      std::lock_guard<std::mutex> lock(*dirty_lock);
+      if (!dirty_flag[reg]) {
+        dirty_flag[reg] = 1;
+        dirty.push_back(reg);
+      }
+    }
     if (reg >= kScratchReg0 && reg < kScratchReg0 + 8) {
       const std::uint32_t index = reg - kScratchReg0;
       if ((regs[kScratchUmsk] >> index) & 1u) {

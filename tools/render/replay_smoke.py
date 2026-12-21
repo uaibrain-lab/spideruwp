@@ -72,7 +72,7 @@ def capture(path):
     out += b'REGS' + struct.pack('<I', len(body)) + body
     for sid, (stype, kind) in enumerate(((0, 'vs'), (1, 'ps'))):
         code = CODE[kind]
-        sh = struct.pack('<4I', 0, stype, 0x1000 * (sid + 1), len(code) // 4) + code
+        sh = struct.pack('<4I', sid, stype, 0x1000 * (sid + 1), len(code) // 4) + code
         out += b'SHDR' + struct.pack('<I', len(sh)) + sh
 
     def draw(initiator, changes):
