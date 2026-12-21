@@ -10,8 +10,8 @@
 
 #include <algorithm>
 
-#include <dirent.h>
-#include <sys/stat.h>
+#include <filesystem>
+#include <system_error>
 
 #include <cctype>
 #include <cstdio>
@@ -24,6 +24,26 @@
 using namespace wos_kernel;
 
 namespace {
+
+// Host file system helpers (std::filesystem, so the same code runs on Windows).
+bool same_name(const std::string& a, const std::string& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i)
+    if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+  return true;
+}
+struct HostStat {
+  bool directory = false;
+  std::uint64_t size = 0;
+};
+bool host_stat(const std::string& path, HostStat* st) {
+  std::error_code ec;
+  const auto status = std::filesystem::status(path, ec);
+  if (ec || !std::filesystem::exists(status)) return false;
+  st->directory = std::filesystem::is_directory(status);
+  st->size = st->directory ? 0 : std::uint64_t(std::filesystem::file_size(path, ec));
+  return !ec;
+}
 
 struct OpenFile {
   FILE* fp = nullptr;      // null for directories
@@ -89,16 +109,15 @@ bool resolve(const std::string& guest, std::string* host) {
     i = j == std::string::npos ? p.size() + 1 : j + 1;
     if (part.empty() || part == ".") continue;
     if (part == "..") return false;
-    DIR* d = opendir(cur.c_str());
-    if (!d) return false;
     std::string match;
-    while (dirent* e = readdir(d)) {
-      if (strcasecmp(e->d_name, part.c_str()) == 0) {
-        match = e->d_name;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(cur, ec)) {
+      const std::string name = e.path().filename().string();
+      if (same_name(name, part)) {
+        match = name;
         break;
       }
     }
-    closedir(d);
     if (match.empty()) return false;
     cur += "/" + match;
   }
@@ -182,13 +201,13 @@ std::uint32_t open_path(std::uint8_t* base, std::uint32_t phandle, std::uint32_t
     io_status(base, piosb, kStatusObjectNameNotFound, 0);
     return kStatusObjectNameNotFound;
   }
-  struct stat st {};
-  if (stat(host.c_str(), &st) != 0) return kStatusObjectNameNotFound;
+  HostStat st;
+  if (!host_stat(host, &st)) return kStatusObjectNameNotFound;
   OpenFile f;
   f.guest = guest;
   f.host = host;
-  f.directory = S_ISDIR(st.st_mode);
-  f.size = static_cast<std::uint64_t>(st.st_size);
+  f.directory = st.directory;
+  f.size = st.size;
   if (!f.directory) {
     f.fp = std::fopen(host.c_str(), "rb");  // read only: never writes game data
     if (!f.fp) return kStatusObjectNameNotFound;
@@ -387,8 +406,8 @@ WOS_IMPORT(NtSetInformationFile) {
 WOS_IMPORT(NtQueryFullAttributesFile) {
   const std::string guest = object_name(base, ctx.r3.u32);
   std::string host;
-  struct stat st {};
-  const bool found = resolve(guest, &host) && stat(host.c_str(), &st) == 0;
+  HostStat st;
+  const bool found = resolve(guest, &host) && host_stat(host, &st);
   note_path(guest, found);
   if (!found) {
     ctx.r3.u64 = kStatusObjectNameNotFound;
@@ -396,8 +415,8 @@ WOS_IMPORT(NtQueryFullAttributesFile) {
   }
   const std::uint32_t info = ctx.r4.u32;
   for (std::uint32_t o = 0; o < 32; o += 8) wr64(base, info + o, 0);
-  wr64(base, info + 32, (static_cast<std::uint64_t>(st.st_size) + 0xFFF) & ~0xFFFull);
-  wr64(base, info + 40, static_cast<std::uint64_t>(st.st_size));
-  wr32(base, info + 48, S_ISDIR(st.st_mode) ? 0x10 : 0x80);
+  wr64(base, info + 32, (st.size + 0xFFF) & ~0xFFFull);
+  wr64(base, info + 40, st.size);
+  wr32(base, info + 48, st.directory ? 0x10 : 0x80);
   ctx.r3.u64 = kStatusSuccess;
 }

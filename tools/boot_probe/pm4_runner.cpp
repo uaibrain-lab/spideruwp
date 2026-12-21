@@ -13,7 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
-#include <dirent.h>
+#include <filesystem>
+#include <system_error>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -203,13 +204,9 @@ void cap_swap(unsigned index, std::uint32_t front) {
   if (!start) return;
   if (!g_live_dir.empty()) {
     unsigned waiting = 0;
-    if (DIR* dir = opendir(g_live_dir.c_str())) {
-      while (dirent* e = readdir(dir)) {
-        const std::string n = e->d_name;
-        if (n.size() > 5 && n.compare(n.size() - 5, 5, ".wcap") == 0) ++waiting;
-      }
-      closedir(dir);
-    }
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(g_live_dir, ec))
+      if (e.path().extension() == ".wcap") ++waiting;
     if (waiting >= 2) {  // the drawing side is behind: try again later
       g_cap_after = elapsed + 1;
       return;
