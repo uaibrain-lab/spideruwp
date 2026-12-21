@@ -24,81 +24,17 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
-#include <d3d12.h>
-#include <dxgi1_6.h>
-#include <wrl/client.h>
+#include "wos_play_common.h"
+
 #include <xinput.h>
 
-#include "../boot_probe/wos_frames.h"
-#include "../boot_probe/xenos_texture.h"
-#include "../render/wos_d3d12_renderer.h"
-
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <functional>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <thread>
-#include <vector>
-
-using Microsoft::WRL::ComPtr;
+using namespace wos_play;
 
 #if !defined(WOS_PLAY_NO_GAME)
 int wos_probe_main(int argc, char** argv);
 #endif
 
 namespace {
-
-// ---- Frames from the game ----------------------------------------------------------------
-// One frame waits at a time; while one waits or is being drawn the game's
-// frames go by unrecorded (want() says no), so the game never waits for us.
-struct FrameQueue {
-  std::mutex lock;
-  std::condition_variable ready;
-  std::vector<std::uint8_t> frame;
-  bool has_frame = false, busy = false, closing = false;
-  std::atomic<unsigned> handed{0}, drawn{0};
-
-  bool want() {
-    std::lock_guard<std::mutex> g(lock);
-    return !has_frame && !busy && !closing;
-  }
-  void put(std::vector<std::uint8_t>&& f) {
-    {
-      std::lock_guard<std::mutex> g(lock);
-      frame = std::move(f);
-      has_frame = true;
-    }
-    ++handed;
-    ready.notify_one();
-  }
-  bool take(std::vector<std::uint8_t>& out) {
-    std::unique_lock<std::mutex> g(lock);
-    ready.wait(g, [&] { return has_frame || closing; });
-    if (closing) return false;
-    out.swap(frame);
-    has_frame = false;
-    busy = true;
-    return true;
-  }
-  void done() {
-    std::lock_guard<std::mutex> g(lock);
-    busy = false;
-  }
-  void close() {
-    {
-      std::lock_guard<std::mutex> g(lock);
-      closing = true;
-    }
-    ready.notify_all();
-  }
-};
 
 FrameQueue g_frames;
 HWND g_window = nullptr;
@@ -166,114 +102,38 @@ bool read_pad(WosPad& pad) {
 #endif
 
 // ---- Drawing --------------------------------------------------------------------------------
-struct Window {
-  ComPtr<IDXGISwapChain3> chain;
-  UINT width = 1280, height = 720;
-};
-
-bool make_swap_chain(wos_render::D3D12Renderer& r, Window& w) {
-  ComPtr<IDXGIFactory4> factory;
-  if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return false;
-  DXGI_SWAP_CHAIN_DESC1 sd{};
-  sd.Width = w.width;
-  sd.Height = w.height;
-  sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-  sd.SampleDesc.Count = 1;
-  sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-  sd.BufferCount = 2;
-  sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-  ComPtr<IDXGISwapChain1> chain;
-  if (FAILED(factory->CreateSwapChainForHwnd(r.queue(), g_window, &sd, nullptr, nullptr, &chain))) return false;
-  factory->MakeWindowAssociation(g_window, DXGI_MWA_NO_ALT_ENTER);
-  return SUCCEEDED(chain.As(&w.chain));
+SwapTarget window_target() {
+  SwapTarget t;
+  t.create = [](IDXGIFactory4* factory, ID3D12CommandQueue* queue, UINT w, UINT h) {
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Width = w;
+    sd.Height = h;
+    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    ComPtr<IDXGISwapChain1> chain;
+    if (!g_window || FAILED(factory->CreateSwapChainForHwnd(queue, g_window, &sd, nullptr, nullptr, &chain)))
+      return ComPtr<IDXGISwapChain1>();
+    factory->MakeWindowAssociation(g_window, DXGI_MWA_NO_ALT_ENTER);
+    return chain;
+  };
+  t.size = [](UINT& w, UINT& h) {
+    RECT rc{};
+    if (!g_window || !GetClientRect(g_window, &rc)) return;
+    w = UINT(std::max<LONG>(1, rc.right - rc.left));
+    h = UINT(std::max<LONG>(1, rc.bottom - rc.top));
+  };
+  t.title = [](const wchar_t* text) {
+    if (g_window) SetWindowTextW(g_window, text);
+  };
+  return t;
 }
-
-void resize_if_needed(Window& w) {
-  RECT rc{};
-  GetClientRect(g_window, &rc);
-  const UINT cw = UINT(std::max<LONG>(1, rc.right - rc.left)), ch = UINT(std::max<LONG>(1, rc.bottom - rc.top));
-  if (cw == w.width && ch == w.height) return;
-  // present() waits for the GPU, so no buffer is in use here.
-  if (SUCCEEDED(w.chain->ResizeBuffers(0, cw, ch, DXGI_FORMAT_UNKNOWN, 0))) {
-    w.width = cw;
-    w.height = ch;
-  }
-}
-
-void set_title(const wchar_t* text) {
-  if (g_window) SetWindowTextW(g_window, text);
-}
-
-struct RenderOptions {
-  std::string shader_dir;
-  bool cache = true, warp = false, window = true;
-  unsigned stop_after = 0;  // test: frames to draw, then stop
-  std::string png;          // test: last picture
-};
 
 int render_thread(const RenderOptions& o) {
-  std::unique_ptr<wos_render::ShaderSource> shaders;
-  if (o.cache) shaders = std::make_unique<wos_render::ShaderCache>(o.shader_dir);
-  else shaders = std::make_unique<wos_render::ShaderDirectory>(o.shader_dir);
-  wos_render::D3D12Renderer renderer(*shaders, o.warp);
-#if !defined(WOS_PLAY_NO_GAME)
-  wos_frames_resend_all();  // a new renderer has none of the game's memory yet
-#endif
-  Window w;
-  const bool windowed = o.window && g_window && make_swap_chain(renderer, w);
-  if (o.window && !windowed) std::fprintf(stderr, "[play] no swap chain; drawing offscreen\n");
-  std::vector<std::uint8_t> bytes;
-  wos_replay::Capture cap;
-  unsigned drawn = 0;
-  auto since = std::chrono::steady_clock::now();
-  unsigned since_drawn = 0;
-  int rc = 0;
-  while (g_frames.take(bytes)) {
-    const bool ok = wos_replay::parse_capture(std::move(bytes), cap, false);
-    if (ok) {
-      const std::uint8_t* live = nullptr;
-#if !defined(WOS_PLAY_NO_GAME)
-      live = wos_guest_physical();
-#endif
-      renderer.frame(cap, 1, ~std::size_t(0), live);
-      if (windowed) {
-        resize_if_needed(w);
-        ComPtr<ID3D12Resource> buffer;
-        if (SUCCEEDED(w.chain->GetBuffer(w.chain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&buffer)))) {
-          renderer.present(buffer.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_STATE_PRESENT);
-          w.chain->Present(0, 0);
-        }
-      }
-      ++drawn;
-      ++since_drawn;
-    }
-    bytes.clear();
-    g_frames.done();
-    ++g_frames.drawn;
-    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
-    if (s >= 2.0) {
-      const auto& st = renderer.stats();
-      wchar_t title[200];
-      std::swprintf(title, 200, L"Spider-Man: Web of Shadows (recompiled) - %.1f fps, %u draws, %u without shaders",
-                    since_drawn / s, st.drawn, st.missing_shader);
-      set_title(title);
-      std::fprintf(stderr, "[play] %.1f frames per second drawn (%u handed over), %u draws, %u without shaders\n",
-                   since_drawn / s, g_frames.handed.load(), st.drawn, st.missing_shader);
-      since = std::chrono::steady_clock::now();
-      since_drawn = 0;
-    }
-    if (o.stop_after && drawn >= o.stop_after) break;
-  }
-  if (!o.png.empty()) {
-    const auto px = renderer.present_offscreen(256, 144);
-    if (px.empty() || !xenos::write_png(o.png, px, 256, 144)) rc = 1;
-    else std::fprintf(stderr, "[play] wrote %s after %u frames\n", o.png.c_str(), drawn);
-  }
-  if (auto* cache = dynamic_cast<wos_render::ShaderCache*>(shaders.get()))
-    if (cache->pending())
-      std::fprintf(stderr, "[play] %u shaders were new; translate them with wos_live.py --pending %s\n",
-                   cache->pending(), o.shader_dir.c_str());
-  return rc;
+  const SwapTarget t = window_target();
+  return render_loop(g_frames, o, &t);
 }
 
 void make_window(int w, int h) {

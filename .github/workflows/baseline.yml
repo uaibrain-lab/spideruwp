@@ -101,6 +101,8 @@ jobs:
         run: cmake --build build-uwp --config Release --target wos_uwp_probe --parallel 2
       - name: Compile the Direct3D 12 renderer for UWP
         run: cmake --build build-uwp --config Release --target wos_d3d12_renderer --parallel 2
+      - name: Compile the game window host for UWP (no game, not packaged)
+        run: cmake --build build-uwp --config Release --target wos_play_uwp_test --parallel 2
       # A hosted Windows build is not a deployment or a Series S capability test.
 
 

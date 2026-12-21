@@ -47,12 +47,19 @@ target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads
 set_target_properties(wos_boot_probe PROPERTIES ENABLE_EXPORTS ON)
 
 # wos_play: the game in a window on Windows (tools/host/wos_play_win32.cpp),
-# the probe's code plus the Direct3D 12 renderer.
-if(WIN32)
-  add_executable(wos_play boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp
-                 kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp
-                 ../host/wos_play_win32.cpp ../render/wos_d3d12_renderer.cpp "${WOS_IMPORT_STUBS}")
+# or in the Xbox/UWP app's CoreWindow (tools/host/wos_play_uwp.cpp) when
+# configured with CMAKE_SYSTEM_NAME=WindowsStore: the probe's code plus the
+# Direct3D 12 renderer. A console program that opens a window, so the probe's
+# reports stay on the console (UWP: LocalState/wos_play_log.txt).
+set(WOS_PLAY_SOURCES boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp
+    kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp
+    ../render/wos_d3d12_renderer.cpp "${WOS_IMPORT_STUBS}")
+if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+  add_executable(wos_play_uwp WIN32 ${WOS_PLAY_SOURCES} ../host/wos_play_uwp.cpp)
+  target_compile_definitions(wos_play_uwp PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(wos_play_uwp PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler windowsapp)
+elseif(WIN32)
+  add_executable(wos_play ${WOS_PLAY_SOURCES} ../host/wos_play_win32.cpp)
   target_compile_definitions(wos_play PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS)
   target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32)
-  # A console program that opens a window: the probe's reports stay on the console.
 endif()

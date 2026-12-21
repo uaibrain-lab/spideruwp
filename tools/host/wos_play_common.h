@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// What the game window hosts share (wos_play_win32.cpp, wos_play_uwp.cpp):
+// the queue the GPU thread hands frames through and the render loop that
+// draws them with D3D12Renderer into a swap chain.
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+
+#include "../boot_probe/wos_frames.h"
+#include "../boot_probe/xenos_texture.h"
+#include "../render/wos_d3d12_renderer.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cwchar>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace wos_play {
+
+using Microsoft::WRL::ComPtr;
+
+// ---- Frames from the game ----------------------------------------------------------------
+// One frame waits at a time; while one waits or is being drawn the game's
+// frames go by unrecorded (want() says no), so the game never waits for us.
+struct FrameQueue {
+  std::mutex lock;
+  std::condition_variable ready;
+  std::vector<std::uint8_t> frame;
+  bool has_frame = false, busy = false, closing = false;
+  std::atomic<unsigned> handed{0}, drawn{0};
+
+  bool want() {
+    std::lock_guard<std::mutex> g(lock);
+    return !has_frame && !busy && !closing;
+  }
+  void put(std::vector<std::uint8_t>&& f) {
+    {
+      std::lock_guard<std::mutex> g(lock);
+      frame = std::move(f);
+      has_frame = true;
+    }
+    ++handed;
+    ready.notify_one();
+  }
+  bool take(std::vector<std::uint8_t>& out) {
+    std::unique_lock<std::mutex> g(lock);
+    ready.wait(g, [&] { return has_frame || closing; });
+    if (closing) return false;
+    out.swap(frame);
+    has_frame = false;
+    busy = true;
+    return true;
+  }
+  void done() {
+    std::lock_guard<std::mutex> g(lock);
+    busy = false;
+  }
+  void close() {
+    {
+      std::lock_guard<std::mutex> g(lock);
+      closing = true;
+    }
+    ready.notify_all();
+  }
+};
+
+// Where the render loop draws: a swap chain made for the host's window.
+struct SwapTarget {
+  // Makes the swap chain on the renderer's queue (nullptr: offscreen only).
+  std::function<ComPtr<IDXGISwapChain1>(IDXGIFactory4*, ID3D12CommandQueue*, UINT, UINT)> create;
+  // The window's size now, in pixels.
+  std::function<void(UINT&, UINT&)> size;
+  std::function<void(const wchar_t*)> title;
+};
+
+struct RenderOptions {
+  std::string shader_dir;
+  bool cache = true, warp = false, window = true;
+  unsigned stop_after = 0;  // test: frames to draw, then stop
+  std::string png;          // test: last picture
+};
+
+inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTarget* target) {
+  std::unique_ptr<wos_render::ShaderSource> shaders;
+  if (o.cache) shaders = std::make_unique<wos_render::ShaderCache>(o.shader_dir);
+  else shaders = std::make_unique<wos_render::ShaderDirectory>(o.shader_dir);
+  wos_render::D3D12Renderer renderer(*shaders, o.warp);
+#if !defined(WOS_PLAY_NO_GAME)
+  wos_frames_resend_all();  // a new renderer has none of the game's memory yet
+#endif
+  ComPtr<IDXGISwapChain3> chain;
+  UINT width = 1280, height = 720;
+  if (o.window && target && target->create) {
+    ComPtr<IDXGIFactory4> factory;
+    if (target->size) target->size(width, height);
+    if (SUCCEEDED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) {
+      ComPtr<IDXGISwapChain1> c1 = target->create(factory.Get(), renderer.queue(), width, height);
+      if (c1) c1.As(&chain);
+    }
+  }
+  const bool windowed = chain != nullptr;
+  if (o.window && !windowed) std::fprintf(stderr, "[play] no swap chain; drawing offscreen\n");
+  std::vector<std::uint8_t> bytes;
+  wos_replay::Capture cap;
+  unsigned drawn = 0;
+  auto since = std::chrono::steady_clock::now();
+  unsigned since_drawn = 0;
+  int rc = 0;
+  while (frames.take(bytes)) {
+    const bool ok = wos_replay::parse_capture(std::move(bytes), cap, false);
+    if (ok) {
+      const std::uint8_t* live = nullptr;
+#if !defined(WOS_PLAY_NO_GAME)
+      live = wos_guest_physical();
+#endif
+      renderer.frame(cap, 1, ~std::size_t(0), live);
+      if (windowed) {
+        UINT cw = width, ch = height;
+        if (target->size) target->size(cw, ch);
+        // present() waits for the GPU, so no buffer is in use when resizing.
+        if ((cw != width || ch != height) && cw && ch &&
+            SUCCEEDED(chain->ResizeBuffers(0, cw, ch, DXGI_FORMAT_UNKNOWN, 0))) {
+          width = cw;
+          height = ch;
+        }
+        ComPtr<ID3D12Resource> buffer;
+        if (SUCCEEDED(chain->GetBuffer(chain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&buffer)))) {
+          renderer.present(buffer.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_STATE_PRESENT);
+          chain->Present(0, 0);
+        }
+      }
+      ++drawn;
+      ++since_drawn;
+    }
+    bytes.clear();
+    frames.done();
+    ++frames.drawn;
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+    if (s >= 2.0) {
+      const auto& st = renderer.stats();
+      wchar_t title[200];
+      std::swprintf(title, 200, L"Spider-Man: Web of Shadows (recompiled) - %.1f fps, %u draws, %u without shaders",
+                    since_drawn / s, st.drawn, st.missing_shader);
+      if (target && target->title) target->title(title);
+      std::fprintf(stderr, "[play] %.1f frames per second drawn (%u handed over), %u draws, %u without shaders\n",
+                   since_drawn / s, frames.handed.load(), st.drawn, st.missing_shader);
+      since = std::chrono::steady_clock::now();
+      since_drawn = 0;
+    }
+    if (o.stop_after && drawn >= o.stop_after) break;
+  }
+  if (!o.png.empty()) {
+    const auto px = renderer.present_offscreen(256, 144);
+    if (px.empty() || !xenos::write_png(o.png, px, 256, 144)) rc = 1;
+    else std::fprintf(stderr, "[play] wrote %s after %u frames\n", o.png.c_str(), drawn);
+  }
+  if (auto* cache = dynamic_cast<wos_render::ShaderCache*>(shaders.get()))
+    if (cache->pending())
+      std::fprintf(stderr, "[play] %u shaders were new; translate them with wos_live.py --pending %s\n",
+                   cache->pending(), o.shader_dir.c_str());
+  return rc;
+}
+
+}  // namespace wos_play
