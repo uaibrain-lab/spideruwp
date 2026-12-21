@@ -699,3 +699,9 @@
 - Boot probe: `kernel_objects.cpp` (threads, eventos, semáforos, mutex, esperas, seções críticas, SetThreadName), `kernel_files.cpp` (arquivos somente leitura via `WOS_GAME_DIR`), `DbgPrint`/`_vsnprintf`, `VdIsHSIOTrainingSucceeded`.
 - Boot probe: GPU mínima (`pm4.h` + teste `wos_pm4`, `pm4_runner.cpp`, `kernel_gpu.cpp`, `wos_mmio.h`), PCR com thread atual, diagnóstico de chamada indireta para ponteiro nulo.
 - Boot probe: APCs de conclusão de I/O entregues em esperas alertáveis, evento de leitura sinalizado, estatística de leituras por arquivo.
+
+## 2026-12-21 — Limites das funções com switch
+- Causa do ponteiro nulo de `ARG_FROM_STATE`: o XenonRecomp encerrava funções sem `.pdata` no primeiro `bctr` e gerava os casos do switch como `return`, então funções como sub_823EC5A0 devolviam lixo e o compilador do script de IA (SLIM) perdia nomes de estados.
+- `scripts/recompile_pipeline.py game` agora lê o código gerado, une os pedaços de cada função com caso fora dela e grava `functions = [...]` no TOML, repetindo até zerar (122 funções, 0 switches para fora). `--keep-switch-splits` desliga.
+- Testes novos em `tests/test_recompile_pipeline.py`; duplicata de `ImportStubTests` removida.
+- Boot: passa do script de IA sem crash e pede `D:\packs\globaltext_ENGLISH.XEPACK`. Nada do jogo entrou no Git.

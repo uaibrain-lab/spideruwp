@@ -27,8 +27,8 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   funções auxiliares foram achadas **uma vez cada**; XenonAnalyse achou 498 jump
   tables; XenonRecomp gerou **79.140 funções em 310 arquivos C++ (188 MB)** em
   ~13 s. `--compile-check`: **os 310 compilam** com clang 18 -O1 (3 min, 4 núcleos).
-- Avisos do XenonRecomp: 123 switches pulam para fora da função (limites de
-  função errados, precisam de `functions = [...]` no TOML) e 265 instruções não
+- Avisos do XenonRecomp: 123 switches pulavam para fora da função (corrigido em
+  21/12, ver abaixo) e 265 instruções não
   reconhecidas em 258 endereços, que hoje **somem do código gerado** — principalmente
   `vrfip128` (145), `vcmpgtsw.` (39), `bso` (23), `vcmpgtsh` (18).
 - `boot-probe`: o C++ gerado **liga** com stubs para os imports e o `_xstart`
@@ -56,9 +56,25 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   entrega nas esperas alertáveis. O jogo lê o `GAME.XEPACK` inteiro (14,5 MB em
   28 leituras), entra no laço principal e cai numa chamada para um ponteiro
   nulo: a busca do tratador de estado `ARG_FROM_STATE` (sub_82404DB8) não acha
-  registro e o resultado é chamado sem checagem (sub_82405D10). Causa ainda não
-  investigada; suspeitos: instruções VMX descartadas, switches com limites
-  errados ou dados de som ausentes (`sound/soundsrc_rvb.pck`, 1,39 GB, não veio).
+  registro e o resultado é chamado sem checagem (sub_82405D10).
+- Causa achada (21/12): **funções com switch cortadas ao meio pelo XenonRecomp**.
+  Quando uma função não tem entrada no `.pdata`, a análise dele termina a função
+  no primeiro `bctr`; os blocos dos casos viram "funções" separadas e cada caso
+  é gerado como um `return` simples, com o resultado errado. Exemplo: sub_823EC5A0
+  ("este espaço de nomes aceita nome de variável?") sempre devolvia 0, então o
+  compilador do script de IA do jogo (SLIM) registrava `slim_metastate all(...)`
+  com nome automático ("slim_metastate-0001"); depois `&all` virava ponteiro nulo,
+  o argumento sumia da regra `slim_rule("use_left_weapon", &all, NULL, ...)` e o
+  `NULL` caía no lugar do estado de origem.
+- Correção no pipeline (`game`): depois de cada XenonRecomp, o script lê no
+  código gerado cada função com caso `// ERROR: 0x...`, une os pedaços até o fim
+  do pedaço que tem o caso mais alto e grava `functions = [...]` no TOML; repete
+  até não sobrar nenhum (3 rodadas, ~15 s). Resultado: **122 funções corrigidas,
+  0 switches para fora da função** (78.479 funções). `--keep-switch-splits`
+  desliga isso para diagnóstico.
+- Com a correção, o jogo passa do script de IA, continua o laço principal (2,4
+  milhões de fences, 3.600 vblanks em 60 s) e pede o próximo pacote,
+  `D:\packs\globaltext_ENGLISH.XEPACK`, que não está aqui. Sem crash.
 - Achado: o jogo registra o write-back do read pointer com o próprio bloco +
   0x3C e espera fences escritas pela GPU no início do bloco; por isso só o read
   pointer não bastava e foi preciso executar os pacotes.
@@ -73,7 +89,8 @@ Atualizado em 2026-12-20. Caminho principal, multiplataforma, que substitui o
   exceções de ponto flutuante e o processo morre com SIGFPE.
 
 ## O que NÃO está comprovado
-- O comportamento das instruções não reconhecidas e dos 123 switches.
+- O comportamento das instruções não reconhecidas (os switches foram corrigidos
+  pelo limite da função; o fluxo de cada caso não foi conferido um a um).
 - `longjmp_address`/`setjmp_address` não são detectados; o TOML sai sem eles.
 - O C++ gerado do jogo não foi compilado nem ligado; não existe camada de
   kernel/xam (imports) que permita executá-lo. Sem UWP, D3D12 ou Xbox.
@@ -114,12 +131,11 @@ imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fa
 como KeBugCheck).
 
 ## Próximos passos técnicos
-1. Investigar o registro de `ARG_FROM_STATE` (quem registra os tratadores e por
-   que não registrou) e, em paralelo, um pacote de som substituto ou o arquivo
-   real lido direto do PC do usuário.
+1. Mais arquivos do disco (`packs/globaltext_ENGLISH.XEPACK` e os pacotes que
+   vierem depois) e, em paralelo, um pacote de som substituto ou o arquivo real
+   lido direto do PC do usuário.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
-3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.) e
-   corrigir limites de função dos 123 switches.
+3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.).
 4. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33
    switches com fluxo incorreto).
 5. Levar a camada de imports para Windows x64 e depois para o host UWP; a GPU

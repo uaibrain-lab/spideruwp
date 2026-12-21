@@ -112,9 +112,6 @@ class SyntheticElfTests(unittest.TestCase):
         self.assertEqual(elfgen.vmx64(True)[:2], [0x3960FC00, 0x100B61CB])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ImportStubTests(unittest.TestCase):
     def test_names_and_skip(self):
@@ -134,3 +131,67 @@ class ImportStubTests(unittest.TestCase):
         self.assertIn("PPC_FUNC(__imp__NtClose) { wos_import_called(0, ctx, base); }", text)
         self.assertNotIn("PPC_FUNC_IMPL", text)  # imports have C++ linkage
         self.assertIn("kWosImportCount = 1", text)
+
+
+class SwitchBoundaryTests(unittest.TestCase):
+    def test_escapes_read_from_generated_code(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            (ppc / "ppc_recomp.0.cpp").write_text("\n".join([
+                "PPC_FUNC_IMPL(__imp__sub_823EC5A0) {",
+                "\tswitch (ctx.r11.u64) {",
+                "\tcase 0:",
+                "\t\t// ERROR: 0x823EC604",
+                "\t\treturn;",
+                "\tcase 1:",
+                "\t\t// ERROR: 0x823EC5FC",
+                "}",
+                "PPC_FUNC_IMPL(__imp__sub_823EC5C8) {",
+                "\t// li r3,1",
+                "}",
+            ]))
+            self.assertEqual(pipe.switch_escapes(ppc), {0x823EC5A0: {0x823EC604, 0x823EC5FC}})
+
+    def test_function_starts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            mapping = Path(temp) / "ppc_func_mapping.cpp"
+            mapping.write_text("\t{ 0x823EC5C8, sub_823EC5C8 },\n\t{ 0x823EC5A0, sub_823EC5A0 },\n")
+            self.assertEqual(pipe.function_starts(mapping), [0x823EC5A0, 0x823EC5C8])
+
+    def test_pieces_merged_up_to_the_last_target(self):
+        starts = [0x823EC59C, 0x823EC5A0, 0x823EC5C8, 0x823EC604, 0x823EC60C, 0x823EC610]
+        got = pipe.boundary_overrides({0x823EC5A0: {0x823EC604, 0x823EC5FC}}, starts)
+        self.assertEqual(got, {0x823EC5A0: 0x823EC60C - 0x823EC5A0})
+
+    def test_lower_target_and_previous_overrides(self):
+        starts = [0x1000, 0x1040, 0x1080, 0x10C0, 0x1100]
+        # A case below the function start pulls the start back to its piece.
+        self.assertEqual(pipe.boundary_overrides({0x1080: {0x1050, 0x1090}}, starts), {0x1040: 0x80})
+        # An earlier override inside the new range is folded into it, and an
+        # override never shrinks.
+        previous = {0x1080: 0x60}
+        got = pipe.boundary_overrides({0x1040: {0x1088}}, starts, previous)
+        self.assertEqual(got, {0x1040: 0xA0})
+        self.assertEqual(pipe.boundary_overrides({0x1040: {0x1044}}, starts, {0x1040: 0x80}), {0x1040: 0x80})
+
+    def test_overrides_written_into_main_table(self):
+        with tempfile.TemporaryDirectory() as temp:
+            toml = Path(temp) / "wos.toml"
+            toml.write_text("[main]\nfile_path = \"x\"\n")
+            pipe.write_function_overrides(toml, {0x823EC5A0: 0x6C})
+            pipe.write_function_overrides(toml, {0x823EC5A0: 0x6C, 0x82000000: 0x10})
+            text = toml.read_text()
+            self.assertEqual(text.count("functions = ["), 1)
+            self.assertIn("{ address = 0x823EC5A0, size = 0x6C }", text)
+            self.assertIn("{ address = 0x82000000, size = 0x10 }", text)
+            self.assertTrue(text.startswith("[main]\nfile_path"))
+            try:
+                import tomllib
+            except ImportError:
+                return
+            data = tomllib.loads(text)
+            self.assertEqual(len(data["main"]["functions"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

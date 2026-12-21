@@ -127,6 +127,77 @@ def write_switch_placeholder(path: Path):
     path.write_text("# placeholder, replaced by XenonAnalyse\n", encoding="utf-8")
 
 
+def switch_escapes(ppc: Path):
+    """Map each generated function that has a switch case XenonRecomp could not
+    reach (emitted as "// ERROR: 0x<target>" plus a plain return) to the set of
+    those targets. Read from the generated code itself, because functions can
+    overlap and the log names the switch, not the function that holds it."""
+    import re
+    impl = re.compile(r"PPC_FUNC_IMPL\(__imp__sub_([0-9A-Fa-f]+)\)")
+    err = re.compile(r"^\s*// ERROR: 0x([0-9A-Fa-f]+)\s*$")
+    escapes = {}
+    for unit in sorted(ppc.glob("ppc_recomp.*.cpp")):
+        current = None
+        with unit.open(encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if "PPC_FUNC_IMPL" in line:
+                    m = impl.search(line)
+                    current = int(m.group(1), 16) if m else None
+                elif "// ERROR: 0x" in line and current is not None:
+                    m = err.match(line)
+                    if m:
+                        escapes.setdefault(current, set()).add(int(m.group(1), 16))
+    return escapes
+
+
+def function_starts(mapping: Path):
+    """Function start addresses from XenonRecomp's ppc_func_mapping.cpp."""
+    import re
+    text = mapping.read_text(encoding="utf-8", errors="replace")
+    return sorted({int(m.group(1), 16) for m in re.finditer(r"\{ 0x([0-9A-Fa-f]+), sub_", text)})
+
+
+def boundary_overrides(escapes: dict, starts: list, previous: dict = None) -> dict:
+    """Merge the pieces XenonRecomp split a switch function into.
+
+    XenonRecomp ends a function found by analysis at its first bctr, so the
+    case blocks after it become separate "functions" and every case that lands
+    there is emitted as a plain return (the function silently returns garbage).
+    For each function with such a switch, the real function runs from its
+    start (or the piece holding a lower case target) to the end of the piece
+    holding the highest case target; that range is written back as an
+    explicit [main].functions entry. Returns {start: size}, merged with (and
+    never smaller than) previous."""
+    import bisect
+    result = dict(previous or {})
+    for func, targets in escapes.items():
+        lo, hi = min(func, *targets), max(targets)
+        start = func
+        if lo < func:
+            i = bisect.bisect_right(starts, lo) - 1
+            start = starts[i] if i >= 0 else lo
+        j = bisect.bisect_right(starts, hi)
+        end = starts[j] if j < len(starts) else hi + 4
+        end = max(end, start + result.get(start, 0))
+        # Fold earlier overrides that now lie inside this range into it.
+        for s in [s for s in result if start < s < end]:
+            end = max(end, s + result.pop(s))
+        result[start] = end - start
+    return result
+
+
+def write_function_overrides(toml: Path, overrides: dict):
+    """Append explicit function bounds to the generated TOML's [main] table
+    (the only table wos_config_gen writes). Replaces an earlier block."""
+    marker = "# switch function bounds (recompile_pipeline.py)"
+    text = toml.read_text(encoding="utf-8")
+    text = text.split("\n" + marker)[0].rstrip("\n") + "\n"
+    if overrides:
+        rows = ",\n".join(f"    {{ address = 0x{a:08X}, size = 0x{s:X} }}" for a, s in sorted(overrides.items()))
+        text += f"\n{marker}\nfunctions = [\n{rows}\n]\n"
+    toml.write_text(text, encoding="utf-8")
+
+
 def synthetic(args) -> dict:
     tc = Toolchain(Path(args.toolchain).resolve())
     work = outside_repo(Path(args.work or (tc.root / "synthetic-e2e")), "work dir")
@@ -190,17 +261,31 @@ def game(args) -> dict:
 
     # XenonRecomp skips files whose content is unchanged, so an earlier run's
     # output would look stale or, worse, be mistaken for this run's. Clear it.
-    clear_generated(ppc)
-    before = snapshot(ppc)
-    started = time.time_ns()
-    run([tc.recomp, toml, tc.context_header], log)
-    units = require_fresh_output(ppc, before, started)
+    # A switch whose cases XenonRecomp put outside the function means it cut
+    # the function short; give it explicit bounds and recompile (a merge can
+    # expose another split switch, so repeat a few times).
+    overrides = {}
+    for attempt in range(6):
+        clear_generated(ppc)
+        before = snapshot(ppc)
+        started = time.time_ns()
+        run([tc.recomp, toml, tc.context_header], log)
+        units = require_fresh_output(ppc, before, started)
+        escapes = switch_escapes(ppc)
+        if not escapes or args.keep_switch_splits or attempt == 5:
+            break
+        merged = boundary_overrides(escapes, function_starts(ppc / "ppc_func_mapping.cpp"), overrides)
+        if merged == overrides:
+            break
+        overrides = merged
+        write_function_overrides(toml, overrides)
 
     summary = {
         "mode": "game", "title_id": meta["title_id"], "media_id": meta["media_id"],
         "xex_sha256": meta["sha256"], "xexp": bool(xexp), "units": len(units),
         "generated_bytes": sum(p.stat().st_size for p in units),
         "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
+        "switch_bound_overrides": len(overrides), "switches_still_escaping": len(escapes),
         "work": str(work), "compiled": False,
     }
     if args.compile_check:
@@ -272,6 +357,8 @@ def main(argv=None) -> int:
     g.add_argument("--sha256", default=KNOWN_SHA256, help="expected XEX SHA-256, or 'any'")
     g.add_argument("--compile-check", action="store_true", help="compile each generated unit")
     g.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="parallel compiles")
+    g.add_argument("--keep-switch-splits", action="store_true",
+                   help="do not merge functions XenonRecomp split at a switch (diagnostics)")
     b = sub.add_parser("boot-probe", help="link generated code with import stubs and run _xstart (Linux)")
     b.add_argument("--toolchain", required=True)
     b.add_argument("--xex", required=True)
