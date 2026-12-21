@@ -801,8 +801,10 @@
   quem esperava podia perder o aviso). `WOS_TRACE_IMPORT_SKIP=n` pula as n primeiras chamadas.
 - Em aberto: em parte das rodadas a tela de carregamento do ACT3 não sai (o jogo não lê o controle
   nela); em outras a cidade é desenhada por trás dela. As leituras de arquivo são iguais nos dois casos.
-  Na trava, uma thread de jobs carrega recursos esperando cercas da GPU uma a uma, e as cercas só
-  avançam um quadro por vez (o jogo apresenta a cada 4 vblanks aqui, 15 quadros por segundo).
+  Na trava, uma thread de jobs carrega recursos esperando cercas da GPU uma a uma (o ritmo de 30
+  quadros por segundo está certo).
+- `mftb` passa a contar a 50 MHz (a frequência que `KeQueryPerformanceFrequency` informa) em vez do
+  TSC do PC: o jogo mede com ele a fase do vblank ao apresentar um quadro e os tempos de espera.
 - Reprodutor: resolve de profundidade (mapas de sombra, profundidade para passes seguintes) vira
   textura R32F; `xenos_hlsl` não emite mais busca de vértice sem componentes buscados (dois shaders
   de vértice falhavam ao compilar).

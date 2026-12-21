@@ -257,6 +257,12 @@ WOS_IMPORT(_vsnprintf) {
   ctx.r3.u64 = s.size() < count ? static_cast<std::uint32_t>(s.size()) : 0xFFFFFFFFu;
 }
 
+std::uint64_t wos_timebase() {
+  static const auto start = std::chrono::steady_clock::now();
+  const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start);
+  return static_cast<std::uint64_t>(ns.count()) / 20u;  // 50 MHz
+}
+
 WOS_IMPORT(KeQueryPerformanceFrequency) {
   (void)base;
   ctx.r3.u64 = 50000000ull;  // Xbox 360 time base: 50 MHz

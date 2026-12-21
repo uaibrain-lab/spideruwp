@@ -4,6 +4,14 @@
 // register model instead of plain guest memory.
 #pragma once
 #include <cstdint>
+#include <x86intrin.h>
+
+// mftb: the console's time base runs at 50 MHz (what KeQueryPerformanceFrequency
+// reports), and the game measures vblank phases and timeouts with it. The
+// recompiled code reads the host TSC, which runs dozens of times faster; give it
+// a 50 MHz counter instead.
+std::uint64_t wos_timebase();
+#define __rdtsc() wos_timebase()
 
 std::uint32_t wos_mmio_load32(std::uint8_t* base, std::uint32_t address);
 void wos_mmio_store32(std::uint8_t* base, std::uint32_t address, std::uint32_t value);
