@@ -57,7 +57,7 @@ constexpr std::uint32_t kRegCount = 0x10000;
 enum : std::uint32_t {
   RB_SURFACE_INFO = 0x2000, RB_COLOR_INFO = 0x2001, RB_DEPTH_INFO = 0x2002, RB_COLOR1_INFO = 0x2003,
   PA_SC_SCREEN_SCISSOR_TL = 0x200E, PA_SC_SCREEN_SCISSOR_BR = 0x200F,
-  PA_SC_WINDOW_SCISSOR_TL = 0x2081, PA_SC_WINDOW_SCISSOR_BR = 0x2082,
+  PA_SC_WINDOW_OFFSET = 0x2080, PA_SC_WINDOW_SCISSOR_TL = 0x2081, PA_SC_WINDOW_SCISSOR_BR = 0x2082,
   VGT_INDX_OFFSET = 0x2102, VGT_MULTI_PRIM_IB_RESET_INDX = 0x2103, RB_COLOR_MASK = 0x2104,
   RB_BLEND_RED = 0x2105, RB_ALPHA_REF = 0x210E, PA_CL_VPORT_XSCALE = 0x210F,
   RB_DEPTHCONTROL = 0x2200, RB_BLENDCONTROL0 = 0x2201, RB_COLORCONTROL = 0x2202,
@@ -333,6 +333,20 @@ struct Gpu {
 };
 
 // Host format of a Xenos colour render target (RB_COLOR_INFO bits 19:16).
+// EDRAM formats that store the same bits: a frame can draw a target as one and
+// keep drawing or resolve it as the other (the scene is drawn as 2_10_10_10_FLOAT
+// _AS_16_16_16_16 and its transparent passes as 2_10_10_10_FLOAT).
+std::int32_t sign15(std::uint32_t v) { return (v & 0x4000u) ? std::int32_t(v) - 0x8000 : std::int32_t(v); }
+
+std::uint32_t edram_format(std::uint32_t fmt) {
+  switch (fmt) {
+    case 1: return 0;   // 8_8_8_8_GAMMA
+    case 10: return 2;  // 2_10_10_10_AS_10_10_10_10
+    case 12: return 3;  // 2_10_10_10_FLOAT_AS_16_16_16_16
+    default: return fmt;
+  }
+}
+
 VkFormat color_format(std::uint32_t fmt) {
   switch (fmt) {
     case 0: case 1: return VK_FORMAT_R8G8B8A8_UNORM;              // 8_8_8_8 (and gamma)
@@ -574,7 +588,7 @@ class Replay {
       }
       bottom = std::clamp(bottom, 16u, 2048u);
       for (std::uint32_t info : {r[RB_COLOR_INFO], r[RB_COLOR1_INFO], r[RB_COLOR1_INFO + 1], r[RB_COLOR1_INFO + 2]}) {
-        auto& h = planned_[std::make_tuple(0u, info & 0xFFFu, pitch, (info >> 16) & 0xFu)];
+        auto& h = planned_[std::make_tuple(0u, info & 0xFFFu, pitch, edram_format((info >> 16) & 0xFu))];
         h = std::max(h, bottom);
       }
       auto& hz = planned_[std::make_tuple(1u, r[RB_DEPTH_INFO] & 0xFFFu, pitch, 0u)];
@@ -589,7 +603,7 @@ class Replay {
   }
 
   Image& color_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
-    const auto key = std::make_tuple(0u, info & 0xFFFu, pitch, (info >> 16) & 0xFu);
+    const auto key = std::make_tuple(0u, info & 0xFFFu, pitch, edram_format((info >> 16) & 0xFu));
     auto it = targets_.find(key);
     if (it != targets_.end()) return it->second;
     height = planned(key, height);
@@ -682,8 +696,24 @@ class Replay {
       Image& rt = color_target(info, pitch, std::max(y1, dh));
       const VkFormat f = dfmt == 6 ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
       Image* dst = nullptr;
-      auto it = resolved_.find(dest);
-      if (it != resolved_.end() && it->second.width == dw && it->second.height == dh && it->second.format == f) {
+      std::uint32_t key = dest;
+      // Tiled rendering resolves each screen band to the band's rows of one texture:
+      // the destination base moves down by the band's offset. Find that texture.
+      const std::uint32_t bpp = dfmt == 6 ? 4u : (dfmt == 30 ? 2u : 8u);
+      const std::uint32_t row = ((dw + 31u) & ~31u) * bpp;
+      const std::int32_t woff_y = sign15((r[PA_SC_WINDOW_OFFSET] >> 16) & 0x7FFFu);
+      int dy = woff_y;  // rows from the screen-space source to the destination image
+      for (auto& kv : resolved_) {
+        const Image& im = kv.second;
+        if (kv.first >= dest || im.width != dw || im.format != f) continue;
+        const std::uint32_t off = dest - kv.first;
+        if (off % row || off / row >= im.height) continue;
+        key = kv.first;
+        dy = int(off / row) + woff_y;
+        break;
+      }
+      auto it = resolved_.find(key);
+      if (it != resolved_.end() && it->second.width == dw && it->second.height >= dh && it->second.format == f) {
         dst = &it->second;
       } else {
         resolved_[dest] = gpu_.image(VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, dw, dh, 1, f,
@@ -705,14 +735,15 @@ class Replay {
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         blit.srcOffsets[0] = {int(x0), int(y0), 0};
         blit.srcOffsets[1] = {int(x1), int(y1), 1};
-        blit.dstOffsets[0] = blit.srcOffsets[0];
-        blit.dstOffsets[1] = blit.srcOffsets[1];
-        vkCmdBlitImage(gpu_.cmd, rt.image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &blit,
-                       VK_FILTER_NEAREST);
+        blit.dstOffsets[0] = {int(x0), int(y0) + dy, 0};
+        blit.dstOffsets[1] = {int(x1), int(y1) + dy, 1};
+        if (blit.dstOffsets[0].y >= 0 && std::uint32_t(blit.dstOffsets[1].y) <= dst->height)
+          vkCmdBlitImage(gpu_.cmd, rt.image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &blit,
+                         VK_FILTER_NEAREST);
         gpu_.barrier();
       }
-      ++resolve_generation_[dest];
-      last_resolve_ = dest;
+      ++resolve_generation_[key];
+      last_resolve_ = key;
       if ((ctl >> 8) & 1u) {  // colour clear (value from RB_COLOR_CLEAR, read as A8R8G8B8)
         const std::uint32_t c = r[RB_COLOR_CLEAR];
         const VkClearColorValue cv{{((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
