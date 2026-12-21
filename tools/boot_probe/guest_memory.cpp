@@ -42,8 +42,37 @@
 #define WOS_CREATE_MAPPING(size) \
   CreateFileMappingFromApp(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, (size), nullptr)
 #else
-#define WOS_VIRTUAL_ALLOC2(p, a, s, t, prot) VirtualAlloc2((p), (a), (s), (t), (prot), nullptr, 0)
-#define WOS_MAP_VIEW3(h, a, s, t, prot) MapViewOfFile3((h), nullptr, (a), 0, (s), (t), (prot), nullptr, 0)
+// Desktop: looked up in kernelbase.dll, so no import library is needed for
+// them (onecore.lib with MSVC; mingw has none).
+namespace {
+using VirtualAlloc2Fn = PVOID(WINAPI*)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER*, ULONG);
+using MapViewOfFile3Fn = PVOID(WINAPI*)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG,
+                                        MEM_EXTENDED_PARAMETER*, ULONG);
+template <typename Fn>
+Fn kernelbase(const char* name) {
+  HMODULE m = GetModuleHandleW(L"kernelbase.dll");
+  if (!m) m = LoadLibraryW(L"kernelbase.dll");
+  return m ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(m, name))) : nullptr;
+}
+PVOID virtual_alloc2(PVOID at, SIZE_T size, ULONG type, ULONG prot) {
+  static const auto fn = kernelbase<VirtualAlloc2Fn>("VirtualAlloc2");
+  if (!fn) {
+    SetLastError(ERROR_PROC_NOT_FOUND);  // Windows older than 10 version 1803
+    return nullptr;
+  }
+  return fn(nullptr, at, size, type, prot, nullptr, 0);
+}
+PVOID map_view3(HANDLE h, PVOID at, SIZE_T size, ULONG type, ULONG prot) {
+  static const auto fn = kernelbase<MapViewOfFile3Fn>("MapViewOfFile3");
+  if (!fn) {
+    SetLastError(ERROR_PROC_NOT_FOUND);
+    return nullptr;
+  }
+  return fn(h, nullptr, at, 0, size, type, prot, nullptr, 0);
+}
+}  // namespace
+#define WOS_VIRTUAL_ALLOC2(p, a, s, t, prot) virtual_alloc2((a), (s), (t), (prot))
+#define WOS_MAP_VIEW3(h, a, s, t, prot) map_view3((h), (a), (s), (t), (prot))
 #define WOS_CREATE_MAPPING(size) \
   CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, DWORD((size) >> 32), DWORD(size), nullptr)
 #endif

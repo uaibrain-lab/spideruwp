@@ -108,9 +108,10 @@ void report(const char* why) {
 }
 
 #if defined(_WIN32)
-// Windows: the same reports from a vectored exception handler; the time limit
-// is a thread (there is no SIGALRM).
-LONG CALLBACK on_exception(EXCEPTION_POINTERS* e) {
+// Windows: the same reports from the unhandled-exception filter (it runs only
+// when nothing else handled the exception: drivers may raise and handle access
+// violations of their own); the time limit is a thread (there is no SIGALRM).
+LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
   const DWORD code = e->ExceptionRecord->ExceptionCode;
   char line[200];
   if (code == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2) {
@@ -127,7 +128,7 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS* e) {
   } else if (code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_STACK_OVERFLOW) {
     std::snprintf(line, sizeof line, "fault: exception 0x%08lX\n", code);
   } else {
-    return EXCEPTION_CONTINUE_SEARCH;  // C++ exceptions, debugger events: not ours
+    return EXCEPTION_CONTINUE_SEARCH;  // anything else: Windows's own report
   }
   out(line);
   report("FAULT");
@@ -374,7 +375,7 @@ int wos_probe_main(int argc, char** argv) {
     PPC_LOOKUP_FUNC(g_base, m->guest) = m->host;
 
 #if defined(_WIN32)
-  AddVectoredExceptionHandler(1, on_exception);
+  SetUnhandledExceptionFilter(on_exception);
 #else
   struct sigaction sa {};
   sa.sa_sigaction = on_signal;

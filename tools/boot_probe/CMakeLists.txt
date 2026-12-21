@@ -53,7 +53,6 @@ if(WIN32)
                  kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp
                  ../host/wos_play_win32.cpp ../render/wos_d3d12_renderer.cpp "${WOS_IMPORT_STUBS}")
   target_compile_definitions(wos_play PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS)
-  target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32
-                        onecore)
+  target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32)
   # A console program that opens a window: the probe's reports stay on the console.
 endif()
