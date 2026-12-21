@@ -835,3 +835,13 @@
 - Reprodutor: alvos com altura planejada pelo quadro todo, duas passadas (texturas que o quadro lê
   antes de resolver), `--stop`, dump dos alvos. Primeiro quadro completo correto: tela de dica de
   carregamento com texto; prédios da cidade com texturas e janelas acesas em quadro de fundo.
+
+## 2026-12-21 — Console simulado no Windows (memória, falhas, tempo limite)
+- `tools/boot_probe/guest_memory.{h,cpp}`: os 4 GB do console e os espelhos em 0xA0000000/0xC0000000
+  agora também no Windows (VirtualAlloc2 + MapViewOfFile3 sobre placeholders; variantes FromApp no
+  UWP). Teste `wos_guest_space` roda no Linux e no Windows do CI.
+- `boot_probe_main.cpp`: no Windows, falhas vêm de um vectored exception handler (endereço do console
+  quando cai na memória dele) e o tempo limite é uma thread; o caminho Linux (sinais, `alarm`) fica
+  como estava. `kernel_files.cpp` não usa mais `strcasestr`.
+- Todos os arquivos do probe passam a compilar com mingw-w64 contra o código gerado (o código do jogo
+  continua privado, então o executável Windows só é montado no PC da pessoa usuária).

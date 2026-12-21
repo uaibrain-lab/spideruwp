@@ -134,12 +134,20 @@ void io_status(std::uint8_t* base, std::uint32_t piosb, std::uint32_t status, st
 // With WOS_TRACE_ODD_OPENS set, a file name with bytes outside printable
 // ASCII is printed in hex with the guest call chain (back chain at 0(r1),
 // saved LR at -8 from each caller frame), to find who builds it.
+// Case-insensitive substring search (strcasestr is not on Windows).
+bool contains_nocase(const std::string& hay, const char* needle) {
+  std::string h = hay, n = needle;
+  for (auto& c : h) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return h.find(n) != std::string::npos;
+}
+
 void trace_odd_open(const std::uint8_t* base, const PPCContext& ctx, const std::string& name) {
   static const bool on = std::getenv("WOS_TRACE_ODD_OPENS") != nullptr;
   static const char* match = std::getenv("WOS_TRACE_OPEN");  // also trace names containing this
   bool odd = name.empty();
   for (unsigned char c : name) odd |= c < 0x20 || c > 0x7E;
-  const bool hit = match && *match && strcasestr(name.c_str(), match) != nullptr;
+  const bool hit = match && *match && contains_nocase(name, match);
   if (!(on && odd) && !hit) return;
   static std::atomic<int> left{8};
   if (left.fetch_sub(1) <= 0) return;

@@ -15,13 +15,20 @@
 #include <file.h>
 #include <image.h>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <signal.h>
 #include <ucontext.h>
-#include <sys/mman.h>
-#include <sys/syscall.h>
 #include <unistd.h>
+#endif
+#include <chrono>
+#include <thread>
 
 #include <cstdint>
 #include <cstdio>
@@ -51,7 +58,14 @@ std::vector<std::string> g_debug_text;
 constexpr std::uint32_t kStackTop = 0x70100000u;   // 1 MiB stack below
 constexpr std::uint32_t kPcr = 0x7F000000u;        // r13: zeroed 64 KiB block
 
+#if defined(_WIN32)
+void out(const char* s) {
+  std::fputs(s, stderr);
+  std::fflush(stderr);
+}
+#else
 void out(const char* s) { (void)!write(2, s, std::strlen(s)); }
+#endif
 
 void report(const char* why) {
   char line[256];
@@ -91,6 +105,41 @@ void report(const char* why) {
   }
 }
 
+#if defined(_WIN32)
+// Windows: the same reports from a vectored exception handler; the time limit
+// is a thread (there is no SIGALRM).
+LONG CALLBACK on_exception(EXCEPTION_POINTERS* e) {
+  const DWORD code = e->ExceptionRecord->ExceptionCode;
+  char line[200];
+  if (code == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2) {
+    const auto host = static_cast<std::uintptr_t>(e->ExceptionRecord->ExceptionInformation[1]);
+    const auto lo = reinterpret_cast<std::uintptr_t>(g_base);
+    if (host >= lo && host - lo < PPC_MEMORY_SIZE)
+      std::snprintf(line, sizeof line, "fault: access violation at guest 0x%08llX\n",
+                    static_cast<unsigned long long>(host - lo));
+    else
+      std::snprintf(line, sizeof line, "fault: access violation at host 0x%llX\n",
+                    static_cast<unsigned long long>(host));
+  } else if (code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_INT_OVERFLOW) {
+    std::snprintf(line, sizeof line, "fault: integer divide exception 0x%08lX in recompiled code\n", code);
+  } else if (code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_STACK_OVERFLOW) {
+    std::snprintf(line, sizeof line, "fault: exception 0x%08lX\n", code);
+  } else {
+    return EXCEPTION_CONTINUE_SEARCH;  // C++ exceptions, debugger events: not ours
+  }
+  out(line);
+  report("FAULT");
+  std::_Exit(4);
+}
+
+void start_time_limit(unsigned seconds) {
+  std::thread([seconds] {
+    std::this_thread::sleep_for(std::chrono::seconds(seconds));
+    report("TIMEOUT (still running: likely a wait loop on a stubbed import)");
+    std::_Exit(3);
+  }).detach();
+}
+#else
 void on_signal(int sig, siginfo_t* info, void* uctx) {
   char line[160];
   if (sig == SIGALRM) {
@@ -153,6 +202,8 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
   }
   _exit(sig == SIGALRM ? 3 : 4);
 }
+
+#endif  // _WIN32
 
 }  // namespace
 
@@ -219,7 +270,7 @@ void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr) {
   std::snprintf(line, sizeof line, "fatal import %s(0x%08X) called from 0x%08llX\n", name, code, lr);
   out(line);
   report("GAME TOOK A FATAL PATH");
-  _exit(6);
+  std::_Exit(6);
 }
 
 // WOS_TRACE_IMPORT=<name>: print the guest call chain (back chain at 0(r1),
@@ -259,7 +310,7 @@ void wos_import_called(unsigned index, PPCContext& ctx, unsigned char* base) {
   ctx.r3.u64 = 0;
   if (++g_calls >= g_budget) {
     report("IMPORT BUDGET EXHAUSTED");
-    _exit(5);
+    std::_Exit(5);
   }
 }
 
@@ -318,6 +369,9 @@ int main(int argc, char** argv) {
   for (const PPCFuncMapping* m = PPCFuncMappings; m->host; ++m, ++mapped)
     PPC_LOOKUP_FUNC(g_base, m->guest) = m->host;
 
+#if defined(_WIN32)
+  AddVectoredExceptionHandler(1, on_exception);
+#else
   struct sigaction sa {};
   sa.sa_sigaction = on_signal;
   sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -327,6 +381,7 @@ int main(int argc, char** argv) {
   ss.ss_size = alt.size();
   sigaltstack(&ss, nullptr);
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGALRM}) sigaction(s, &sa, nullptr);
+#endif
 
   std::fprintf(stderr, "image 0x%zX..0x%zX, entry 0x%zX, %zu functions, %u imports stubbed\n",
                image.base, image.base + image.size, image.entry_point, mapped, kWosImportCount);
@@ -339,9 +394,14 @@ int main(int argc, char** argv) {
   // enableFlushMode() write MXCSR with every FP exception unmasked (SIGFPE).
   ctx.fpscr.loadFromHost();
   wos_shader_dump_start(g_base);
+#if defined(_WIN32)
+  start_time_limit(timeout);
+  _xstart(ctx, g_base);
+#else
   alarm(timeout);
   _xstart(ctx, g_base);
   alarm(0);
+#endif
   report("_xstart RETURNED");
   return 0;
 }
