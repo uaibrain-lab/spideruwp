@@ -69,6 +69,7 @@ void report(const char* why) {
   wos_kernel_report_files();
   wos_gpu_report();
   wos_audio_report();
+  wos_shader_dump_report();
   out("game debug output (DbgPrint, first lines):\n");
   for (const auto& t : g_debug_text) {
     out("  | ");
@@ -264,6 +265,7 @@ int main(int argc, char** argv) {
   // Seed the cached MXCSR from the host. A zero csr would make the first
   // enableFlushMode() write MXCSR with every FP exception unmasked (SIGFPE).
   ctx.fpscr.loadFromHost();
+  wos_shader_dump_start(g_base);
   alarm(timeout);
   _xstart(ctx, g_base);
   alarm(0);

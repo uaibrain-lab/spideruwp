@@ -749,3 +749,7 @@
 - Com START, START: 2 de 3 execuções chegam na cidade em 200 s; a terceira ainda estava na tela LOADING (o tempo de carga varia).
 - Spin locks (`KfAcquireSpinLock`, `KeAcquireSpinLockAtRaisedIrql` e liberações) e IRQL por thread implementados: os stubs deixavam duas threads no código do ring do driver ao mesmo tempo.
 - Com isso 3 de 4 execuções passam do carregamento; numa delas, depois de ~200 s, o quadro tem 3.982 draws e 209 texturas, entre elas os uniformes vermelho e preto do Homem-Aranha, ruas e prédios (o personagem na cidade).
+
+## 2026-12-21 — Início do desenho de verdade
+- Plano em `docs/RENDER_PLAN.md`. Base dos shaders: XenosRecomp (MIT), só o recompilador para HLSL.
+- Boot probe: `WOS_DUMP_SHADERS` grava os containers de shader da memória do jogo (1.300 distintos); 893 viram HLSL.

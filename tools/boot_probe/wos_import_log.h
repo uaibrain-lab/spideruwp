@@ -33,3 +33,6 @@ void wos_gpu_interrupt(unsigned source, unsigned cpu);
 void wos_pm4_set_base(unsigned char* base);
 void wos_kernel_signal_handle(unsigned handle);
 void wos_kernel_queue_apc(unsigned routine, unsigned context, unsigned arg1, unsigned arg2);
+// shader_dump.cpp: WOS_DUMP_SHADERS=dir writes the shader containers in guest memory.
+void wos_shader_dump_start(unsigned char* base);
+void wos_shader_dump_report();
