@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 
 using namespace wos_kernel;
@@ -163,4 +165,98 @@ WOS_IMPORT(XamShowMessageBoxUI) {
     return;
   }
   ctx.r3.u64 = kErrorSuccess;
+}
+
+// u32 XamAlloc(u32 flags, u32 size, void** out)
+WOS_IMPORT(XamAlloc) {
+  const std::uint32_t size = ctx.r4.u32, out = ctx.r5.u32;
+  const std::uint32_t p = guest_alloc(size ? size : 1u, 16u);
+  if (!p || !out) {
+    ctx.r3.u64 = 0x8007000Eu;  // E_OUTOFMEMORY
+    return;
+  }
+  std::memset(base + p, 0, size);
+  wr32(base, out, p);
+  ctx.r3.u64 = 0;
+}
+
+// Saved content: the hard drive is empty, so every enumeration ends at once.
+// u32 XamContentGetDeviceData(u32 device, XDEVICE_DATA* data)
+WOS_IMPORT(XamContentGetDeviceData) {
+  const std::uint32_t device = ctx.r3.u32, data = ctx.r4.u32;
+  if (device != 1) {
+    ctx.r3.u64 = 0x48F;  // ERROR_DEVICE_NOT_CONNECTED
+    return;
+  }
+  if (data) {
+    std::memset(base + data, 0, 0x50);
+    wr32(base, data + 0, device);
+    wr32(base, data + 4, 1);                           // hard drive
+    wr64(base, data + 8, 20ull * 1024 * 1024 * 1024);  // 20 GB
+    wr64(base, data + 16, 16ull * 1024 * 1024 * 1024);
+    static const char kName[] = "Hard Drive";
+    for (std::uint32_t i = 0; kName[i]; ++i) base[data + 24 + 2 * i + 1] = static_cast<std::uint8_t>(kName[i]);
+  }
+  ctx.r3.u64 = 0;
+}
+
+// u32 XamContentCreateEnumerator(u32 user, u32 device, u32 type, u32 flags,
+//     u32 items_per_call, u32* buffer_size, HANDLE* handle)
+WOS_IMPORT(XamContentCreateEnumerator) {
+  const std::uint32_t items = ctx.r7.u32, psize = ctx.r8.u32, phandle = ctx.r9.u32;
+  if (psize) wr32(base, psize, (items ? items : 1u) * 0x134u);  // XCONTENT_DATA
+  if (phandle) wr32(base, phandle, 0xE0000000u | (guest_alloc(4u, 4u) >> 2));
+  ctx.r3.u64 = 0;
+}
+
+// u32 XamEnumerate(HANDLE, u32 flags, void* buffer, u32 size, u32* returned,
+//     XOVERLAPPED* overlapped): nothing to enumerate.
+WOS_IMPORT(XamEnumerate) {
+  const std::uint32_t preturned = ctx.r7.u32, ov = ctx.r8.u32;
+  constexpr std::uint32_t kErrorNoMoreFiles = 18;
+  if (preturned) wr32(base, preturned, 0);
+  if (ov) {
+    complete_overlapped(base, ov, kErrorNoMoreFiles, 0);
+    ctx.r3.u64 = kErrorIoPending;
+    return;
+  }
+  ctx.r3.u64 = kErrorNoMoreFiles;
+}
+
+// Enumerator handles that a title builds for its own XMsg enumerations: a
+// handle with a private block of extra_size bytes the title fills in.
+namespace {
+std::mutex g_enum_m;
+std::map<std::uint32_t, std::uint32_t> g_enum_private;  // handle -> private block
+std::uint32_t g_next_enum = 0xE1000000u;
+}  // namespace
+
+// u32 XamCreateEnumeratorHandle(u32 user, u32 app_id, u32 open_msg, u32 close_msg,
+//     u32 extra_size, u32 item_count, u32 flags, HANDLE* out)
+WOS_IMPORT(XamCreateEnumeratorHandle) {
+  const std::uint32_t extra = ctx.r7.u32, out = ctx.r10.u32;
+  const std::uint32_t block = guest_alloc(extra ? extra : 4u, 16u);
+  if (!block || !out) {
+    ctx.r3.u64 = 0x8007000Eu;
+    return;
+  }
+  std::memset(base + block, 0, extra ? extra : 4u);
+  std::lock_guard<std::mutex> lock(g_enum_m);
+  const std::uint32_t h = g_next_enum += 4;
+  g_enum_private[h] = block;
+  wr32(base, out, h);
+  ctx.r3.u64 = 0;
+}
+
+// u32 XamGetPrivateEnumStructureFromHandle(HANDLE, void** out)
+WOS_IMPORT(XamGetPrivateEnumStructureFromHandle) {
+  const std::uint32_t h = ctx.r3.u32, out = ctx.r4.u32;
+  std::lock_guard<std::mutex> lock(g_enum_m);
+  auto it = g_enum_private.find(h);
+  if (it == g_enum_private.end() || !out) {
+    ctx.r3.u64 = 6;  // ERROR_INVALID_HANDLE
+    return;
+  }
+  wr32(base, out, it->second);
+  ctx.r3.u64 = 0;
 }

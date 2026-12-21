@@ -66,7 +66,7 @@ struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
                 indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0,
-                constant_loads = 0, ib_too_deep = 0, max_ib_depth = 0;
+                constant_loads = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
   std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
   // The last wait that gave up: what it polled and what it wanted.
   std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
@@ -108,6 +108,19 @@ class Machine {
     }
   }
 
+  // Dwords a packet occupies, header included, from its header alone.
+  static std::uint32_t packet_dwords(std::uint32_t header) {
+    switch (header >> 30) {
+      case 0:  // type 0: register writes
+      case 3:  // type 3: opcode packet
+        return ((header >> 16) & 0x3FFFu) + 2;
+      case 1:
+        return 3;
+      default:  // type 2: filler
+        return 1;
+    }
+  }
+
   // Executes packets from a ring of `ring_dwords` between rptr and wptr.
   // Returns the new read pointer.
   std::uint32_t execute_ring(std::uint32_t ring_at, std::uint32_t ring_dwords,
@@ -118,6 +131,14 @@ class Machine {
     while (rptr != wptr) {
       const std::uint32_t avail = (wptr + ring_dwords - rptr) % ring_dwords;
       const std::uint32_t start = rptr;
+      // A packet the CPU has only partly published waits for the rest: the
+      // command processor never reads past the write pointer, and a read
+      // pointer written back beyond it makes the driver think the ring is
+      // full and wait for space forever.
+      if (packet_dwords(read_be32(ring_at + 4 * start)) > avail) {
+        ++stats.partial_waits;
+        return rptr;
+      }
       const std::uint32_t used = packet(
           [&](std::uint32_t k) {
             return k < avail ? read_be32(ring_at + 4 * ((start + k) % ring_dwords)) : 0u;

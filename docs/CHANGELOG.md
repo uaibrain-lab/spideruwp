@@ -742,3 +742,8 @@
 - `XamShowDeviceSelectorUI` (escolhe o HD) e `XamShowMessageBoxUI` (responde o botão em foco, texto no log) completam o XOVERLAPPED.
 - Resultado: depois do START, numa das execuções a GPU desenha a cidade (1.316 draws, 36 texturas por quadro: prédios, árvores, céu), estável por 300 s a ~30 quadros/s. Outra execução parou numa tela de 247 draws; o tempo dos botões simulados ainda muda o caminho.
 - Roadmap: cache de shaders e upscaling, pedidos para depois do desenho real.
+
+## 2026-12-21 — Caminho até a cidade mais repetível
+- PM4: um pacote publicado só em parte no ring espera o resto (o read pointer não passa mais do write pointer). Antes o rptr gravado na memória passava do wptr, o driver achava o ring cheio e esperava espaço para sempre. Teste novo em `pm4_test.cpp`.
+- `XamAlloc`, `XamContentGetDeviceData` (HD de 20 GB), `XamContentCreateEnumerator`/`XamEnumerate` (sem saves), `XamCreateEnumeratorHandle`/`XamGetPrivateEnumStructureFromHandle`.
+- Com START, START: 2 de 3 execuções chegam na cidade em 200 s; a terceira ainda estava na tela LOADING (o tempo de carga varia).

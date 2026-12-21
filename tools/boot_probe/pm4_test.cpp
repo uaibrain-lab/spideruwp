@@ -85,6 +85,15 @@ int main() {
   const std::uint32_t r = m.execute_ring(0x3000, 8, 6, 1);
   check(r == 1 && be(0xA000) == 0x0BADF00Du, "ring wrap");
 
+  // A packet only partly published stays put: the read pointer never passes
+  // the write pointer, and the rest runs once the CPU publishes it.
+  put_be(0x3000 + 4 * 2, t3(kMemWrite, 2));
+  put_be(0x3000 + 4 * 3, 0xA004u | 2u);
+  put_be(0x3000 + 4 * 4, 0x600DF00Du);
+  const std::uint32_t partial = m.execute_ring(0x3000, 8, 2, 4);
+  check(partial == 2 && be(0xA004) != 0x600DF00Du && m.stats.partial_waits == 1, "partial packet waits");
+  check(m.execute_ring(0x3000, 8, partial, 5) == 5 && be(0xA004) == 0x600DF00Du, "partial packet completes");
+
   // Conditional write and wait on memory already satisfied.
   put_be(0xB000, 5);
   put_be(0x4000, t3(kCondWrite, 6));
