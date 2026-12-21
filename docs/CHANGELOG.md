@@ -775,6 +775,17 @@
   Vulkan de quadros gravados (primeira imagem ainda escura; ver docs/RENDER_PLAN.md).
 - CI: job novo compila o XenosRecomp com o patch WOS e o reprodutor (sem dados do jogo).
 
+## 2026-12-21 — Desenho em Direct3D 12
+- `tools/render/wcap_replay_d3d12.cpp`: a mesma reprodução de quadros em Direct3D 12, a API do host
+  UWP do Xbox, com o modelo de ligações de `wos_xenos_common.hlsli` (b0 constantes do estágio, b1
+  WosState, t0 memória do console, tabelas de texturas e samplers), PSOs em cache, resolves como
+  cópias (as faixas da tela nas suas linhas), profundidade como textura R32, leques convertidos em
+  listas e o eixo y do Direct3D. Opção CMake `WOS_BUILD_REPLAY_D3D12`.
+- `tools/render/replay_smoke.py`: quadro sintético (sem arquivos do jogo) com shaders escritos à mão;
+  o CI desenha com WARP (rasterizador por software da Microsoft) e confere a cor do resultado. A
+  versão Vulkan passa no mesmo teste aqui.
+- `replay_common.h`: formato da captura, registradores e o bloco de constantes, comuns às duas versões.
+
 ## 2026-12-21 — Desenho ao vivo e pré-carregamento de shaders
 - `WOS_LIVE_DIR=dir` (+ `WOS_LIVE_EVERY=segundos`, padrão 10): o probe grava um quadro inteiro a
   cada intervalo enquanto o jogo roda (`live_<quadro>.wcap`), e pula quando 2 quadros ainda esperam.

@@ -43,6 +43,18 @@ if(WOS_BUILD_D3D12_EXECUTION_SMOKE)
   target_link_libraries(wos_d3d12_execution_smoke PRIVATE d3d12 dxgi)
 endif()
 
+# Direct3D 12 replay of WCAP1 frame captures (tools/render/wcap_replay_d3d12.cpp):
+# the Xenos -> Direct3D 12 translation the Xbox host uses. No game content.
+option(WOS_BUILD_REPLAY_D3D12 "Build the Direct3D 12 WCAP1 frame replay" OFF)
+if(WOS_BUILD_REPLAY_D3D12)
+  if(NOT WIN32)
+    message(FATAL_ERROR "The Direct3D 12 replay requires Windows")
+  endif()
+  add_executable(wcap_replay_d3d12 tools/render/wcap_replay_d3d12.cpp)
+  target_compile_features(wcap_replay_d3d12 PRIVATE cxx_std_17)
+  target_link_libraries(wcap_replay_d3d12 PRIVATE d3d12 dxgi)
+endif()
+
 # Experimental Windows Store/UWP host. Requires Windows 10 SDK and MSVC C++/CX.
 # Configure separately with -DCMAKE_SYSTEM_NAME=WindowsStore and x64.
 # Does not package or execute the game.
