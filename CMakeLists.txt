@@ -123,12 +123,12 @@ endif()
 
 # Standalone portable LAN filename security regression (no UWP SDK needed).
 if(BUILD_TESTING)
-  add_executable(wos_guest_memory_test tools/boot_probe/guest_memory_test.cpp tools/boot_probe/guest_memory.cpp)
-  target_compile_features(wos_guest_memory_test PRIVATE cxx_std_17)
+  add_executable(wos_guest_space_test tools/boot_probe/guest_memory_test.cpp tools/boot_probe/guest_memory.cpp)
+  target_compile_features(wos_guest_space_test PRIVATE cxx_std_17)
   if(WIN32)
-    target_link_libraries(wos_guest_memory_test PRIVATE onecore)  # VirtualAlloc2, MapViewOfFile3
+    target_link_libraries(wos_guest_space_test PRIVATE onecore)  # VirtualAlloc2, MapViewOfFile3
   endif()
-  add_test(NAME wos_guest_memory COMMAND wos_guest_memory_test)
+  add_test(NAME wos_guest_space COMMAND wos_guest_space_test)
 endif()
 
 if(BUILD_TESTING)
