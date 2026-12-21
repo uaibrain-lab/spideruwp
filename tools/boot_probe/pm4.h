@@ -22,7 +22,25 @@ enum Opcode : std::uint32_t {
   kMemWrite = 0x3D, kIndirectBuffer = 0x3F, kCondWrite = 0x45, kEventWrite = 0x46,
   kMeInit = 0x48, kInterrupt = 0x54, kEventWriteShd = 0x58, kEventWriteExt = 0x59,
   kEventWriteZpd = 0x5B, kXeSwap = 0x64,
+  // Constant and state loads.
+  kImLoad = 0x27, kImLoadImmediate = 0x2B, kLoadAluConstant = 0x2F,
+  kInvalidateState = 0x3B, kSetConstant2 = 0x55, kSetShaderConstants = 0x56,
+  kSetBinMaskLo = 0x60, kSetBinMaskHi = 0x61, kSetBinSelectLo = 0x62, kSetBinSelectHi = 0x63,
 };
+
+// Register file offsets of the constant banks that SET_CONSTANT and
+// LOAD_ALU_CONSTANT address by type.
+inline std::uint32_t constant_base(std::uint32_t type) {
+  switch (type) {
+    case 0: return 0x4000;  // ALU (float4) constants
+    case 1: return 0x4800;  // fetch constants (textures, vertex buffers)
+    case 2: return 0x4900;  // bool constants
+    case 3: return 0x4908;  // loop constants
+    case 4: return 0x2000;  // context registers
+    default: return 0;
+  }
+}
+constexpr std::uint32_t kFetchConstantBase = 0x4800;  // 32 fetch slots x 6 dwords
 
 // Endian modes in the low two bits of a GPU address.
 inline std::uint32_t gpu_swap(std::uint32_t v, std::uint32_t mode) {
@@ -45,7 +63,8 @@ enum Register : std::uint32_t {
 struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
-                indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0;
+                indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0,
+                constant_loads = 0;
   std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
   // The last wait that gave up: what it polled and what it wanted.
   std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
@@ -63,6 +82,8 @@ class Machine {
   std::function<void(std::uint32_t, std::uint32_t)> interrupt;  // source, cpu
   std::function<bool()> yield_wait;               // false = give up waiting
   std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
+  std::function<void()> on_draw;                             // after a draw's state is set
+  std::function<void(std::uint32_t)> on_swap;                // front buffer GPU address
 
   std::array<std::uint32_t, 0x10000> regs{};
   Stats stats;
@@ -249,13 +270,38 @@ class Machine {
       case kXeSwap:
         ++stats.swaps;
         ++swap_counter;
+        if (on_swap) on_swap(count >= 2 ? d(2) : 0);
         break;
       case kDrawIndx:
       case kDrawIndx2:
         ++stats.draws;
+        if (on_draw) on_draw();
         break;
-      case kNop: case kSetConstant: case kMeInit: case kEventWrite:
-      case kEventWriteZpd:
+      case kSetConstant: {  // offset/type, values
+        if (count < 2) break;
+        const std::uint32_t ot = d(1);
+        const std::uint32_t at = constant_base((ot >> 16) & 0xFFu) + (ot & 0x7FFu);
+        for (std::uint32_t k = 2; k <= count; ++k) write_reg(at + (k - 2), d(k));
+        break;
+      }
+      case kSetConstant2:
+      case kSetShaderConstants: {  // register index, values
+        if (count < 2) break;
+        const std::uint32_t at = d(1) & 0xFFFFu;
+        for (std::uint32_t k = 2; k <= count; ++k) write_reg(at + (k - 2), d(k));
+        break;
+      }
+      case kLoadAluConstant: {  // address, offset/type, size in dwords
+        if (count < 3) break;
+        const std::uint32_t addr = d(1) & 0x3FFFFFFCu, ot = d(2), size = d(3) & 0xFFFu;
+        const std::uint32_t at = constant_base((ot >> 16) & 0xFFu) + (ot & 0x7FFu);
+        for (std::uint32_t k = 0; k < size; ++k) write_reg(at + k, read_mem((addr + 4 * k) | 2u));
+        ++stats.constant_loads;
+        break;
+      }
+      case kNop: case kMeInit: case kEventWrite: case kEventWriteZpd:
+      case kImLoad: case kImLoadImmediate: case kInvalidateState:
+      case kSetBinMaskLo: case kSetBinMaskHi: case kSetBinSelectLo: case kSetBinSelectHi:
         break;
       default:
         ++stats.unknown;

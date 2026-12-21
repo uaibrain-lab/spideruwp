@@ -208,5 +208,27 @@ class SwitchIndexTests(unittest.TestCase):
             self.assertEqual(pipe.narrow_switch_index(ppc), 0)  # idempotent
 
 
+class DivisionGuardTests(unittest.TestCase):
+    def test_divisions_cannot_trap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            unit = ppc / "ppc_recomp.0.cpp"
+            unit.write_text("\n".join([
+                "\tctx.r11.s32 = ctx.r10.s32 / ctx.r9.s32;",
+                "\tctx.r3.u32 = ctx.r3.u32 / ctx.r4.u32;",
+                "\tctx.r5.s64 = ctx.r6.s64 / ctx.r7.s64;",
+                "\tctx.r8.u64 = ctx.r8.u64 / ctx.r9.u64;",
+                "\tctx.f1.f64 = ctx.f2.f64 / ctx.f3.f64;",
+            ]))
+            self.assertEqual(pipe.guard_division(ppc), 4)
+            text = unit.read_text()
+            self.assertIn("ctx.r11.s32 = ctx.r9.s32 == 0 ? 0 : (ctx.r9.s32 == -1 ? "
+                          "int32_t(0u - uint32_t(ctx.r10.s32)) : ctx.r10.s32 / ctx.r9.s32);", text)
+            self.assertIn("ctx.r3.u32 = ctx.r4.u32 == 0 ? 0u : ctx.r3.u32 / ctx.r4.u32;", text)
+            self.assertIn("ctx.r8.u64 = ctx.r9.u64 == 0 ? 0ull : ctx.r8.u64 / ctx.r9.u64;", text)
+            self.assertIn("ctx.f1.f64 = ctx.f2.f64 / ctx.f3.f64;", text)  # floats untouched
+            self.assertEqual(pipe.guard_division(ppc), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

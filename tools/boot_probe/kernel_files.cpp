@@ -6,6 +6,10 @@
 // is logged, found or not, so the probe shows which game files are needed.
 #include "kernel_common.h"
 
+#include <atomic>
+
+#include <algorithm>
+
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -23,6 +27,7 @@ namespace {
 
 struct OpenFile {
   FILE* fp = nullptr;      // null for directories
+  std::string guest;       // the game's path, for opens relative to this one
   std::string host;
   std::uint64_t size = 0;
   std::uint64_t pos = 0;
@@ -34,6 +39,12 @@ std::map<std::uint32_t, OpenFile> g_files;
 std::uint32_t g_next = 0x80000000u;  // distinct from object handles
 std::vector<std::string> g_paths;    // first requests, for the report
 std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> g_reads;  // host -> reads, bytes
+// First reads and furthest byte read per file: which parts a file really needs.
+struct ReadTrace {
+  std::vector<std::pair<std::uint64_t, std::uint32_t>> first;  // offset, length
+  std::uint64_t furthest = 0;
+};
+std::map<std::string, ReadTrace> g_trace;
 
 std::string ansi_string(const std::uint8_t* base, std::uint32_t pstr) {
   if (!pstr) return {};
@@ -101,9 +112,69 @@ void io_status(std::uint8_t* base, std::uint32_t piosb, std::uint32_t status, st
   wr32(base, piosb + 4, info);
 }
 
+// With WOS_TRACE_ODD_OPENS set, a file name with bytes outside printable
+// ASCII is printed in hex with the guest call chain (back chain at 0(r1),
+// saved LR at -8 from each caller frame), to find who builds it.
+void trace_odd_open(const std::uint8_t* base, const PPCContext& ctx, const std::string& name) {
+  static const bool on = std::getenv("WOS_TRACE_ODD_OPENS") != nullptr;
+  static const char* match = std::getenv("WOS_TRACE_OPEN");  // also trace names containing this
+  bool odd = name.empty();
+  for (unsigned char c : name) odd |= c < 0x20 || c > 0x7E;
+  const bool hit = match && *match && strcasestr(name.c_str(), match) != nullptr;
+  if (!(on && odd) && !hit) return;
+  static std::atomic<int> left{8};
+  if (left.fetch_sub(1) <= 0) return;
+  std::string hex;
+  char b[8];
+  for (unsigned char c : name) {
+    std::snprintf(b, sizeof b, "%02X ", c);
+    hex += b;
+  }
+  std::fprintf(stderr, "[files] open name (%zu bytes): %s| lr 0x%08X chain", name.size(), hex.c_str(),
+               static_cast<std::uint32_t>(ctx.lr));
+  if (name.size() >= 4) {  // the first four bytes may be a pointer to the real text
+    const std::uint32_t p = (std::uint32_t(std::uint8_t(name[0])) << 24) |
+                            (std::uint32_t(std::uint8_t(name[1])) << 16) |
+                            (std::uint32_t(std::uint8_t(name[2])) << 8) | std::uint8_t(name[3]);
+    if (p >= 0x40000000u && p < 0xA0000000u) {
+      std::string t;
+      for (std::uint32_t i = 0; i < 80; ++i) {
+        const char c = static_cast<char>(base[p + i]);
+        if (!c) break;
+        t += (c >= 0x20 && c < 0x7F) ? c : '?';
+      }
+      std::fprintf(stderr, " [*0x%08X = \"%s\"]", p, t.c_str());
+    }
+  }
+  std::uint32_t sp = ctx.r1.u32;
+  for (int i = 0; i < 14 && sp; ++i) {
+    const std::uint32_t next = rd32(base, sp);
+    if (!next || next <= sp) break;
+    std::fprintf(stderr, " 0x%08X", rd32(base, next - 8));
+    sp = next;
+  }
+  std::fprintf(stderr, "\n");
+}
+
 std::uint32_t open_path(std::uint8_t* base, std::uint32_t phandle, std::uint32_t pattr,
                         std::uint32_t piosb) {
-  const std::string guest = object_name(base, pattr);
+  std::string guest = object_name(base, pattr);
+  // OBJECT_ATTRIBUTES.RootDirectory: the name is relative to an open directory.
+  // 0xFFFFFFFD and the like are pseudo handles for the object namespace root.
+  const std::uint32_t root = pattr ? rd32(base, pattr) : 0;
+  if (root && root < 0xFFFFFF00u) {
+    std::lock_guard<std::mutex> lock(g_f);
+    auto it = g_files.find(root);
+    if (it != g_files.end() && it->second.directory) {
+      std::string dir = it->second.guest;
+      if (!dir.empty() && dir.back() != '\\') dir += '\\';
+      guest = dir + guest;
+    } else {
+      char tag[32];
+      std::snprintf(tag, sizeof tag, "<root 0x%08X>\\", root);
+      guest = tag + guest;
+    }
+  }
   std::string host;
   const bool found = resolve(guest, &host);
   note_path(guest, found);
@@ -114,6 +185,7 @@ std::uint32_t open_path(std::uint8_t* base, std::uint32_t phandle, std::uint32_t
   struct stat st {};
   if (stat(host.c_str(), &st) != 0) return kStatusObjectNameNotFound;
   OpenFile f;
+  f.guest = guest;
   f.host = host;
   f.directory = S_ISDIR(st.st_mode);
   f.size = static_cast<std::uint64_t>(st.st_size);
@@ -156,20 +228,27 @@ void wos_kernel_report_files() {
   for (const auto& p : g_paths) std::fprintf(stderr, "  %s\n", p.c_str());
   for (const auto& [host, r] : g_reads) {
     const auto slash = host.rfind('/');
-    std::fprintf(stderr, "  read %s: %llu calls, %llu bytes\n",
+    std::fprintf(stderr, "  read %s: %llu calls, %llu bytes",
                  host.substr(slash == std::string::npos ? 0 : slash + 1).c_str(),
                  static_cast<unsigned long long>(r.first), static_cast<unsigned long long>(r.second));
+    const ReadTrace& t = g_trace[host];
+    std::fprintf(stderr, ", furthest byte %llu, first reads:", static_cast<unsigned long long>(t.furthest));
+    for (const auto& [off, n] : t.first)
+      std::fprintf(stderr, " %llu+%u", static_cast<unsigned long long>(off), n);
+    std::fprintf(stderr, "\n");
   }
 }
 
 // NtCreateFile(HANDLE*, access, OBJECT_ATTRIBUTES*, IO_STATUS_BLOCK*, ...)
 WOS_IMPORT(NtCreateFile) {
   wos_kernel_trace("NtCreateFile");
+  trace_odd_open(base, ctx, object_name(base, ctx.r5.u32));
   ctx.r3.u64 = open_path(base, ctx.r3.u32, ctx.r5.u32, ctx.r6.u32);
 }
 // NtOpenFile(HANDLE*, access, OBJECT_ATTRIBUTES*, IO_STATUS_BLOCK*, share, options)
 WOS_IMPORT(NtOpenFile) {
   wos_kernel_trace("NtOpenFile");
+  trace_odd_open(base, ctx, object_name(base, ctx.r5.u32));
   ctx.r3.u64 = open_path(base, ctx.r3.u32, ctx.r5.u32, ctx.r6.u32);
 }
 
@@ -177,43 +256,73 @@ WOS_IMPORT(NtOpenFile) {
 //            LARGE_INTEGER* offset). Reads complete synchronously; the event of
 // an overlapped read is signaled so waiters see the completion.
 namespace {
-void read_file(PPCContext& ctx, std::uint8_t* base);
-}
-WOS_IMPORT(NtReadFile) {
-  const std::uint32_t event = ctx.r4.u32, apc = ctx.r5.u32, apc_ctx = ctx.r6.u32;
-  const std::uint32_t iosb = ctx.r7.u32;
-  read_file(ctx, base);
-  if (event) wos_kernel_signal_handle(event);
-  // ReadFileEx-style completion: run apc(apc_ctx, iosb, 0) at the next
-  // alertable wait. The routine pointer's low bit is a flag, not an address bit.
-  if (apc & ~1u) wos_kernel_queue_apc(apc & ~1u, apc_ctx, iosb, 0);
-}
-namespace {
-void read_file(PPCContext& ctx, std::uint8_t* base) {
+// Reads up to `len` bytes at the request's offset (or the current position)
+// into `out`; fills the IO_STATUS_BLOCK and returns the NTSTATUS.
+std::uint32_t read_core(std::uint8_t* base, std::uint32_t handle, std::uint32_t piosb,
+                        std::uint32_t poffset, std::uint32_t len, std::vector<std::uint8_t>& out) {
   std::lock_guard<std::mutex> lock(g_f);
-  auto it = g_files.find(ctx.r3.u32);
-  if (it == g_files.end() || !it->second.fp) {
-    ctx.r3.u64 = kStatusInvalidHandle;
-    return;
-  }
+  auto it = g_files.find(handle);
+  if (it == g_files.end() || !it->second.fp) return kStatusInvalidHandle;
   OpenFile& f = it->second;
-  if (ctx.r10.u32) f.pos = rd64(base, ctx.r10.u32);
-  const std::uint32_t piosb = ctx.r7.u32, buf = ctx.r8.u32, len = ctx.r9.u32;
+  if (poffset) f.pos = rd64(base, poffset);
   if (f.pos >= f.size) {
     io_status(base, piosb, kStatusEndOfFile, 0);
-    ctx.r3.u64 = kStatusEndOfFile;
-    return;
+    return kStatusEndOfFile;
   }
   std::fseek(f.fp, static_cast<long>(f.pos), SEEK_SET);
-  const std::size_t got = std::fread(base + buf, 1, len, f.fp);
+  auto& tr = g_trace[f.host];
+  if (tr.first.size() < 8) tr.first.emplace_back(f.pos, len);
+  out.resize(len);
+  const std::size_t got = std::fread(out.data(), 1, len, f.fp);
+  out.resize(got);
+  tr.furthest = std::max<std::uint64_t>(tr.furthest, f.pos + got);
   f.pos += got;
   auto& r = g_reads[f.host];
   ++r.first;
   r.second += got;
   io_status(base, piosb, kStatusSuccess, static_cast<std::uint32_t>(got));
-  ctx.r3.u64 = kStatusSuccess;
+  return kStatusSuccess;
+}
+
+void complete(std::uint8_t* base, std::uint32_t event, std::uint32_t apc, std::uint32_t apc_ctx,
+              std::uint32_t iosb) {
+  (void)base;
+  if (event) wos_kernel_signal_handle(event);
+  // ReadFileEx-style completion: run apc(apc_ctx, iosb, 0) at the next
+  // alertable wait. The routine pointer's low bit is a flag, not an address bit.
+  if (apc & ~1u) wos_kernel_queue_apc(apc & ~1u, apc_ctx, iosb, 0);
 }
 }  // namespace
+
+WOS_IMPORT(NtReadFile) {
+  const std::uint32_t event = ctx.r4.u32, apc = ctx.r5.u32, apc_ctx = ctx.r6.u32;
+  const std::uint32_t iosb = ctx.r7.u32, buf = ctx.r8.u32, len = ctx.r9.u32;
+  std::vector<std::uint8_t> data;
+  const std::uint32_t st = read_core(base, ctx.r3.u32, iosb, ctx.r10.u32, len, data);
+  if (!data.empty()) std::memcpy(base + buf, data.data(), data.size());
+  ctx.r3.u64 = st;
+  if (st == kStatusInvalidHandle) return;
+  complete(base, event, apc, apc_ctx, iosb);
+}
+
+// NtReadFileScatter(HANDLE, event, apc, apc_ctx, IO_STATUS_BLOCK*,
+//                   u32* segments, length, LARGE_INTEGER* offset, key): like
+// NtReadFile, but the destination is a list of 4 KB pages (one guest address
+// per page). The game's sound streaming reads this way.
+WOS_IMPORT(NtReadFileScatter) {
+  const std::uint32_t event = ctx.r4.u32, apc = ctx.r5.u32, apc_ctx = ctx.r6.u32;
+  const std::uint32_t iosb = ctx.r7.u32, segments = ctx.r8.u32, len = ctx.r9.u32;
+  std::vector<std::uint8_t> data;
+  const std::uint32_t st = read_core(base, ctx.r3.u32, iosb, ctx.r10.u32, len, data);
+  for (std::size_t done = 0, page = 0; done < data.size(); done += 4096, ++page) {
+    const std::uint32_t dst = rd32(base, segments + static_cast<std::uint32_t>(page) * 4);
+    const std::size_t n = std::min<std::size_t>(4096, data.size() - done);
+    if (dst) std::memcpy(base + dst, data.data() + done, n);
+  }
+  ctx.r3.u64 = st;
+  if (st == kStatusInvalidHandle) return;
+  complete(base, event, apc, apc_ctx, iosb);
+}
 
 // NtQueryInformationFile(HANDLE, IO_STATUS_BLOCK*, info, length, class)
 WOS_IMPORT(NtQueryInformationFile) {

@@ -21,6 +21,7 @@ void wos_kernel_debug_text(const char* text);
 void wos_kernel_init_pcr(unsigned pcr, const char* role);
 void wos_gpu_set_base(unsigned char* base);
 void wos_gpu_report();
+void wos_audio_report();
 // GPU glue between kernel_gpu.cpp and pm4_runner.cpp.
 void wos_pm4_kick(unsigned wptr);
 void wos_pm4_report();

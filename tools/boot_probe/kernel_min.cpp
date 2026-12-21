@@ -6,6 +6,8 @@
 // This is a diagnostic kernel for boot research, not a runtime for the port.
 #include "kernel_common.h"
 
+#include <algorithm>
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -275,4 +277,37 @@ WOS_IMPORT(VdIsHSIOTrainingSucceeded) {
 WOS_IMPORT(RtlFillMemoryUlong) {
   const std::uint32_t dest = ctx.r3.u32, length = ctx.r4.u32, pattern = ctx.r5.u32;
   for (std::uint32_t i = 0; i + 4 <= length; i += 4) wr32(base, dest + i, pattern);
+}
+
+// Wide <-> narrow conversions (guest wide characters are big-endian UTF-16).
+// The game builds every file name as a wide string and narrows it with
+// WideCharToMultiByte, which ends here; a stub left the buffer as stack
+// garbage, so the sound system opened files named after stale pointers and
+// the async loader reported a dirty disc. Characters above 0xFF become '?'.
+// NTSTATUS RtlUnicodeToMultiByteN(char* out, u32 out_max, u32* out_len,
+//                                 const wchar* in, u32 in_bytes)
+WOS_IMPORT(RtlUnicodeToMultiByteN) {
+  const std::uint32_t out = ctx.r3.u32, out_max = ctx.r4.u32, pout_len = ctx.r5.u32;
+  const std::uint32_t in = ctx.r6.u32, in_bytes = ctx.r7.u32;
+  const std::uint32_t n = std::min(out_max, in_bytes / 2);
+  for (std::uint32_t i = 0; i < n; ++i) {
+    const std::uint16_t c = static_cast<std::uint16_t>((base[in + 2 * i] << 8) | base[in + 2 * i + 1]);
+    base[out + i] = static_cast<std::uint8_t>(c < 0x100 ? c : '?');
+  }
+  if (pout_len) wr32(base, pout_len, n);
+  ctx.r3.u64 = 0;
+}
+
+// NTSTATUS RtlMultiByteToUnicodeN(wchar* out, u32 out_max_bytes, u32* out_bytes,
+//                                 const char* in, u32 in_bytes)
+WOS_IMPORT(RtlMultiByteToUnicodeN) {
+  const std::uint32_t out = ctx.r3.u32, out_max = ctx.r4.u32, pout_len = ctx.r5.u32;
+  const std::uint32_t in = ctx.r6.u32, in_bytes = ctx.r7.u32;
+  const std::uint32_t n = std::min(out_max / 2, in_bytes);
+  for (std::uint32_t i = 0; i < n; ++i) {
+    base[out + 2 * i] = 0;
+    base[out + 2 * i + 1] = base[in + i];
+  }
+  if (pout_len) wr32(base, pout_len, n * 2);
+  ctx.r3.u64 = 0;
 }

@@ -716,3 +716,14 @@
 - `kernel_gpu.cpp`: registradores por MMIO compartilhados com o CP, tratador de interrupção com o número de CPU (PCR+0x10C), status de vblank (0x1951) ligado a cada vblank, contagem de registradores acessados.
 - `scripts/recompile_pipeline.py game`: `switch` dos jump tables passa a usar os 32 bits baixos do índice (512 switches); teste novo.
 - Com MEGACITY e 17 blocos da cidade (cópia própria, fora do Git), o jogo fica no laço lendo o controle, ~10.500 draws e 121 quadros, sem crash.
+
+## 2026-12-21 — Quadros capturados, som ligado e fim do falso "disco sujo"
+- Boot probe: captura de quadros (`xenos_texture.h`, game-agnóstico: fetch constants, endereço tiled do Xenos, DXT1/3/5 e formatos simples, PNG). `WOS_DUMP_FRAMES` + `WOS_DUMP_DIR` gravam texturas de cada quadro e uma folha de contato. Vista a tela de carregamento (arte do Homem-Aranha, texto "LOADING").
+- PM4: `SET_CONSTANT`/`SET_CONSTANT2`/`SET_SHADER_CONSTANTS`/`LOAD_ALU_CONSTANT` e opcodes sem efeito na GPU nula; ganchos de draw e swap.
+- Novo `kernel_audio.cpp`: driver de áudio nulo (callback a cada 5,33 ms, quadros aceitos e descartados).
+- `XamNotifyCreateListener` devolve um handle real (com 0 o som se desligava e a fila de mensagens enchia).
+- Threads recebem o número do processador da máscara de criação e de `KeSetAffinityThread` (PCR+0x10C); o motor de som junta um worker por núcleo numa barreira e travava com todos no CPU 0.
+- `RtlUnicodeToMultiByteN`/`RtlMultiByteToUnicodeN` implementados: o jogo monta nomes de arquivo em UTF-16 e o stub deixava lixo da pilha no nome, o carregador assíncrono falhava e o jogo mostrava o erro de disco sujo.
+- `NtReadFileScatter`, `RootDirectory` em `OBJECT_ATTRIBUTES`, rastro de leituras por arquivo; `WOS_TRACE_OPEN`, `WOS_TRACE_ODD_OPENS` e `WOS_TRACE_IMPORT` mostram a cadeia de chamadas do jogo.
+- Pipeline: divisões inteiras protegidas (PPC não gera exceção em divisão por zero, x64 sim; 2271 divisões) e saída do boot probe lida com `errors="replace"`.
+- Estado: o carregamento termina e o jogo pede os bancos de som (`init.bnk`, `common*.bnk`) dentro de `sound\soundsrc_rvb.pck`; sem o conteúdo real desse arquivo fica na tela de carregamento. Nada do jogo entrou no Git.

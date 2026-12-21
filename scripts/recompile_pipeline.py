@@ -207,6 +207,39 @@ def narrow_switch_index(ppc: Path) -> int:
     return total
 
 
+def guard_division(ppc: Path) -> int:
+    """Make generated integer divisions total, as PowerPC divides are.
+
+    divw/divwu/divd/divdu never trap on PowerPC (dividing by zero, or the most
+    negative value by -1, gives an undefined value), but XenonRecomp emits a
+    plain C++ `/`, which raises SIGFPE on x64 (seen in the game's audio code,
+    sub_829F7F80). Division by zero now yields 0 and the overflow case yields
+    the dividend. Returns the number of divisions rewritten."""
+    import re
+    reg = r"((?:ctx\.)?r\d+)"
+    rules = [
+        (re.compile(rf"{reg}\.s32 = {reg}\.s32 / {reg}\.s32;"),
+         r"\1.s32 = \3.s32 == 0 ? 0 : (\3.s32 == -1 ? int32_t(0u - uint32_t(\2.s32)) : \2.s32 / \3.s32);"),
+        (re.compile(rf"{reg}\.u32 = {reg}\.u32 / {reg}\.u32;"),
+         r"\1.u32 = \3.u32 == 0 ? 0u : \2.u32 / \3.u32;"),
+        (re.compile(rf"{reg}\.s64 = {reg}\.s64 / {reg}\.s64;"),
+         r"\1.s64 = \3.s64 == 0 ? 0 : (\3.s64 == -1 ? int64_t(0ull - uint64_t(\2.s64)) : \2.s64 / \3.s64);"),
+        (re.compile(rf"{reg}\.u64 = {reg}\.u64 / {reg}\.u64;"),
+         r"\1.u64 = \3.u64 == 0 ? 0ull : \2.u64 / \3.u64;"),
+    ]
+    total = 0
+    for unit in sorted(ppc.glob("ppc_recomp.*.cpp")):
+        text = unit.read_text(encoding="utf-8", errors="replace")
+        changed = 0
+        for pattern, replacement in rules:
+            text, n = pattern.subn(replacement, text)
+            changed += n
+        if changed:
+            unit.write_text(text, encoding="utf-8")
+            total += changed
+    return total
+
+
 def write_function_overrides(toml: Path, overrides: dict):
     """Append explicit function bounds to the generated TOML's [main] table
     (the only table wos_config_gen writes). Replaces an earlier block."""
@@ -302,6 +335,7 @@ def game(args) -> dict:
         write_function_overrides(toml, overrides)
 
     narrowed = narrow_switch_index(ppc)
+    guarded = guard_division(ppc)
 
     summary = {
         "mode": "game", "title_id": meta["title_id"], "media_id": meta["media_id"],
@@ -309,7 +343,7 @@ def game(args) -> dict:
         "generated_bytes": sum(p.stat().st_size for p in units),
         "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
         "switch_bound_overrides": len(overrides), "switches_still_escaping": len(escapes),
-        "switch_index_narrowed": narrowed,
+        "switch_index_narrowed": narrowed, "divisions_guarded": guarded,
         "work": str(work), "compiled": False,
     }
     if args.compile_check:
@@ -357,8 +391,9 @@ def boot_probe(args) -> dict:
          f"-DWOS_XENONRECOMP_ROOT={tc.root / 'xenonrecomp'}", f"-DWOS_PPC_DIR={ppc}",
          f"-DWOS_IMPORT_STUBS={stubs}"], log)
     run(["cmake", "--build", build, "--parallel", str(args.jobs)], log)
+    # The report can quote guest strings that are not UTF-8 (bad paths).
     result = subprocess.run([str(build / exe("wos_boot_probe")), str(xex), str(args.timeout)],
-                            capture_output=True, text=True, timeout=args.timeout + 60)
+                            capture_output=True, text=True, errors="replace", timeout=args.timeout + 60)
     report = result.stdout + result.stderr
     (work / "boot_probe.txt").write_text(report, encoding="utf-8")
     outcome = next((line.strip("= ").strip() for line in report.splitlines()

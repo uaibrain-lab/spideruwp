@@ -67,6 +67,7 @@ void report(const char* why) {
   }
   wos_kernel_report_files();
   wos_gpu_report();
+  wos_audio_report();
   out("game debug output (DbgPrint, first lines):\n");
   for (const auto& t : g_debug_text) {
     out("  | ");
@@ -157,8 +158,33 @@ void wos_kernel_fatal(const char* name, unsigned code, unsigned long long lr) {
   _exit(6);
 }
 
-void wos_import_called(unsigned index, PPCContext& ctx, unsigned char*) {
+// WOS_TRACE_IMPORT=<name>: print the guest call chain (back chain at 0(r1),
+// saved LR at -8 from each caller frame) the first few times a stubbed
+// import of that name is called, to find which game path reaches it.
+void trace_import(unsigned index, const PPCContext& ctx, const unsigned char* base) {
+  static const char* want = std::getenv("WOS_TRACE_IMPORT");
+  if (!want || !*want || index >= kWosImportCount || std::strcmp(want, kWosImportNames[index]) != 0) return;
+  static int left = 4;
+  if (left-- <= 0) return;
+  auto rd = [base](std::uint32_t a) {
+    return (std::uint32_t(base[a]) << 24) | (std::uint32_t(base[a + 1]) << 16) |
+           (std::uint32_t(base[a + 2]) << 8) | base[a + 3];
+  };
+  std::fprintf(stderr, "[trace] %s r3 0x%08X r4 0x%08X lr 0x%08X chain", want, ctx.r3.u32, ctx.r4.u32,
+               static_cast<std::uint32_t>(ctx.lr));
+  std::uint32_t sp = ctx.r1.u32;
+  for (int i = 0; i < 16 && sp; ++i) {
+    const std::uint32_t next = rd(sp);
+    if (!next || next <= sp) break;
+    std::fprintf(stderr, " 0x%08X", rd(next - 8));
+    sp = next;
+  }
+  std::fprintf(stderr, "\n");
+}
+
+void wos_import_called(unsigned index, PPCContext& ctx, unsigned char* base) {
   std::lock_guard<std::mutex> lock(g_log);
+  trace_import(index, ctx, base);
   if (index < g_counts.size()) {
     if (g_counts[index]++ == 0 && g_order_len < kMaxOrder) g_order[g_order_len++] = index;
     g_last = static_cast<int>(index);

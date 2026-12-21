@@ -169,10 +169,17 @@ privado e grava `boot_probe.txt` na pasta privada: imports implementados usados,
 imports stubados alcançados em ordem e onde parou (timeout, falha ou caminho fatal
 como KeBugCheck).
 
+Variáveis de ambiente do probe (rodando `wos_boot_probe <xex> [segundos] [orçamento de imports]` direto):
+- `WOS_GAME_DIR`: pasta com os arquivos do disco (cópia própria, fora do Git).
+- `WOS_DUMP_DIR` + `WOS_DUMP_FRAMES=200,600,...`: grava, por quadro listado (e no último),
+  `frameNNNNN.txt` com as texturas usadas, um PNG por textura e `frameNNNNN_sheet.png`.
+- `WOS_TRACE_IMPORT=<nome>`: cadeia de chamadas do jogo nas primeiras chamadas a um import stubado.
+- `WOS_TRACE_OPEN=<trecho>` e `WOS_TRACE_ODD_OPENS=1`: cadeia de chamadas de aberturas de arquivo
+  com esse trecho no nome ou com bytes não imprimíveis.
+
 ## Próximos passos técnicos
-1. Desenho de verdade (Xenos → imagem) para ver em que tela o jogo está; mais
-   blocos da cidade conforme ele pedir e, em paralelo, um pacote de som substituto ou o arquivo real
-   lido direto do PC do usuário.
+1. Ler os bancos de som de `sound\soundsrc_rvb.pck` (pelo menos o índice e os bancos do começo
+   do arquivo) para passar da tela de carregamento; depois os vídeos `attract.bik` se pedidos.
 2. Depois: desenho de verdade (Xenos → D3D12), que hoje é só contado.
 3. Implementar as instruções VMX que o XenonRecomp descarta (`vrfip128` etc.).
 4. Detectar setjmp/longjmp e revisar as jump tables (o OldestBen relata 33

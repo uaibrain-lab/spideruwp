@@ -44,6 +44,22 @@ std::uint8_t* g_base = nullptr;
 
 thread_local std::uint32_t t_self = 0;  // current guest thread object
 
+// Probe-private fields of our thread objects (beyond what the game reads):
+// +0x10 suspend count, +0x14..+0x20 start parameters, +0x24 the thread's PCR,
+// +0x28 its processor number, +0x2C its affinity mask. The game's audio
+// engine runs one worker per hardware thread and meets them at a barrier
+// indexed by the processor number in PCR+0x10C, so every thread must report
+// the processor it was created on (or moved to), not all CPU 0.
+constexpr std::uint32_t kThreadPcr = 0x24, kThreadCpu = 0x28, kThreadAffinity = 0x2C;
+constexpr std::uint32_t kPcrProcessor = 0x10C;
+thread_local std::uint32_t t_cpu = 0;  // processor of the current thread
+
+std::uint32_t lowest_cpu(std::uint32_t mask) {
+  for (std::uint32_t i = 0; i < 6; ++i)
+    if (mask & (1u << i)) return i;
+  return 0;
+}
+
 // User APCs (ReadFileEx-style I/O completions) run on the thread that queued
 // them, at its next alertable wait, as routine(context, arg1, arg2).
 struct Apc {
@@ -205,6 +221,12 @@ void run_guest_thread(std::uint32_t obj, std::uint32_t startup, std::uint32_t st
   const std::uint32_t stack = guest_alloc(size, 0x1000u);
   const std::uint32_t pcr = guest_alloc(0x1000u, 0x1000u);
   wos_kernel_init_pcr(pcr, nullptr);
+  {
+    std::lock_guard<std::mutex> lock(g_k);
+    t_cpu = rd32(g_base, obj + kThreadCpu);
+    wr32(g_base, obj + kThreadPcr, pcr);
+    wr8(g_base, pcr + kPcrProcessor, static_cast<std::uint8_t>(t_cpu));
+  }
   ctx.r1.u64 = stack + size - 0x100;
   ctx.r13.u64 = pcr;
   std::uint32_t target = start;
@@ -247,6 +269,8 @@ void wos_kernel_init_pcr(std::uint32_t pcr, const char* role) {
   if (!t_self) t_self = new_object(kThread, 0x200, 0);
   wr32(g_base, pcr + 0x100, t_self);
   wr32(g_base, t_self + 0x14C, g_next_tid.fetch_add(1));
+  wr32(g_base, t_self + kThreadPcr, pcr);
+  wr8(g_base, pcr + kPcrProcessor, static_cast<std::uint8_t>(t_cpu));
 }
 
 unsigned wos_kernel_threads_started() { return g_threads_started.load(); }
@@ -273,6 +297,12 @@ WOS_IMPORT(ExCreateThread) {
     wr32(base, obj + 0x18, start);
     wr32(base, obj + 0x1C, context);
     wr32(base, obj + 0x20, stack);
+    // The top byte of the creation flags is the processor mask; with none
+    // the thread starts on its creator's processor.
+    const std::uint32_t mask = (ctx.r9.u32 >> 24) & 0x3Fu;
+    const std::uint32_t cpu = mask ? lowest_cpu(mask) : t_cpu;
+    wr32(base, obj + kThreadCpu, cpu);
+    wr32(base, obj + kThreadAffinity, mask ? mask : (1u << cpu));
   }
   if (phandle) wr32(base, phandle, h);
   if (ptid) wr32(base, ptid, h);
@@ -332,9 +362,26 @@ WOS_IMPORT(ObReferenceObjectByHandle) {
 }
 WOS_IMPORT(ObReferenceObject) { (void)base; (void)ctx; }
 WOS_IMPORT(ObDereferenceObject) { (void)base; (void)ctx; }
+// KeSetAffinityThread(KTHREAD* thread, u32 affinity, u32* previous)
 WOS_IMPORT(KeSetAffinityThread) {
-  (void)base;
-  if (ctx.r5.u32) wr32(base, ctx.r5.u32, 0x3F);
+  std::lock_guard<std::mutex> lock(g_k);
+  std::uint32_t obj = ctx.r3.u32;
+  if (const std::uint32_t h = object_of(obj)) obj = h;  // a handle, not an object
+  const std::uint32_t mask = ctx.r4.u32 & 0x3Fu;
+  std::uint32_t prev = 0x3F;
+  if (obj && rd8(base, obj) == kThread) {
+    prev = rd32(base, obj + kThreadAffinity);
+    if (!prev) prev = 1u << rd32(base, obj + kThreadCpu);
+    if (mask) {
+      const std::uint32_t cpu = lowest_cpu(mask);
+      wr32(base, obj + kThreadAffinity, mask);
+      wr32(base, obj + kThreadCpu, cpu);
+      if (const std::uint32_t pcr = rd32(base, obj + kThreadPcr))
+        wr8(base, pcr + kPcrProcessor, static_cast<std::uint8_t>(cpu));
+      if (obj == t_self) t_cpu = cpu;
+    }
+  }
+  if (ctx.r5.u32) wr32(base, ctx.r5.u32, prev);
   ctx.r3.u64 = kStatusSuccess;
 }
 WOS_IMPORT(KeSetBasePriorityThread) { (void)base; ctx.r3.u64 = 0; }
@@ -364,6 +411,20 @@ WOS_IMPORT(NtCreateEvent) {
   const ObjType type = ctx.r5.u32 ? kSynchronizationEvent : kNotificationEvent;
   ctx.r3.u64 = create_handle(ctx.r3.u32, type, 0x10, ctx.r6.u32 ? 1 : 0);
 }
+// HANDLE XamNotifyCreateListener(u64 areas, u32 version): a waitable listener
+// for system notifications (sign-in, storage, UI). The probe never posts any,
+// so the listener stays unsignaled and XNotifyGetNext keeps reporting none;
+// a null handle makes the game's sound system give up during init.
+WOS_IMPORT(XamNotifyCreateListener) {
+  wos_kernel_trace("XamNotifyCreateListener");
+  const std::uint32_t slot = guest_alloc(4u, 4u);
+  if (create_handle(slot, kNotificationEvent, 0x10, 0) != kStatusSuccess) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  ctx.r3.u64 = rd32(base, slot);
+}
+
 // NtCreateSemaphore(HANDLE*, OBJECT_ATTRIBUTES*, s32 initial, s32 maximum)
 WOS_IMPORT(NtCreateSemaphore) {
   (void)base;
