@@ -803,6 +803,9 @@
   nela); em outras a cidade é desenhada por trás dela. As leituras de arquivo são iguais nos dois casos.
   Na trava, uma thread de jobs carrega recursos esperando cercas da GPU uma a uma (o ritmo de 30
   quadros por segundo está certo).
+- `lwarx`/`stwcx.` estritos: o pipeline reescreve as reservas para `WOS_LWARX*`/`WOS_STWCX*`
+  (`tools/boot_probe/reservation.cpp`), e a escrita condicional só vale se nenhuma outra escrita
+  condicional tocou o endereço desde a leitura (um compare-and-swap aceitava o caso ABA).
 - `mftb` passa a contar a 50 MHz (a frequência que `KeQueryPerformanceFrequency` informa) em vez do
   TSC do PC: o jogo mede com ele a fase do vblank ao apresentar um quadro e os tempos de espera.
 - Reprodutor: resolve de profundidade (mapas de sombra, profundidade para passes seguintes) vira

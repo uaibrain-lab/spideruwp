@@ -240,6 +240,43 @@ def guard_division(ppc: Path) -> int:
     return total
 
 
+def strict_reservations(ppc: Path) -> int:
+    """Route lwarx/ldarx and stwcx./stdcx. through WOS_LWARX/WOS_STWCX.
+
+    XenonRecomp emits a reservation as a plain load and the conditional store
+    as a compare-and-swap on the loaded value. A compare-and-swap succeeds when
+    another thread changed the word and changed it back in between (ABA), which
+    a PowerPC reservation never allows; lock-free lists such as the game's job
+    queue then lose entries. The macros (tools/boot_probe/wos_mmio.h) also
+    check that no other conditional store hit the address since the load.
+    Returns the number of loads and stores rewritten."""
+    import re
+    addr = r"base \+ ((?:ctx\.)?r\d+\.u32)"
+    rules = [
+        (re.compile(rf"ctx\.reserved\.u32 = \*\(uint32_t\*\)\({addr}\);"),
+         r"ctx.reserved.u32 = WOS_LWARX32(base, \1);"),
+        (re.compile(rf"ctx\.reserved\.u64 = \*\(uint64_t\*\)\({addr}\);"),
+         r"ctx.reserved.u64 = WOS_LWARX64(base, \1);"),
+        (re.compile(rf"__sync_bool_compare_and_swap\(reinterpret_cast<uint32_t\*>\({addr}\), "
+                    r"ctx\.reserved\.s32, (__builtin_bswap32\([^;]*\))\);"),
+         r"WOS_STWCX32(base, \1, ctx.reserved.s32, \2);"),
+        (re.compile(rf"__sync_bool_compare_and_swap\(reinterpret_cast<uint64_t\*>\({addr}\), "
+                    r"ctx\.reserved\.s64, (__builtin_bswap64\([^;]*\))\);"),
+         r"WOS_STWCX64(base, \1, ctx.reserved.s64, \2);"),
+    ]
+    total = 0
+    for unit in sorted(ppc.glob("ppc_recomp.*.cpp")):
+        text = unit.read_text(encoding="utf-8", errors="replace")
+        changed = 0
+        for pattern, replacement in rules:
+            text, n = pattern.subn(replacement, text)
+            changed += n
+        if changed:
+            unit.write_text(text, encoding="utf-8")
+            total += changed
+    return total
+
+
 VMX_EXT_HEADER = REPO / "tools" / "recomp_support" / "wos_vmx_ext.h"
 
 # Instructions XenonRecomp drops without emitting code (the comment with the
@@ -438,6 +475,7 @@ def game(args) -> dict:
 
     narrowed = narrow_switch_index(ppc)
     guarded = guard_division(ppc)
+    reserved = strict_reservations(ppc)
     vmx = patch_vmx_traps(ppc)
 
     summary = {
@@ -446,7 +484,7 @@ def game(args) -> dict:
         "generated_bytes": sum(p.stat().st_size for p in units),
         "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
         "switch_bound_overrides": len(overrides), "switches_still_escaping": len(escapes),
-        "switch_index_narrowed": narrowed, "divisions_guarded": guarded,
+        "switch_index_narrowed": narrowed, "divisions_guarded": guarded, "reservations_strict": reserved,
         "vmx_traps_patched": vmx,
         "work": str(work), "compiled": False,
     }

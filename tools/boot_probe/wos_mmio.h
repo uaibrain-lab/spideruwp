@@ -34,3 +34,16 @@ void wos_mmio_store32(std::uint8_t* base, std::uint32_t address, std::uint32_t v
     if (!wos_func_) wos_indirect_miss(wos_target_, &ctx, base);          \
     wos_func_(ctx, base);                                                \
   } while (0)
+
+// lwarx/ldarx and stwcx./stdcx. (rewritten by scripts/recompile_pipeline.py,
+// strict_reservations): a conditional store succeeds only if no other
+// conditional store hit the same doubleword since this thread's reserving
+// load, as on PowerPC, and not merely when the value compares equal (ABA).
+std::uint32_t wos_lwarx32(std::uint8_t* base, std::uint32_t ea);
+std::uint64_t wos_lwarx64(std::uint8_t* base, std::uint32_t ea);
+bool wos_stwcx32(std::uint8_t* base, std::uint32_t ea, std::int32_t expected, std::uint32_t value);
+bool wos_stwcx64(std::uint8_t* base, std::uint32_t ea, std::int64_t expected, std::uint64_t value);
+#define WOS_LWARX32(b, ea) wos_lwarx32((b), (ea))
+#define WOS_LWARX64(b, ea) wos_lwarx64((b), (ea))
+#define WOS_STWCX32(b, ea, expected, value) wos_stwcx32((b), (ea), (expected), static_cast<std::uint32_t>(value))
+#define WOS_STWCX64(b, ea, expected, value) wos_stwcx64((b), (ea), (expected), static_cast<std::uint64_t>(value))
