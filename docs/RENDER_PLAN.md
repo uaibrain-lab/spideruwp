@@ -20,13 +20,47 @@ pasta privada.
   (`const0Relative && const1Relative`, não implementado no XenosRecomp).
 - 101 param em vertex fetch de um elemento que a declaração de vértices não lista.
 
+## Modo WOS do tradutor (21/12/2026)
+`tools/render/xenosrecomp-wos.patch` (aplicar sobre o commit acima) liga, com `-DWOS_RECOMP`, um modo
+que não depende da tabela de constantes nem da declaração de vértices:
+- todas as constantes ALU vêm de um vetor `C(i)` (256 float4 por estágio); acesso relativo vira
+  `C(n + a0)` / `C(n + aL)`; constantes literais do shader (`def`) continuam locais;
+- vertex fetch vira `wos_vfetch(...)`, que lê os vértices direto da memória da GPU (512 MB como
+  `ByteAddressBuffer`) com a fetch constant, o formato e a troca de bytes certos;
+- texturas e samplers ligam pelo slot de fetch (`s0`..`s31`), bool constants por índice
+  (`wos_bool(n)`), loop constants `i0`..`i31`, 64 registradores;
+- export para um interpolador que o shader não declara vai para `wosDiscard`.
+`tools/render/wos_xenos_common.hlsli` define tudo isso (layout de bindings no topo do arquivo).
+`tools/render/xenos_hlsl.cpp` aceita um container ou microcódigo puro (`--ucode vs|ps`), embrulhando o
+microcódigo num container com interpoladores genéricos (export i do VS = entrada i do PS = TEXCOORDi).
+Compilar: `tools/render/build_xenos_hlsl.sh <checkout do XenosRecomp com o patch> <saída>`.
+
+Resultados com a cópia do usuário:
+- containers achados na memória: 1.299 de 1.300 traduzem (antes 893); 842 compilam para DXIL. Os
+  outros parecem ser cabeçalhos cuja parte física (microcódigo) não está logo depois deles na
+  memória, então o scanner pegou lixo; por isso o caminho principal passou a ser o microcódigo
+  real que a GPU recebe.
+- **quadro da cidade gravado** (frame 5658): 1.317 draws, 44 shaders, 34 pares VS/PS, 56,5 MB de
+  memória. **Os 44 shaders viram HLSL e compilam para DXIL (D3D12) e SPIR-V (Vulkan)** com o DXC
+  compilado do fonte (`microsoft/DirectXShaderCompiler` 9c9779de).
+- Alvos do quadro: 1280x720 com MSAA 4x na EDRAM (formato de cor 2_10_10_10_FLOAT_AS_16_16_16_16,
+  profundidade 24/8), mais alvos menores (pós-processamento). Primitivas: quad list (744),
+  triangle strip (270), point list (192), rectangle list (73), triangle list (38).
+
+## Gravação de quadro (WCAP1)
+`tools/boot_probe/wcap.h` define o formato; o probe grava com `WOS_CAPTURE_FILE=arquivo` e
+`WOS_CAPTURE_FRAME=n` ou `WOS_CAPTURE_AFTER=segundos`. O arquivo tem os registradores do início do
+quadro, cada draw (mudanças de registrador, draw initiator, buffer de índices, shaders do `IM_LOAD`)
+e a memória que eles leem (microcódigo, índices, vértices, texturas). `tools/render/wcap.py info|shaders`
+lê o arquivo. Uma gravação contém dados do jogo: fica só na pasta privada.
+
 ## Próximos passos
-1. Completar o tradutor: endereçamento relativo duplo, vertex fetch sem declaração.
-2. Ligar o shader que a GPU carrega (`IM_LOAD`, endereço do microcódigo) ao container de origem
-   (a parte física do container é o microcódigo).
-3. Gravar um quadro completo no probe: estado dos registradores, constantes, fetch constants,
-   índices, vértices e texturas de cada draw.
-4. Reproduzir o quadro em D3D12 (no Linux: vkd3d sobre lavapipe; no CI Windows: D3D12 WARP) e
-   comparar a imagem.
-5. Levar o renderizador ao host UWP do Xbox.
-6. Depois disso: cache de shaders (pré-compilação) e upscaling, como pedido.
+1. Reproduzir o quadro gravado: EDRAM (alvos 1280x720 MSAA 4x e os pequenos), resolves
+   (cópia da EDRAM para a memória, que vira textura do passo seguinte), estados de blend,
+   profundidade e rasterização, viewport, e as primitivas que o D3D12 não tem (quad list,
+   rectangle list, point list com tamanho) convertidas em triângulos.
+2. Primeiro alvo de teste no Linux com Vulkan (lavapipe), usando o SPIR-V do mesmo HLSL; o backend
+   D3D12 do Xbox usa o DXIL do mesmo HLSL e o mesmo layout de bindings.
+3. Comparar a imagem com o que o jogo mostra (as texturas já conferidas em PNG ajudam).
+4. Levar o renderizador ao host UWP do Xbox.
+5. Depois disso: cache de shaders (pré-compilação) e upscaling, como pedido.

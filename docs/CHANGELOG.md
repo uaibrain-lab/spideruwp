@@ -753,3 +753,13 @@
 ## 2026-12-21 — Início do desenho de verdade
 - Plano em `docs/RENDER_PLAN.md`. Base dos shaders: XenosRecomp (MIT), só o recompilador para HLSL.
 - Boot probe: `WOS_DUMP_SHADERS` grava os containers de shader da memória do jogo (1.300 distintos); 893 viram HLSL.
+
+## 2026-12-21 — Quadro gravado e shaders do quadro compilando para D3D12
+- PM4: `IM_LOAD`/`IM_LOAD_IMMEDIATE` passam a registrar o microcódigo de VS/PS; `DRAW_INDX`/`DRAW_INDX_2`
+  expõem draw initiator e buffer de índices. Testes sintéticos novos em `pm4_test.cpp`.
+- Formato WCAP1 (`tools/boot_probe/wcap.h`, teste `wcap_test.cpp`) e gravação no probe
+  (`WOS_CAPTURE_FILE` + `WOS_CAPTURE_FRAME`/`WOS_CAPTURE_AFTER`); leitor `tools/render/wcap.py` com testes.
+- Modo WOS do XenosRecomp (`tools/render/xenosrecomp-wos.patch`), cabeçalho `wos_xenos_common.hlsli`
+  e ferramenta `xenos_hlsl` (container ou microcódigo puro).
+- Com a cópia do usuário: quadro da cidade gravado (1.317 draws, 44 shaders); os 44 shaders viram
+  DXIL e SPIR-V com o DXC compilado do fonte. Imagem ainda não desenhada (falta EDRAM/resolve).

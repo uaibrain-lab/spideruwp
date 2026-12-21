@@ -570,6 +570,13 @@ if(BUILD_TESTING)
     target_compile_options(wos_pm4_test PRIVATE -Wall -Wextra -Werror)
   endif()
   add_test(NAME wos_pm4 COMMAND wos_pm4_test)
+  add_executable(wos_wcap_test tools/boot_probe/wcap_test.cpp)
+  if(MSVC)
+    target_compile_options(wos_wcap_test PRIVATE /W4 /WX)
+  else()
+    target_compile_options(wos_wcap_test PRIVATE -Wall -Wextra -Werror)
+  endif()
+  add_test(NAME wos_wcap COMMAND wos_wcap_test)
 endif()
 
 # Optional end-to-end proof of the recompilation toolchain on synthetic code.

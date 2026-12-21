@@ -1,0 +1,251 @@
+diff --git a/XenosRecomp/shader_recompiler.cpp b/XenosRecomp/shader_recompiler.cpp
+index 698a418..9cddb61 100644
+--- a/XenosRecomp/shader_recompiler.cpp
++++ b/XenosRecomp/shader_recompiler.cpp
+@@ -170,6 +170,35 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
+         ++indentation;
+     }
+ 
++#ifdef WOS_RECOMP
++    {
++        // Vertex pulling: fetch constant constIndex * 3 + select, element index
++        // from one component of the source register, stride/offset in dwords.
++        const uint32_t stride = instr.isMiniFetch ? wosLastStride : instr.stride;
++        if (!instr.isMiniFetch)
++            wosLastStride = instr.stride;
++        indent();
++        print("r{}.", instr.dstRegister);
++        printDstSwizzle(instr.dstSwizzle, false);
++        println(" = wos_vfetch({}, r{}.{}, {}, {}, {}, {}, {}, {}, {}).",
++            uint32_t(instr.constIndex * 3 + instr.constIndexSelect), uint32_t(instr.srcRegister),
++            SWIZZLES[instr.srcSwizzle & 3], stride, int32_t(instr.offset), uint32_t(instr.format),
++            uint32_t(instr.formatCompAll), uint32_t(instr.numFormatAll), int32_t(instr.expAdjust),
++            uint32_t(instr.isIndexRounded));
++        out.pop_back();
++        printDstSwizzle(instr.dstSwizzle, true);
++        out += ";\n";
++        printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
++        if (instr.isPredicated)
++        {
++            --indentation;
++            indent();
++            out += "}\n";
++        }
++        return;
++    }
++#endif
++
+     indent();
+     print("r{}.", instr.dstRegister);
+     printDstSwizzle(instr.dstSwizzle, false);
+@@ -253,6 +282,9 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
+ #endif
+ 
+     auto findResult = samplers.find(instr.constIndex);
++#ifdef WOS_RECOMP
++    findResult = samplers.end();  // textures bind by fetch slot: s0..s31
++#endif
+     if (findResult != samplers.end())
+     {
+         constNamePtr = findResult->second;
+@@ -453,6 +485,25 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+             {
+                 regFormatted = fmt::format("r{}", reg);
+             }
++#ifdef WOS_RECOMP
++            else
++            {
++                // The n-th constant operand of the instruction (in operand order)
++                // uses const0Relative for n == 0 and const1Relative after that.
++                size_t slot = 0;
++                if (operand == VECTOR_1)
++                    slot = instr.src1Select ? 0 : 1;
++                else if (operand == VECTOR_2 || operand == SCALAR_0 || operand == SCALAR_1)
++                    slot = (instr.src1Select ? 0 : 1) + (instr.src2Select ? 0 : 1);
++                const bool relative = slot == 0 ? instr.const0Relative : instr.const1Relative;
++                if (!relative && wosLiteralConstants.count(uint32_t(reg)))
++                    regFormatted = fmt::format("c{}", reg);
++                else if (relative)
++                    regFormatted = fmt::format("C({}{})", reg, instr.constAddressRegisterRelative ? " + a0" : " + aL");
++                else
++                    regFormatted = fmt::format("C({})", reg);
++            }
++#else
+             else
+             {
+                 auto findResult = float4Constants.find(reg);
+@@ -486,6 +537,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+                     regFormatted = fmt::format("c{}", reg);
+                 }
+             }
++#endif
+ 
+             std::string result;
+ 
+@@ -626,6 +678,13 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+             default:
+             {
+                 auto findResult = interpolators.find(instr.vectorDest);
++#ifdef WOS_RECOMP
++                if (findResult == interpolators.end())
++                {
++                    exportRegister = "wosDiscard";  // export to an interpolator the shader does not declare
++                    break;
++                }
++#endif
+                 assert(findResult != interpolators.end());
+                 exportRegister = findResult->second;
+                 break;
+@@ -764,7 +823,11 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
+             break;
+ 
+         case AluVectorOpcode::Cube:
++#ifdef WOS_RECOMP
++            print("cube(r{}, cubeMapData)", instr.src1Register & 0x3F);  // bit 7 is the abs flag
++#else
+             print("cube(r{}, cubeMapData)", instr.src1Register);
++#endif
+             break;
+ 
+         case AluVectorOpcode::Max4:
+@@ -1105,14 +1168,20 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+     assert((shaderContainer->flags & 0xFFFFFF00) == 0x102A1100);
+     assert(shaderContainer->constantTableOffset != NULL);
+ 
++    isPixelShader = (shaderContainer->flags & 0x1) == 0;
++#ifdef WOS_RECOMP
++    println("#define WOS_{}_SHADER 1", isPixelShader ? "PIXEL" : "VERTEX");
++#endif
++
+     out += include;
+     out += '\n';
+ 
+-    isPixelShader = (shaderContainer->flags & 0x1) == 0;
+-
+     const auto constantTableContainer = reinterpret_cast<const ConstantTableContainer*>(shaderData + shaderContainer->constantTableOffset);
+     constantTableData = reinterpret_cast<const uint8_t*>(&constantTableContainer->constantTable);
+ 
++#ifdef WOS_RECOMP
++    out += "#ifdef WOS_UNUSED_DECLARATIONS\n";
++#endif
+     out += "#ifdef __spirv__\n\n";
+ 
+ #ifdef UNLEASHED_RECOMP
+@@ -1245,6 +1314,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+     out += "};\n\n";
+ 
+     out += "#endif\n";
++#ifdef WOS_RECOMP
++    out += "#endif\n";
++    samplers.clear();
++#endif
+ 
+     for (uint32_t i = 0; i < constantTableContainer->constantTable.constants; i++)
+     {
+@@ -1302,7 +1375,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+     else
+     {
+         auto vertexShader = reinterpret_cast<const VertexShader*>(shader);
++#ifdef WOS_RECOMP
++        out += "\tin uint iVertexId : SV_VertexID,\n";
++        for (uint32_t i = 0; i < 0; i++)
++#else
+         for (uint32_t i = 0; i < vertexShader->vertexElementCount; i++)
++#endif
+         {
+             union
+             {
+@@ -1383,6 +1461,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+             {
+                 println("\tfloat4 c{} = asfloat(uint4(0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}));",
+                     definition->registerIndex + i - (isPixelShader ? 256 : 0), value[0].get(), value[1].get(), value[2].get(), value[3].get());
++#ifdef WOS_RECOMP
++                wosLiteralConstants[definition->registerIndex + i - (isPixelShader ? 256 : 0)] = true;
++#endif
+ 
+                 value += 4;
+             }
+@@ -1418,7 +1499,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+         out += "\n";
+     }
+ 
+-    bool printedRegisters[32]{};
++#ifdef WOS_RECOMP
++    constexpr size_t kRegisterCount = 64;  // Xenos addresses r0..r63
++#else
++    constexpr size_t kRegisterCount = 32;
++#endif
++    bool printedRegisters[kRegisterCount]{};
+ 
+     uint32_t interpolatorCount = (shader->interpolatorInfo >> 5) & 0x1F;
+ 
+@@ -1457,7 +1543,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+         out += "\n";
+     }
+ 
+-    for (size_t i = 0; i < 32; i++)
++    for (size_t i = 0; i < kRegisterCount; i++)
+     {
+         if (!printedRegisters[i])
+         {
+@@ -1466,6 +1552,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+             {
+                 out += "float4((iPos.xy - 0.5) * float2(iFace ? 1.0 : -1.0, 1.0), 0.0, 0.0);\n";
+             }
++        #ifdef WOS_RECOMP
++            else if (!isPixelShader && i == 0)
++            {
++                out += "float4(wos_vertex_index(iVertexId), 0.0, 0.0, 0.0);\n";
++            }
++        #endif
+         #ifdef UNLEASHED_RECOMP
+             else if (!isPixelShader && hasIndexCount && i == 0)
+             {
+@@ -1479,6 +1571,9 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+         }
+     }
+ 
++#ifdef WOS_RECOMP
++    out += "\tfloat4 wosDiscard = 0.0;\n";
++#endif
+     out += "\tint a0 = 0;\n";
+     out += "\tint aL = 0;\n";
+     out += "\tbool p0 = false;\n";
+@@ -1695,10 +1790,19 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+                     else
+                     {
+                         auto findResult = boolConstants.find(cfInstr.condJmp.boolAddress);
++#ifdef WOS_RECOMP
++                        findResult = boolConstants.end();  // bool constants by index: wos_bool(n)
++                        if (false)
++#else
+                         if (findResult != boolConstants.end())
++#endif
+                             println("if ((g_Booleans & {}) {}= 0)", findResult->second, cfInstr.condJmp.condition ^ simpleControlFlow ? "!" : "=");
+                         else
++#ifdef WOS_RECOMP
++                            println("if (wos_bool({}) {}= 0)", uint32_t(cfInstr.condJmp.boolAddress), cfInstr.condJmp.condition ^ simpleControlFlow ? "!" : "=");
++#else
+                             println("if (b{} {}= 0)", uint32_t(cfInstr.condJmp.boolAddress), cfInstr.condJmp.condition ^ simpleControlFlow ? "!" : "=");
++#endif
+                     }
+ 
+                     if (simpleControlFlow)
+diff --git a/XenosRecomp/shader_recompiler.h b/XenosRecomp/shader_recompiler.h
+index b2e317d..be46081 100644
+--- a/XenosRecomp/shader_recompiler.h
++++ b/XenosRecomp/shader_recompiler.h
+@@ -34,6 +34,13 @@ struct ShaderRecompiler : StringBuffer
+     std::unordered_map<uint32_t, uint32_t> ifEndLabels;
+     uint32_t specConstantsMask = 0;
+ 
++#ifdef WOS_RECOMP
++    // WOS mode: constants come from one float4 array C(i), vertices are pulled
++    // from guest memory through fetch constants, textures bind by fetch slot.
++    std::unordered_map<uint32_t, bool> wosLiteralConstants;  // registers a def gives
++    uint32_t wosLastStride = 0;
++#endif
++
+ #ifdef UNLEASHED_RECOMP
+     bool hasMtxProjection = false;
+     bool hasMtxPrevInvViewProjection = false;

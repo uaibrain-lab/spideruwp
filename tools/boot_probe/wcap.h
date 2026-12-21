@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// WCAP1: a capture of one frame of Xenos GPU work, so a renderer can be built
+// and tested offline. The file holds the register file at the start of the
+// frame, then one record per draw (register changes since the previous draw,
+// the draw call, the bound shaders) and the guest memory those draws read
+// (shader microcode, index and vertex buffers, textures).
+//
+// A capture is made from the game the user owns and holds its data. It is a
+// private file: never commit one.
+//
+// Layout (all integers little endian):
+//   "WCAP" u32 version(1) u32 frame u32 front_buffer
+//   chunks: u32 tag, u32 payload bytes, payload
+//     'REGS'  u32[0x10000] register file at frame start
+//     'SHDR'  u32 id, u32 type (0 vs, 1 ps), u32 gpu address (0 inline), u32 dwords,
+//             microcode as big-endian dwords (guest byte order)
+//     'MEM '  u32 gpu address, u32 bytes, raw guest bytes
+//     'DRAW'  u32 initiator, u32 index_base, u32 index_size, u32 immediate,
+//             u32 vs_id, u32 ps_id, u32 vs_start, u32 ps_start,
+//             u32 n, n * (u32 register, u32 value) changed since the last draw
+//     'END '  empty
+#pragma once
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace wcap {
+
+constexpr std::uint32_t tag(const char (&s)[5]) {
+  return std::uint32_t(std::uint8_t(s[0])) | std::uint32_t(std::uint8_t(s[1])) << 8 |
+         std::uint32_t(std::uint8_t(s[2])) << 16 | std::uint32_t(std::uint8_t(s[3])) << 24;
+}
+constexpr std::uint32_t kRegs = tag("REGS"), kShader = tag("SHDR"), kMem = tag("MEM "),
+                        kDraw = tag("DRAW"), kEnd = tag("END ");
+constexpr std::uint32_t kRegCount = 0x10000;
+
+inline std::uint64_t fnv1a(const std::uint8_t* p, std::size_t n) {
+  std::uint64_t h = 1469598103934665603ull;
+  for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
+  return h;
+}
+
+class Writer {
+ public:
+  bool open(const std::string& path, std::uint32_t frame, std::uint32_t front) {
+    f_ = std::fopen(path.c_str(), "wb");
+    if (!f_) return false;
+    std::fwrite("WCAP", 1, 4, f_);
+    u32(1);
+    u32(frame);
+    u32(front);
+    return true;
+  }
+  bool is_open() const { return f_ != nullptr; }
+
+  void regs(const std::uint32_t* r) {
+    head(kRegs, kRegCount * 4);
+    std::fwrite(r, 4, kRegCount, f_);
+  }
+
+  // Returns the id of this microcode, writing it once per distinct content.
+  std::uint32_t shader(std::uint32_t type, std::uint32_t address, const std::vector<std::uint8_t>& be_code) {
+    const auto key = std::make_tuple(type, address, fnv1a(be_code.data(), be_code.size()));
+    auto it = shaders_.find(key);
+    if (it != shaders_.end()) return it->second;
+    const std::uint32_t id = std::uint32_t(shaders_.size());
+    shaders_[key] = id;
+    head(kShader, 16 + std::uint32_t(be_code.size()));
+    u32(id);
+    u32(type);
+    u32(address);
+    u32(std::uint32_t(be_code.size() / 4));
+    std::fwrite(be_code.data(), 1, be_code.size(), f_);
+    return id;
+  }
+
+  // Writes a block of guest memory unless the same bytes at the same place were written.
+  void memory(std::uint32_t address, const std::vector<std::uint8_t>& bytes) {
+    if (bytes.empty()) return;
+    const auto key = std::make_tuple(address, std::uint32_t(bytes.size()), fnv1a(bytes.data(), bytes.size()));
+    if (!blocks_.insert(key).second) return;
+    head(kMem, 8 + std::uint32_t(bytes.size()));
+    u32(address);
+    u32(std::uint32_t(bytes.size()));
+    std::fwrite(bytes.data(), 1, bytes.size(), f_);
+    mem_bytes_ += bytes.size();
+  }
+
+  void draw(const std::uint32_t call[8], const std::vector<std::pair<std::uint32_t, std::uint32_t>>& changed) {
+    head(kDraw, 36 + 8 * std::uint32_t(changed.size()));
+    for (int i = 0; i < 8; ++i) u32(call[i]);
+    u32(std::uint32_t(changed.size()));
+    for (const auto& c : changed) {
+      u32(c.first);
+      u32(c.second);
+    }
+    ++draws_;
+  }
+
+  void close() {
+    if (!f_) return;
+    head(kEnd, 0);
+    std::fclose(f_);
+    f_ = nullptr;
+  }
+  ~Writer() { close(); }
+
+  std::uint64_t mem_bytes() const { return mem_bytes_; }
+  std::uint32_t draws() const { return draws_; }
+  std::size_t shaders() const { return shaders_.size(); }
+
+ private:
+  void u32(std::uint32_t v) { std::fwrite(&v, 4, 1, f_); }
+  void head(std::uint32_t t, std::uint32_t n) {
+    u32(t);
+    u32(n);
+  }
+  std::FILE* f_ = nullptr;
+  std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint64_t>, std::uint32_t> shaders_;
+  std::set<std::tuple<std::uint32_t, std::uint32_t, std::uint64_t>> blocks_;
+  std::uint64_t mem_bytes_ = 0;
+  std::uint32_t draws_ = 0;
+};
+
+}  // namespace wcap

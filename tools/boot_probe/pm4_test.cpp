@@ -159,6 +159,33 @@ int main() {
   m.execute(0xE000, 2);
   check(m.stats.unknown_ops[0x7F] == 1, "unknown opcode histogram");
 
+  // IM_LOAD binds microcode by address; IM_LOAD_IMMEDIATE carries it inline;
+  // DRAW_INDX and DRAW_INDX_2 expose the draw initiator and index buffer.
+  std::uint32_t seen_type = 9;
+  m.on_shader_load = [&](std::uint32_t type) { seen_type = type; };
+  Machine::DrawCall seen{};
+  m.on_draw = [&] { seen = m.draw; };
+  const std::uint32_t dma_init = (300u << 16) | (1u << 11) | (0u << 6) | 4u;  // 300 32-bit indices, tri list
+  const std::uint32_t auto_init = (6u << 16) | (2u << 6) | 4u;
+  const std::vector<std::uint32_t> shaders = {
+      t3(kImLoad, 2), 0x00450000u | 1u, (0x40u << 16) | 24u,       // pixel shader, 24 dwords at 0x450000
+      t3(kImLoadImmediate, 4), 0u, (0u << 16) | 2u, 0x11112222u, 0x33334444u,
+      t3(kDrawIndx, 4), 0u, dma_init, 0x00460000u, 0x4000012Cu,
+  };
+  for (std::size_t i = 0; i < shaders.size(); ++i) put_be(0xF000 + 4 * std::uint32_t(i), shaders[i]);
+  m.execute(0xF000, std::uint32_t(shaders.size()));
+  check(m.shader[1].address == 0x00450000u && m.shader[1].start == 0x40u && m.shader[1].dwords == 24u,
+        "IM_LOAD binding");
+  check(m.shader[0].address == 0 && m.shader[0].inline_code.size() == 2 &&
+            m.shader[0].inline_code[1] == 0x33334444u && seen_type == 0,
+        "IM_LOAD_IMMEDIATE binding");
+  check(seen.initiator == dma_init && seen.index_base == 0x00460000u && seen.index_size == 0x4000012Cu,
+        "DRAW_INDX index buffer");
+  put_be(0xF800, t3(kDrawIndx2, 1));
+  put_be(0xF804, auto_init);
+  m.execute(0xF800, 2);
+  check(seen.initiator == auto_init && seen.index_base == 0 && m.stats.shader_loads == 2, "DRAW_INDX_2 auto");
+
   std::puts("PM4_OK");
   return 0;
 }

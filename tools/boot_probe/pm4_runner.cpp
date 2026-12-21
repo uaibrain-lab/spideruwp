@@ -4,6 +4,7 @@
 // pointer back where the game asked (VdEnableRingBufferRPtrWriteBack).
 #include "kernel_common.h"
 #include "pm4.h"
+#include "wcap.h"
 #include "xenos_texture.h"
 
 #include <atomic>
@@ -69,8 +70,130 @@ void read_gpu(std::uint32_t gpu, std::uint8_t* dst, std::uint32_t n) {
   for (std::uint32_t i = 0; i < n; ++i) dst[i] = g_base[wos_gpu_virt(gpu + i)];
 }
 
+// ---- WCAP1 capture (wcap.h) ------------------------------------------------
+// WOS_CAPTURE_FILE=path plus WOS_CAPTURE_FRAME=n (the frame that ends at swap n)
+// or WOS_CAPTURE_AFTER=seconds (the first frame that starts that long after the
+// probe started). The file holds game data: keep it private.
+wcap::Writer g_cap;
+std::string g_cap_path;
+long g_cap_frame = -1;
+double g_cap_after = -1;
+bool g_cap_done = false, g_cap_init = false;
+std::chrono::steady_clock::time_point g_gpu_start = std::chrono::steady_clock::now();
+std::vector<std::uint32_t> g_cap_prev;
+std::uint64_t g_cap_serial[2] = {~0ull, ~0ull};
+std::uint32_t g_cap_shader_id[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+constexpr std::uint32_t kCapBlockLimit = 16u << 20;  // per block
+constexpr std::uint64_t kCapTotalLimit = 1536ull << 20;
+
+void cap_init() {
+  if (g_cap_init) return;
+  g_cap_init = true;
+  if (const char* p = std::getenv("WOS_CAPTURE_FILE")) g_cap_path = p;
+  if (const char* f = std::getenv("WOS_CAPTURE_FRAME")) g_cap_frame = std::strtol(f, nullptr, 10);
+  if (const char* a = std::getenv("WOS_CAPTURE_AFTER")) g_cap_after = std::strtod(a, nullptr);
+  if (g_cap_path.empty()) g_cap_done = true;
+}
+
+std::vector<std::uint8_t> cap_read(std::uint32_t gpu, std::uint32_t bytes) {
+  std::vector<std::uint8_t> v;
+  if (!gpu || !bytes || bytes > kCapBlockLimit || g_cap.mem_bytes() + bytes > kCapTotalLimit) return v;
+  if ((gpu & 0x1FFFFFFFu) + std::uint64_t(bytes) > 0x20000000ull) return v;  // past 512 MB
+  v.resize(bytes);
+  read_gpu(gpu & 0x1FFFFFFFu, v.data(), bytes);
+  return v;
+}
+
+void cap_shader(int type) {
+  const auto& b = g_cp.shader[type];
+  if (b.serial == g_cap_serial[type]) return;
+  g_cap_serial[type] = b.serial;
+  std::vector<std::uint8_t> code;
+  if (b.address) {
+    code = cap_read(b.address, b.dwords * 4);
+  } else {
+    for (std::uint32_t w : b.inline_code)
+      for (int k = 3; k >= 0; --k) code.push_back(std::uint8_t(w >> (8 * k)));
+  }
+  g_cap_shader_id[type] = g_cap.shader(std::uint32_t(type), b.address, code);
+}
+
+void cap_draw() {
+  // Register changes since the previous draw.
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> changed;
+  for (std::uint32_t r = 0; r < wcap::kRegCount; ++r)
+    if (g_cp.regs[r] != g_cap_prev[r]) {
+      changed.emplace_back(r, g_cp.regs[r]);
+      g_cap_prev[r] = g_cp.regs[r];
+    }
+  cap_shader(0);
+  cap_shader(1);
+  const auto& dc = g_cp.draw;
+  // Index buffer.
+  if (((dc.initiator >> 6) & 3u) == 0 && dc.index_base) {
+    const std::uint32_t count = dc.initiator >> 16, size = ((dc.initiator >> 11) & 1u) ? 4u : 2u;
+    g_cap.memory(dc.index_base & ~3u, cap_read(dc.index_base & ~3u, (count * size + 3u) & ~3u));
+  }
+  // Vertex buffers: every vertex fetch constant (3 per 6-dword slot) of type 3.
+  for (std::uint32_t i = 0; i < 96; ++i) {
+    const std::uint32_t d0 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2];
+    const std::uint32_t d1 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2 + 1];
+    if ((d0 & 3u) != 3u) continue;
+    const std::uint32_t addr = d0 & ~3u, bytes = ((d1 >> 2) & 0xFFFFFFu) * 4u;
+    g_cap.memory(addr, cap_read(addr, bytes));
+  }
+  // Textures: mip 0 of every texture fetch constant (type 2), tiled size rounded up.
+  for (std::uint32_t slot = 0; slot < 32; ++slot) {
+    const std::uint32_t* d = &g_cp.regs[wos_pm4::kFetchConstantBase + slot * 6];
+    if ((d[0] & 3u) != 2u) continue;
+    const std::uint32_t format = d[1] & 0x3Fu, base = d[1] & 0xFFFFF000u;
+    const std::uint32_t width = (d[2] & 0x1FFFu) + 1, height = ((d[2] >> 13) & 0x1FFFu) + 1;
+    std::uint32_t pitch = ((d[0] >> 22) & 0x1FFu) << 5;
+    if (!pitch) pitch = (width + 31u) & ~31u;
+    const bool bc = xenos::is_block_compressed(format);
+    std::uint32_t eb = xenos::element_bytes(format);
+    if (!eb) eb = 4;  // formats the dumper cannot decode: assume 32 bits
+    const std::uint32_t bw = bc ? 4u : 1u;
+    const std::uint32_t rows = (((height + bw - 1) / bw) + 31u) & ~31u;
+    const std::uint32_t cols = (((pitch + bw - 1) / bw) + 31u) & ~31u;
+    g_cap.memory(base, cap_read(base, cols * rows * eb));
+  }
+  const std::uint32_t call[8] = {dc.initiator, dc.index_base, dc.index_size, dc.immediate,
+                                 g_cap_shader_id[0], g_cap_shader_id[1], g_cp.shader[0].start,
+                                 g_cp.shader[1].start};
+  g_cap.draw(call, changed);
+}
+
+void cap_swap(unsigned index, std::uint32_t front) {
+  cap_init();
+  if (g_cap_done) return;
+  if (g_cap.is_open()) {  // the captured frame ends here
+    g_cap.close();
+    g_cap_done = true;
+    std::fprintf(stderr, "[capture] frame %u: %u draws, %zu shaders, %.1f MB memory -> %s\n", index,
+                 g_cap.draws(), g_cap.shaders(), g_cap.mem_bytes() / 1048576.0, g_cap_path.c_str());
+    return;
+  }
+  bool start = false;
+  if (g_cap_frame >= 0) start = long(index) + 1 == g_cap_frame;
+  if (g_cap_after >= 0)
+    start = start || std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count() >=
+                         g_cap_after;
+  if (!start) return;
+  if (!g_cap.open(g_cap_path, index + 1, front)) {
+    std::fprintf(stderr, "[capture] cannot write %s\n", g_cap_path.c_str());
+    g_cap_done = true;
+    return;
+  }
+  g_cap.regs(g_cp.regs.data());
+  g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
+  g_cap_serial[0] = g_cap_serial[1] = ~0ull;
+  std::fprintf(stderr, "[capture] recording frame %u\n", index + 1);
+}
+
 void on_draw() {
   ++g_frame_draws;
+  if (g_cap.is_open()) cap_draw();
   for (std::uint32_t slot = 0; slot < 32; ++slot) {
     std::uint32_t d[6];
     for (int k = 0; k < 6; ++k) d[k] = g_cp.regs[wos_pm4::kFetchConstantBase + slot * 6 + k];
@@ -139,6 +262,7 @@ void write_frame(const std::map<TexKey, FrameTex>& frame, unsigned index, unsign
 void on_swap(std::uint32_t front) {
   dump_init();
   const unsigned index = g_cp.swap_counter;  // already counts this swap
+  cap_swap(index, front);
   if (g_dump_frames.count(index)) write_frame(g_frame, index, g_frame_draws, front);
   std::lock_guard<std::mutex> lock(g_frame_m);
   g_last_frame.swap(g_frame);

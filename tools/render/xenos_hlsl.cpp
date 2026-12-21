@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+// Translates Xenos shaders to HLSL with XenosRecomp's recompiler (patched with
+// tools/render/xenosrecomp-wos.patch, built with -DWOS_RECOMP).
+//
+//   xenos_hlsl container.bin out.hlsl include.hlsli
+//       a D3D shader container as the game ships it (header + microcode)
+//   xenos_hlsl --ucode vs|ps ucode.bin out.hlsl include.hlsli [interpolators] [ps_position_reg]
+//       bare microcode (big-endian dwords, as IM_LOAD reads it). The tool wraps it
+//       in a container whose interpolator i is TEXCOORDi in register i, so vertex
+//       export i meets pixel input i whatever shader pair the game binds.
+#include "shader_recompiler.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+std::vector<uint8_t> read_file(const char* p) {
+  std::vector<uint8_t> d;
+  FILE* f = std::fopen(p, "rb");
+  if (!f) return d;
+  std::fseek(f, 0, SEEK_END);
+  d.resize(size_t(std::ftell(f)));
+  std::fseek(f, 0, SEEK_SET);
+  if (std::fread(d.data(), 1, d.size(), f) != d.size()) d.clear();
+  std::fclose(f);
+  return d;
+}
+
+void put(std::vector<uint8_t>& b, size_t at, uint32_t v) {
+  if (b.size() < at + 4) b.resize(at + 4);
+  b[at] = uint8_t(v >> 24);
+  b[at + 1] = uint8_t(v >> 16);
+  b[at + 2] = uint8_t(v >> 8);
+  b[at + 3] = uint8_t(v);
+}
+}  // namespace
+
+// A container around bare microcode: empty constant table, no definitions,
+// `interpolators` generic TEXCOORD interpolators.
+std::vector<uint8_t> wrap_ucode(bool pixel, const std::vector<uint8_t>& ucode, uint32_t interpolators,
+                                uint32_t position_reg, uint32_t ps_outputs) {
+  if (interpolators > 16) interpolators = 16;
+  std::vector<uint8_t> b;
+  const size_t table = 0x24, shader = 0x60;
+  const size_t list = shader + (pixel ? 0x20 : 0x24);
+  const uint32_t virtual_size = uint32_t((list + 4 * interpolators + 15) & ~size_t(15));
+  put(b, 0x00, 0x102A1100u | (pixel ? 0u : 1u));
+  put(b, 0x04, virtual_size);
+  put(b, 0x08, uint32_t(ucode.size()));
+  put(b, 0x10, uint32_t(table));
+  put(b, 0x14, 0);  // no definition table
+  put(b, 0x18, uint32_t(shader));
+  // ConstantTableContainer: size, then ConstantTable with no constants.
+  put(b, table + 0x00, 0x1C);
+  put(b, table + 0x04, 0x1C);
+  put(b, table + 0x10, 0);  // constants
+  // Shader.
+  put(b, shader + 0x00, 0);  // microcode right after the virtual part
+  put(b, shader + 0x04, uint32_t(ucode.size()));
+  put(b, shader + 0x0C, (position_reg & 0xFFu) << 8);
+  put(b, shader + 0x14, interpolators << 5);
+  if (pixel) {
+    put(b, shader + 0x18, 0);
+    put(b, shader + 0x1C, ps_outputs);
+  } else {
+    put(b, shader + 0x18, 0);  // field18: vertex elements start at index 0
+    put(b, shader + 0x1C, 0);  // no vertex elements
+    put(b, shader + 0x20, 0);
+  }
+  for (uint32_t i = 0; i < interpolators; ++i)  // usageIndex i, TexCoord (5), register i
+    put(b, list + 4 * i, i | (5u << 4) | (i << 8));
+  b.resize(virtual_size, 0);
+  b.insert(b.end(), ucode.begin(), ucode.end());
+  return b;
+}
+
+int main(int argc, char** argv) {
+  std::vector<uint8_t> bin;
+  const char *out_path = nullptr, *inc_path = nullptr;
+  if (argc >= 6 && std::strcmp(argv[1], "--ucode") == 0) {
+    const bool pixel = std::strcmp(argv[2], "ps") == 0;
+    auto ucode = read_file(argv[3]);
+    if (ucode.empty()) {
+      std::fprintf(stderr, "cannot read %s\n", argv[3]);
+      return 1;
+    }
+    const uint32_t interp = argc > 6 ? uint32_t(std::strtoul(argv[6], nullptr, 0)) : 16u;
+    const uint32_t pos = argc > 7 ? uint32_t(std::strtoul(argv[7], nullptr, 0)) : 0xFFu;
+    out_path = argv[4];
+    inc_path = argv[5];
+    // Pixel outputs: all four colours; depth too if the first pass writes it.
+    bin = wrap_ucode(pixel, ucode, interp, pos, 0xF);
+    if (pixel) {
+      ShaderRecompiler probe;
+      probe.recompile(bin.data(), "");
+      if (probe.out.find("oDepth") != std::string::npos) bin = wrap_ucode(pixel, ucode, interp, pos, 0x1F);
+    }
+  } else if (argc >= 4) {
+    bin = read_file(argv[1]);
+    out_path = argv[2];
+    inc_path = argv[3];
+  } else {
+    std::fprintf(stderr,
+                 "usage: %s container.bin out.hlsl include.hlsli\n"
+                 "       %s --ucode vs|ps ucode.bin out.hlsl include.hlsli [interpolators] [ps_position_reg]\n",
+                 argv[0], argv[0]);
+    return 2;
+  }
+  auto inc = read_file(inc_path);
+  if (bin.empty() || inc.empty()) {
+    std::fprintf(stderr, "cannot read input\n");
+    return 1;
+  }
+  ShaderRecompiler r;
+  r.recompile(bin.data(), std::string_view(reinterpret_cast<const char*>(inc.data()), inc.size()));
+  FILE* o = std::fopen(out_path, "wb");
+  if (!o) return 1;
+  std::fwrite(r.out.data(), 1, r.out.size(), o);
+  std::fclose(o);
+  std::printf("%s %s %zu\n", out_path, r.isPixelShader ? "pixel" : "vertex", r.out.size());
+  return 0;
+}

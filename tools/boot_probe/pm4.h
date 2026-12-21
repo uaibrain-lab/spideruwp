@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace wos_pm4 {
 
@@ -66,7 +67,7 @@ struct Stats {
   std::uint64_t packets = 0, type0 = 0, mem_writes = 0, fences = 0, waits = 0,
                 wait_timeouts = 0, draws = 0, swaps = 0, interrupts = 0,
                 indirect = 0, unknown = 0, bad = 0, scratch_writebacks = 0,
-                constant_loads = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
+                constant_loads = 0, shader_loads = 0, ib_too_deep = 0, max_ib_depth = 0, partial_waits = 0;
   std::array<std::uint64_t, 128> unknown_ops{};  // type-3 opcodes counted as unknown
   // The last wait that gave up: what it polled and what it wanted.
   std::uint32_t timeout_info = 0, timeout_poll = 0, timeout_ref = 0, timeout_mask = 0,
@@ -87,10 +88,29 @@ class Machine {
   std::function<bool()> yield_wait;               // false = give up waiting
   std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
   std::function<void()> on_draw;                             // after a draw's state is set
+  std::function<void(std::uint32_t)> on_shader_load;          // 0 vertex, 1 pixel (after IM_LOAD*)
   std::function<void(std::uint32_t)> on_swap;                // front buffer GPU address
 
   std::array<std::uint32_t, 0x10000> regs{};
   Stats stats;
+
+  // Shader microcode bound by the last IM_LOAD / IM_LOAD_IMMEDIATE of each type
+  // (0 vertex, 1 pixel). `address` is the GPU address of the microcode, 0 when it
+  // came inline; `start` is the instruction memory offset, `dwords` its size.
+  struct ShaderBinding {
+    std::uint32_t address = 0, start = 0, dwords = 0;
+    std::vector<std::uint32_t> inline_code;  // IM_LOAD_IMMEDIATE only
+    std::uint64_t serial = 0;                // bumps on every load
+  };
+  ShaderBinding shader[2];
+  // The draw being issued when on_draw runs (VGT_DRAW_INITIATOR and index source).
+  struct DrawCall {
+    std::uint32_t initiator = 0;    // prim type 5:0, source 7:6, 32-bit index bit 11, count 31:16
+    std::uint32_t index_base = 0;   // GPU address (DMA source only)
+    std::uint32_t index_size = 0;   // raw size dword: count bits 23:0, endian 31:30
+    std::uint32_t immediate = 0;    // inline index dwords (immediate source)
+  };
+  DrawCall draw;
   std::uint32_t swap_counter = 0;
 
   // Executes the packets of a linear buffer of `dwords` at CPU address `at`.
@@ -312,10 +332,47 @@ class Machine {
         if (on_swap) on_swap(count >= 2 ? d(2) : 0);
         break;
       case kDrawIndx:
-      case kDrawIndx2:
+      case kDrawIndx2: {
+        const bool two = op == kDrawIndx2;
+        const std::uint32_t first = two ? 1u : 2u;  // DRAW_INDX starts with a viz query dword
+        draw = DrawCall{};
+        if (count >= first) draw.initiator = d(first);
+        const std::uint32_t source = (draw.initiator >> 6) & 3u;
+        if (!two && source == 0 && count >= 4) {
+          draw.index_base = d(3);
+          draw.index_size = d(4);
+        } else if (source == 1 && count > first) {
+          draw.immediate = count - first;
+        }
         ++stats.draws;
         if (on_draw) on_draw();
         break;
+      }
+      case kImLoad: {  // address | type, start << 16 | size
+        if (count < 2) break;
+        auto& b = shader[d(1) & 1u];
+        b.address = d(1) & ~3u;
+        b.start = d(2) >> 16;
+        b.dwords = d(2) & 0xFFFFu;
+        b.inline_code.clear();
+        ++b.serial;
+        ++stats.shader_loads;
+        if (on_shader_load) on_shader_load(d(1) & 1u);
+        break;
+      }
+      case kImLoadImmediate: {  // type, start << 16 | size, microcode
+        if (count < 2) break;
+        auto& b = shader[d(1) & 1u];
+        b.address = 0;
+        b.start = d(2) >> 16;
+        b.dwords = d(2) & 0xFFFFu;
+        b.inline_code.clear();
+        for (std::uint32_t k = 0; k < b.dwords && 3 + k <= count; ++k) b.inline_code.push_back(d(3 + k));
+        ++b.serial;
+        ++stats.shader_loads;
+        if (on_shader_load) on_shader_load(d(1) & 1u);
+        break;
+      }
       case kSetConstant: {  // offset/type, values
         if (count < 2) break;
         const std::uint32_t ot = d(1);
@@ -339,7 +396,7 @@ class Machine {
         break;
       }
       case kNop: case kMeInit: case kEventWrite: case kEventWriteZpd:
-      case kImLoad: case kImLoadImmediate: case kInvalidateState:
+      case kInvalidateState:
       case kSetBinMaskLo: case kSetBinMaskHi: case kSetBinSelectLo: case kSetBinSelectHi:
         break;
       default:
