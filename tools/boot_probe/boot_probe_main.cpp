@@ -9,6 +9,7 @@
 //
 //   wos_boot_probe <default.xex> [timeout_seconds=20] [import_budget=2000000]
 #include "ppc_recomp_shared.h"
+#include "guest_memory.h"
 #include "wos_import_log.h"
 
 #include <file.h>
@@ -283,25 +284,8 @@ int main(int argc, char** argv) {
   // The function table lives right after the image, inside the 4 GiB space.
   static_assert(PPC_IMAGE_BASE + PPC_IMAGE_SIZE + PPC_CODE_SIZE * 2 + 8 <= PPC_MEMORY_SIZE,
                 "function table must fit in guest space");
-  void* mem = mmap(nullptr, PPC_MEMORY_SIZE, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (mem == MAP_FAILED) { std::perror("mmap"); return 1; }
-  g_base = static_cast<std::uint8_t*>(mem);
-  // Physical memory views: on the console 0xA0000000 (64 KB pages) and
-  // 0xC0000000 (16 MB pages) both map the same 512 MB of physical memory, and
-  // the game's Direct3D code reaches one buffer through both. Back the two
-  // windows with one shared mapping so a write through either is seen in both.
-  {
-    const int fd = static_cast<int>(syscall(SYS_memfd_create, "wos-physical", 0));
-    if (fd < 0 || ftruncate(fd, 0x20000000) != 0) { std::perror("memfd"); return 1; }
-    for (std::uint32_t view : {0xA0000000u, 0xC0000000u}) {
-      if (mmap(g_base + view, 0x20000000, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
-        std::perror("mmap physical view");
-        return 1;
-      }
-    }
-    close(fd);
-  }
+  g_base = wos_map_guest_memory(PPC_MEMORY_SIZE);
+  if (!g_base) return 1;
   std::memcpy(g_base + image.base, image.data.get(), image.size);
   wos_kernel_set_base(g_base);
   {
@@ -325,8 +309,8 @@ int main(int argc, char** argv) {
   // On the console the first 64 KB of the address space are not mapped, so a
   // load or store through a null pointer faults. WOS_GUARD_NULL=1 does the same
   // here, to name the code that touches it instead of letting it corrupt state.
-  if (std::getenv("WOS_GUARD_NULL") && mprotect(g_base, 0x10000, PROT_NONE) != 0) {
-    std::perror("mprotect null page");
+  if (std::getenv("WOS_GUARD_NULL") && !wos_protect_guest(g_base, 0x10000, false)) {
+    std::fprintf(stderr, "cannot protect the null page\n");
     return 1;
   }
 

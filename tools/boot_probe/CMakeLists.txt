@@ -39,7 +39,7 @@ target_compile_options(wos_ppc PUBLIC -march=x86-64-v3 -Wno-unused-label -Wno-un
 # Route XenonRecomp's MMIO loads/stores to the probe's GPU register model.
 target_compile_options(wos_ppc PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/wos_mmio.h")
 
-add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp reservation.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp
+add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp
                "${WOS_IMPORT_STUBS}")
 find_package(Threads REQUIRED)
 target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads ${CMAKE_DL_LIBS})
