@@ -4,13 +4,13 @@
 // onto the folder named by the WOS_GAME_DIR environment variable (the
 // operator's own extracted disc, outside Git). Every path the game asks for
 // is logged, found or not, so the probe shows which game files are needed.
+#include "host_files.h"
 #include "kernel_common.h"
 
 #include <atomic>
 
 #include <algorithm>
 
-#include <filesystem>
 #include <system_error>
 
 #include <cctype>
@@ -25,24 +25,25 @@ using namespace wos_kernel;
 
 namespace {
 
-// Host file system helpers (std::filesystem, so the same code runs on Windows).
 bool same_name(const std::string& a, const std::string& b) {
   if (a.size() != b.size()) return false;
   for (std::size_t i = 0; i < a.size(); ++i)
     if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
   return true;
 }
-struct HostStat {
-  bool directory = false;
-  std::uint64_t size = 0;
-};
-bool host_stat(const std::string& path, HostStat* st) {
-  std::error_code ec;
-  const auto status = std::filesystem::status(path, ec);
-  if (ec || !std::filesystem::exists(status)) return false;
-  st->directory = std::filesystem::is_directory(status);
-  st->size = st->directory ? 0 : std::uint64_t(std::filesystem::file_size(path, ec));
-  return !ec;
+
+// A folder's entries, read once: the game's files do not change while it runs,
+// and listing a folder for each open is slow on a USB drive.
+const std::vector<WosHostEntry>& host_folder(const std::string& path) {
+  static std::mutex m;
+  static std::map<std::string, std::vector<WosHostEntry>> known;
+  std::lock_guard<std::mutex> lock(m);
+  auto it = known.find(path);
+  if (it == known.end()) {
+    it = known.emplace(path, std::vector<WosHostEntry>()).first;
+    wos_host_list(path, it->second);
+  }
+  return it->second;
 }
 
 struct OpenFile {
@@ -85,7 +86,7 @@ void note_path(const std::string& guest, bool found) {
 }
 
 // Strip a device prefix and resolve each component case-insensitively.
-bool resolve(const std::string& guest, std::string* host) {
+bool resolve(const std::string& guest, std::string* host, WosHostEntry* found) {
   const char* root = std::getenv("WOS_GAME_DIR");
   if (!root || !*root) return false;
   std::string p = guest;
@@ -102,6 +103,7 @@ bool resolve(const std::string& guest, std::string* host) {
     }
   }
   std::string cur = root;
+  found->directory = true;
   std::size_t i = 0;
   while (i <= p.size()) {
     const std::size_t j = p.find('/', i);
@@ -109,17 +111,11 @@ bool resolve(const std::string& guest, std::string* host) {
     i = j == std::string::npos ? p.size() + 1 : j + 1;
     if (part.empty() || part == ".") continue;
     if (part == "..") return false;
-    std::string match;
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(cur, ec)) {
-      const std::string name = e.path().filename().string();
-      if (same_name(name, part)) {
-        match = name;
-        break;
-      }
-    }
-    if (match.empty()) return false;
-    cur += "/" + match;
+    const auto& entries = host_folder(cur);
+    const auto e = std::find_if(entries.begin(), entries.end(), [&](const WosHostEntry& x) { return same_name(x.name, part); });
+    if (e == entries.end()) return false;
+    *found = *e;
+    cur += "/" + e->name;
   }
   *host = cur;
   return true;
@@ -203,21 +199,20 @@ std::uint32_t open_path(std::uint8_t* base, std::uint32_t phandle, std::uint32_t
     }
   }
   std::string host;
-  const bool found = resolve(guest, &host);
+  WosHostEntry st;
+  const bool found = resolve(guest, &host, &st);
   note_path(guest, found);
   if (!found) {
     io_status(base, piosb, kStatusObjectNameNotFound, 0);
     return kStatusObjectNameNotFound;
   }
-  HostStat st;
-  if (!host_stat(host, &st)) return kStatusObjectNameNotFound;
   OpenFile f;
   f.guest = guest;
   f.host = host;
   f.directory = st.directory;
   f.size = st.size;
   if (!f.directory) {
-    f.fp = std::fopen(host.c_str(), "rb");  // read only: never writes game data
+    f.fp = wos_host_open(host);  // read only: never writes game data
     if (!f.fp) return kStatusObjectNameNotFound;
   }
   std::uint32_t h;
@@ -414,8 +409,8 @@ WOS_IMPORT(NtSetInformationFile) {
 WOS_IMPORT(NtQueryFullAttributesFile) {
   const std::string guest = object_name(base, ctx.r3.u32);
   std::string host;
-  HostStat st;
-  const bool found = resolve(guest, &host) && host_stat(host, &st);
+  WosHostEntry st;
+  const bool found = resolve(guest, &host, &st);
   note_path(guest, found);
   if (!found) {
     ctx.r3.u64 = kStatusObjectNameNotFound;

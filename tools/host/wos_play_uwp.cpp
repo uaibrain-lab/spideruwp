@@ -3,10 +3,9 @@
 // wos_play_win32.cpp in a CoreWindow. Built with C++/WinRT (standard C++17,
 // so clang-cl can build it together with the recompiled code).
 //
-// The game's files are read from the app's LocalState\game folder (where the
-// Xbox Device Portal's file explorer puts files for a dev-mode app), or else from
-// the game folder of the package itself (tools/host/package_uwp.ps1): default.xex
-// and the disc files beside it. Translated shaders come from LocalState\shader-cache,
+// A start screen (wos_launcher.h) finds the game's folder (default.xex and the disc
+// files beside it) on a USB drive, in the app's LocalState\game folder or in the
+// package's own game folder; WOS_GAME_DIR in settings.txt skips it. Translated shaders come from LocalState\shader-cache,
 // where those of the package are copied first
 // (new ones are left in its pending folder, for wos_live.py --pending on the PC).
 // The probe's reports go to LocalState\wos_play_log.txt; LocalState\settings.txt
@@ -17,6 +16,7 @@
 // Without the game (WOS_PLAY_NO_GAME, compiled in CI): LocalState\test.wcap is
 // fed through the same path 300 times.
 #include "wos_play_common.h"
+#include "wos_launcher.h"
 
 #include <winrt/Windows.ApplicationModel.Activation.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
@@ -116,6 +116,51 @@ bool read_pad(WosPad& pad) {
 }
 #endif
 
+SwapTarget core_window_target();
+
+#if !defined(WOS_PLAY_NO_GAME)
+// The game's folder: WOS_GAME_DIR in settings.txt, or the start screen's.
+std::string choose_game(const SwapTarget& target, const std::string& local, const std::string& package) {
+  if (const char* set = std::getenv("WOS_GAME_DIR")) return set;
+  const std::string file = local + "\\launcher.txt";
+  wos_launcher::Settings s = wos_launcher::load(file);
+  auto buttons = [] {
+    WosPad pad;
+    read_pad(pad);
+    wos_pad_from_file(pad);
+    unsigned b = pad.buttons;
+    if (pad.ly > 16000) b |= 1u;
+    if (pad.ly < -16000) b |= 2u;
+    return b;
+  };
+  if (!wos_launcher::run(target, buttons, s, {local + "\\game", package + "\\game"}, "")) {
+    std::fprintf(stderr, "[uwp] the start screen cannot be drawn\n");
+    return local + "\\game";
+  }
+  wos_launcher::save(file, s);
+  if (s.fps == 60 && !std::getenv("WOS_VBLANK_HZ")) _putenv_s("WOS_VBLANK_HZ", "120");
+  return s.game;
+}
+
+void run_game(const std::string& game, const std::string& local) {
+  std::fprintf(stderr, "[uwp] game in %s\n", game.c_str());
+  _putenv_s("WOS_GAME_DIR", game.c_str());
+  // The program is read by code that knows nothing of USB drives: a copy.
+  const std::string copy = local + "\\default.xex";
+  std::FILE* in = wos_host_open(game + "\\default.xex");
+  std::FILE* out = in ? std::fopen(copy.c_str(), "wb") : nullptr;
+  if (!in || !out) std::fprintf(stderr, "[uwp] cannot read default.xex\n");
+  std::vector<char> bytes(1u << 20);
+  for (std::size_t n; out && (n = std::fread(bytes.data(), 1, bytes.size(), in)) > 0;) std::fwrite(bytes.data(), 1, n, out);
+  if (in) std::fclose(in);
+  if (out) std::fclose(out);
+  std::string name = "wos_play", xex = copy, seconds = "86400", budget = "0";
+  char* args[] = {name.data(), xex.data(), seconds.data(), budget.data()};
+  g_frames.wait_open();
+  std::_Exit(wos_probe_main(4, args));
+}
+#endif
+
 SwapTarget core_window_target() {
   SwapTarget t;
   t.create = [](IDXGIFactory4* factory, ID3D12CommandQueue* queue, UINT w, UINT h) {
@@ -203,11 +248,11 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
     copy_shaders(package + "\\shader-cache", local + "\\shader-cache");
     RenderOptions o;
     o.shader_dir = local + "\\shader-cache";
+#if defined(WOS_PLAY_NO_GAME)
     std::thread([o] {
       const SwapTarget t = core_window_target();
       render_loop(g_frames, o, &t);
     }).detach();
-#if defined(WOS_PLAY_NO_GAME)
     const std::vector<std::uint8_t> capture = wos_replay::read_file(local + "\\test.wcap");
     std::thread([capture] {
       for (int i = 0; i < 300 && !capture.empty(); ++i) {
@@ -219,22 +264,16 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
       }
     }).detach();
 #else
-    // The probe reads its settings from the environment and reports on stderr.
-    std::error_code ec;
-    std::string game = local + "\\game";
-    if (!std::filesystem::exists(game + "\\default.xex", ec)) game = package + "\\game";
-    std::fprintf(stderr, "[uwp] game in %s\n", game.c_str());
-    _putenv_s("WOS_GAME_DIR", game.c_str());
     WosFrameSink sink;
     sink.want = [] { return g_frames.want(); };
     sink.frame = [](std::vector<std::uint8_t>&& f) { g_frames.put(std::move(f)); };
     wos_set_frame_sink(std::move(sink));
     wos_set_input_source(read_pad);
-    std::thread([game] {
-      std::string name = "wos_play", xex = game + "\\default.xex", seconds = "86400", budget = "0";
-      char* args[] = {name.data(), xex.data(), seconds.data(), budget.data()};
-      g_frames.wait_open();
-      std::_Exit(wos_probe_main(4, args));
+    std::thread([o, local, package] {
+      const SwapTarget t = core_window_target();
+      std::string game = choose_game(t, local, package);
+      std::thread([game, local] { run_game(game, local); }).detach();
+      render_loop(g_frames, o, &t);
     }).detach();
 #endif
     CoreWindow window = CoreWindow::GetForCurrentThread();

@@ -389,10 +389,15 @@ std::uint16_t buttons_now() {
     if (t >= p.at && t < p.at + 0.5) mask |= p.mask;
   return mask;
 }
+std::atomic<std::uint32_t> g_input_packet{0};
+std::mutex g_input_lock;
+std::function<bool(WosPad&)> g_input_source;
+}  // namespace
+
 // WOS_PAD_FILE=path: a program on the same machine plays by rewriting this
 // file: "buttons(hex) lt rt lx ly rx ry", triggers 0..255, axes -32767..32767.
 // Read at most every 15 ms; while it cannot be read the last state holds.
-void pad_from_file(WosPad& pad) {
+void wos_pad_from_file(WosPad& pad) {
   static const char* path = std::getenv("WOS_PAD_FILE");
   if (!path) return;
   static std::mutex m;
@@ -419,10 +424,6 @@ void pad_from_file(WosPad& pad) {
   }
   if (held.buttons || held.left_trigger || held.right_trigger || held.lx || held.ly || held.rx || held.ry) pad = held;
 }
-std::atomic<std::uint32_t> g_input_packet{0};
-std::mutex g_input_lock;
-std::function<bool(WosPad&)> g_input_source;
-}  // namespace
 
 void wos_set_input_source(std::function<bool(WosPad&)> source) {
   std::lock_guard<std::mutex> lock(g_input_lock);
@@ -442,7 +443,7 @@ WOS_IMPORT(XamInputGetState) {
       std::lock_guard<std::mutex> lock(g_input_lock);
       if (g_input_source && !g_input_source(pad)) pad = WosPad{};
     }
-    pad_from_file(pad);
+    wos_pad_from_file(pad);
     pad.buttons |= buttons_now();
     const std::uint16_t b = pad.buttons;
     // XINPUT_STATE, big-endian: packet number, buttons, triggers, four stick axes.

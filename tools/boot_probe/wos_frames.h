@@ -33,6 +33,8 @@ struct WosPad {
   std::int16_t lx = 0, ly = 0, rx = 0, ry = 0;
 };
 void wos_set_input_source(std::function<bool(WosPad&)> source);
+// WOS_PAD_FILE: buttons a test program writes, over the ones in `pad`.
+void wos_pad_from_file(WosPad& pad);
 
 // Guest physical memory (512 MB, as the GPU sees it), for the host's renderer.
 const std::uint8_t* wos_guest_physical();

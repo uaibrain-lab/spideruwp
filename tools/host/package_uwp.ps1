@@ -1,22 +1,27 @@
 # SPDX-License-Identifier: MIT
 # Makes the app folder of wos_play_uwp and, with -Register, installs it on this PC
 # from that folder (Windows developer mode). With -Pack, makes and signs an .msix
-# for the Xbox Device Portal. The folder and the package hold the user's own game
-# files: they are private and never go into Git.
+# for the Xbox Device Portal. The game stays out of it (the start screen finds it on
+# a USB drive) unless -WithGame puts it in. The translated shaders come from the
+# user's own game: the package is private and never goes into Git.
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Out,
-      [string]$Shaders = "$Game\shader-cache", [switch]$Register, [switch]$Pack)
+      [string]$Shaders = "$Game\shader-cache", [switch]$Register, [switch]$Pack, [switch]$WithGame)
 $Out = $Out.TrimEnd("\")
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."
 $kits = 'C:\Program Files (x86)\Windows Kits\10'
-New-Item -ItemType Directory -Force $Out, "$Out\game", "$Out\shader-cache" | Out-Null
+New-Item -ItemType Directory -Force $Out, "$Out\shader-cache" | Out-Null
 Copy-Item $Exe "$Out\wos_play_uwp.exe" -Force
 Copy-Item "$repo\uwp\PlayAppxManifest.xml" "$Out\AppxManifest.xml" -Force
 Copy-Item "$kits\Redist\D3D\x64\d3dcompiler_47.dll" $Out -Force
 python "$repo\scripts\generate_launcher_assets.py" "$Out\Assets"
 robocopy $Shaders "$Out\shader-cache" *.dxil pipelines.txt /NJH /NJS /NDL /NFL /NP | Out-Null
-foreach ($d in 'movies', 'sound', 'packs') { robocopy "$Game\$d" "$Out\game\$d" /E /NJH /NJS /NDL /NFL /NP | Out-Null }
-robocopy $Game "$Out\game" default.xex *.toc *.ini *.xzp *.bin /NJH /NJS /NDL /NFL /NP | Out-Null
+if ($WithGame) {
+  foreach ($d in 'movies', 'sound', 'packs') { robocopy "$Game\$d" "$Out\game\$d" /E /NJH /NJS /NDL /NFL /NP | Out-Null }
+  robocopy $Game "$Out\game" default.xex *.toc *.ini *.xzp *.bin /NJH /NJS /NDL /NFL /NP | Out-Null
+} elseif (Test-Path "$Out\game") {
+  throw "$Out\game holds a game: pass -WithGame, or use another folder"
+}
 if ($Register) {
   Add-AppxPackage -Register "$Out\AppxManifest.xml" -ForceApplicationShutdown
   Get-AppxPackage SpiderUWP.Play | Select-Object PackageFamilyName, InstallLocation
