@@ -135,11 +135,25 @@ struct Tex {
   int slot = -1;  // index of srv in the CPU heap
 };
 
-// Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64): a
-// byte-at-a-time hash of every changed block cost tens of ms per city frame.
+// Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64).
+// Four independent lanes over 32 bytes at a time: one serial chain is bound by
+// multiply latency (~2 GB/s, ~70 ms for a city frame's blocks). Only compared
+// with itself in memory (never stored), so its values may change.
 std::uint64_t fnv1a(const std::uint8_t* p, std::size_t n) {
   std::uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
   std::size_t i = 0;
+  if (n >= 32) {
+    std::uint64_t l[4] = {h, h ^ 0x632BE59BD9B4E019ull, h ^ 0x8CB92BA72F3D8DD7ull, h ^ 0xD6E8FEB86659FD93ull};
+    for (; i + 32 <= n; i += 32) {
+      for (int k = 0; k < 4; ++k) {
+        std::uint64_t w;
+        std::memcpy(&w, p + i + 8 * k, 8);
+        l[k] = (l[k] ^ (w * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
+        l[k] ^= l[k] >> 29;
+      }
+    }
+    for (int k = 0; k < 4; ++k) h = (h ^ l[k]) * 0x94D049BB133111EBull, h ^= h >> 31;
+  }
   for (; i + 8 <= n; i += 8) {
     std::uint64_t w;
     std::memcpy(&w, p + i, 8);
@@ -1086,13 +1100,19 @@ struct D3D12Renderer::Impl {
     std::vector<std::uint32_t> idx;
     idx.reserve(count);
     if (source == 0) {
+      // One read for the whole index buffer (not a block lookup per index).
       const std::uint32_t base = d.index_base & 0x1FFFFFFFu;
+      const std::uint32_t start = base & ~3u;
+      const std::uint64_t end = (std::uint64_t(base) + std::uint64_t(count) * (is32 ? 4u : 2u) + 3u) & ~3ull;
+      index_words_.resize(std::size_t((end - start) / 4));
+      if (!index_words_.empty())
+        read_guest(start, reinterpret_cast<std::uint8_t*>(index_words_.data()), std::uint32_t(end - start));
       for (std::uint32_t i = 0; i < count; ++i) {
         if (is32) {
-          idx.push_back(gpu_swap(mem32(base + 4 * i), endian));
+          idx.push_back(gpu_swap(index_words_[(base + 4 * i - start) / 4], endian));
         } else {
           const std::uint32_t a = base + 2 * i;
-          const std::uint32_t w = gpu_swap(mem32(a), endian);
+          const std::uint32_t w = gpu_swap(index_words_[(a - start) / 4], endian);
           idx.push_back((a & 2u) ? (w >> 16) : (w & 0xFFFFu));
         }
       }
@@ -1475,7 +1495,7 @@ struct D3D12Renderer::Impl {
     return px;
   }
 
-  static constexpr std::uint32_t kUploadSize = 64u << 20;
+  static constexpr std::uint32_t kUploadSize = 512u << 20;  // a city frame never wraps (a wrap waits for the GPU)
   static constexpr std::uint32_t kCpuSrvs = 65536, kGpuSrvs = 500000, kCpuSamplers = 1024, kGpuSamplers = 2048,
                                  kRtvs = 256;
   static constexpr D3D12_RESOURCE_STATES kSharedState = D3D12_RESOURCE_STATES(
@@ -1524,6 +1544,7 @@ struct D3D12Renderer::Impl {
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> textures_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> cubes_;
   std::map<std::uint32_t, const Block*> mem_index_;
+  std::vector<std::uint32_t> index_words_;  // build_indices scratch
   std::map<std::uint32_t, std::uint64_t> block_hash_;
   std::uint32_t last_resolve_ = 0;
   Stats stats_;
