@@ -69,7 +69,13 @@ bool read_pad(WosPad& pad) {
   pad = WosPad{};
   XINPUT_STATE xs{};
   bool any = false;
-  if (XInputGetState(0, &xs) == ERROR_SUCCESS) {
+  const bool connected = XInputGetState(0, &xs) == ERROR_SUCCESS;
+  static int was = -1;
+  if (int(connected) != was) {
+    was = int(connected);
+    std::fprintf(stderr, "[play] controller %s\n", connected ? "connected" : "not found (keyboard works in the window)");
+  }
+  if (connected) {
     // XINPUT_GAMEPAD on Windows and on the Xbox 360 share the button bits.
     pad.buttons = xs.Gamepad.wButtons;
     pad.left_trigger = xs.Gamepad.bLeftTrigger;
@@ -241,6 +247,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s <default.xex> [seconds] [import_budget]\n", argv[0]);
     return 2;
   }
+  // Reports go out as they are written (a log redirected to a file keeps them
+  // even when the game is closed with Ctrl+C or the window).
+  setvbuf(stderr, nullptr, _IONBF, 0);
   RenderOptions o;
   const char* cache = std::getenv("WOS_SHADER_CACHE");
   o.shader_dir = cache ? cache : exe_dir() + "\\shader-cache";
@@ -252,6 +261,7 @@ int main(int argc, char** argv) {
   wos_set_frame_sink(std::move(sink));
   wos_set_input_source(read_pad);
   std::thread renderer([&] { render_thread(o); });
+  start_watchdog(g_frames);
   // The game: as the probe, with a long time limit unless one is given.
   std::vector<std::string> args(argv, argv + argc);
   if (args.size() < 3) args.push_back("86400");

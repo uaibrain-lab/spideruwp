@@ -42,6 +42,15 @@ struct FrameQueue {
   std::vector<std::uint8_t> frame;
   bool has_frame = false, busy = false, closing = false;
   std::atomic<unsigned> handed{0}, drawn{0};
+  // What the render loop is doing, for the watchdog: 0 waiting for a frame,
+  // 1 reading it, 2 drawing it, 3 showing it; and since when (steady ms).
+  std::atomic<int> phase{0};
+  std::atomic<long long> phase_since{0};
+  void set_phase(int p) {
+    phase = p;
+    phase_since = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
 
   bool want() {
     std::lock_guard<std::mutex> g(lock);
@@ -121,13 +130,16 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   unsigned since_drawn = 0;
   int rc = 0;
   while (frames.take(bytes)) {
+    frames.set_phase(1);
     const bool ok = wos_replay::parse_capture(std::move(bytes), cap, false);
     if (ok) {
       const std::uint8_t* live = nullptr;
 #if !defined(WOS_PLAY_NO_GAME)
       live = wos_guest_physical();
 #endif
+      frames.set_phase(2);
       renderer.frame(cap, 1, ~std::size_t(0), live);
+      frames.set_phase(3);
       if (windowed) {
         UINT cw = width, ch = height;
         if (target->size) target->size(cw, ch);
@@ -147,6 +159,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       ++since_drawn;
     }
     bytes.clear();
+    frames.set_phase(0);
     frames.done();
     ++frames.drawn;
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
@@ -173,6 +186,23 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       std::fprintf(stderr, "[play] %u shaders were new; translate them with wos_live.py --pending %s\n",
                    cache->pending(), o.shader_dir.c_str());
   return rc;
+}
+
+// Prints every 5 seconds how far frames got, so a log shows where a stop is.
+inline void start_watchdog(FrameQueue& frames) {
+  std::thread([&frames] {
+    static const char* names[] = {"waiting for the game's next frame", "reading a frame", "drawing a frame",
+                                  "showing a frame"};
+    for (;;) {
+      std::this_thread::sleep_for(std::chrono::seconds(5));
+      const long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count();
+      const int p = frames.phase.load();
+      std::fprintf(stderr, "[play] %u frames handed over, %u drawn; %s for %.1f s\n", frames.handed.load(),
+                   frames.drawn.load(), names[p & 3], (now - frames.phase_since.load()) / 1000.0);
+      std::fflush(stderr);
+    }
+  }).detach();
 }
 
 }  // namespace wos_play

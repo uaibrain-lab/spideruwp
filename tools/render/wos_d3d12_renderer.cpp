@@ -206,6 +206,21 @@ struct D3D12Renderer::Impl {
     last_resolve_ = 0;
     planned_.clear();
     plan_heights();
+    // Every frame starts from cleared targets, as a capture replayed alone does:
+    // the console's EDRAM keeps its contents, but clears the game makes in ways
+    // not reproduced yet would otherwise leave earlier frames showing through.
+    for (auto& kv : targets_) {
+      Tex& t = kv.second;
+      if (t.depth) {
+        transition(t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        list_->ClearDepthStencilView(t.dsv, D3D12_CLEAR_FLAG_DEPTH, float(cap_->regs0[RB_DEPTH_CLEAR] >> 8) / 16777215.0f,
+                                     0, 0, nullptr);
+      } else {
+        transition(t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        const float zero[4] = {0, 0, 0, 0};
+        list_->ClearRenderTargetView(t.rtv, zero, 0, nullptr);
+      }
+    }
     for (auto it = resolved_.begin(); it != resolved_.end();) {
       if (resolve_frame_[it->first] + 2 < frame_no_) {
         drop_subs(it->first);
@@ -295,6 +310,17 @@ struct D3D12Renderer::Impl {
       a += take;
       n -= take;
     }
+  }
+
+  // Decodes a texture from one copy of its bytes (one lookup instead of one per block of texels).
+  std::vector<std::uint32_t> decode_texture(const xenos::TextureInfo& t, std::uint32_t bytes) {
+    std::vector<std::uint8_t> copy(bytes);
+    read_guest(t.base, copy.data(), bytes);
+    return xenos::decode(t, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) {
+      const std::uint64_t off = std::uint64_t(a) - t.base;
+      if (a >= t.base && off + n <= copy.size()) std::memcpy(dst, &copy[std::size_t(off)], n);
+      else read_guest(a, dst, n);
+    });
   }
 
   // Frees a texture's view slot; the resource lives until the next submit.
@@ -780,7 +806,7 @@ struct D3D12Renderer::Impl {
       textures_[key] = nullptr;
       return &dummy2d_;
     }
-    const auto px = xenos::decode(t, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) { read_guest(a, dst, n); });
+    const auto px = decode_texture(t, xenos::face_stride(t));
     ++stats_.textures;
     textures_[key] = std::make_unique<Tex>(upload_rgba8(px, t.width, t.height));
     return &*textures_[key];
@@ -822,7 +848,7 @@ struct D3D12Renderer::Impl {
     for (std::uint32_t face = 0; face < 6; ++face) {
       xenos::TextureInfo f = t;
       f.base = t.base + face * stride;
-      const auto px = xenos::decode(f, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) { read_guest(a, dst, n); });
+      const auto px = decode_texture(f, stride);
       void* where = nullptr;
       const D3D12_GPU_VIRTUAL_ADDRESS at =
           upload(nullptr, std::size_t(pitch) * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &where);

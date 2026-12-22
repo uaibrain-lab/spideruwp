@@ -406,7 +406,7 @@ WOS_IMPORT(XamInputGetState) {
     if (std::memcmp(now, last, sizeof now) != 0) {
       std::memcpy(last, now, sizeof now);
       g_input_packet.fetch_add(1);
-      if (b != last_buttons && b && !g_input_source) std::fprintf(stderr, "[input] buttons 0x%04X\n", b);
+      if (b != last_buttons && b) std::fprintf(stderr, "[input] buttons 0x%04X\n", b);
       last_buttons = b;
     }
     wr32(base, state, g_input_packet.load());
