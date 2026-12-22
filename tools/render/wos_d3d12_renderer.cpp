@@ -1389,6 +1389,33 @@ struct D3D12Renderer::Impl {
     return index;
   }
 
+  // A draw that only writes depth needs no pixel shader, unless the shader drops
+  // pixels or moves their depth; without one the GPU fills depth much faster.
+  // Looks for a kill opcode or an export to the depth register in every 12-byte
+  // slot of the microcode, whatever the slot holds: a chance match only keeps
+  // the shader.
+  static constexpr std::uint32_t kNoShader = 0xFFFFFFFEu;
+  bool shapes_depth(std::uint32_t index, std::uint32_t id) {
+    auto known = shapes_depth_.find(index);
+    if (known != shapes_depth_.end()) return known->second;
+    bool shapes = true;
+    auto sh = cap_->shaders.find(id);
+    if (sh != cap_->shaders.end() && !sh->second.code.empty()) {
+      shapes = false;
+      const std::vector<std::uint8_t>& code = sh->second.code;
+      auto word = [&](std::size_t at) {
+        return (std::uint32_t(code[at]) << 24) | (std::uint32_t(code[at + 1]) << 16) |
+               (std::uint32_t(code[at + 2]) << 8) | code[at + 3];
+      };
+      for (std::size_t at = 0; at + 12 <= code.size() && !shapes; at += 12) {
+        const std::uint32_t w0 = word(at), scalar = w0 >> 26, vector = (word(at + 8) >> 24) & 31u;
+        shapes = (scalar >= 35 && scalar <= 39) || (vector >= 24 && vector <= 27) ||
+                 (((w0 >> 15) & 1u) && ((w0 & 63u) == 61u || ((w0 >> 8) & 63u) == 61u));
+      }
+    }
+    return shapes_depth_[index] = shapes;
+  }
+
   struct PipelineKey {
     std::uint32_t vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl, cull;
     bool operator<(const PipelineKey& o) const {
@@ -1409,11 +1436,10 @@ struct D3D12Renderer::Impl {
   // Only reads the renderer's state: preload() calls it from several threads.
   ComPtr<ID3D12PipelineState> create_pipeline(const PipelineKey& k) const {
     const auto& vs = blobs_[k.vs];
-    const auto& ps = blobs_[k.ps];
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = root_.Get();
     pd.VS = {vs.data(), vs.size()};
-    pd.PS = {ps.data(), ps.size()};
+    if (k.ps != kNoShader) pd.PS = {blobs_[k.ps].data(), blobs_[k.ps].size()};
     if (k.rect) pd.GS = {rect_gs_.data(), rect_gs_.size()};
     D3D12_RENDER_TARGET_BLEND_DESC& b = pd.BlendState.RenderTarget[0];
     const std::uint32_t cs = k.blend & 0x1Fu, co = (k.blend >> 5) & 7u, cd = (k.blend >> 8) & 0x1Fu;
@@ -1467,7 +1493,8 @@ struct D3D12Renderer::Impl {
     const std::string path = src_.pipeline_list();
     if (path.empty()) return;
     if (std::FILE* f = std::fopen(path.c_str(), "a")) {
-      std::fprintf(f, "%s %s %x %x %x %x %x %x %x %x %x\n", blob_names_[k.vs].c_str(), blob_names_[k.ps].c_str(),
+      std::fprintf(f, "%s %s %x %x %x %x %x %x %x %x %x\n", blob_names_[k.vs].c_str(),
+                   k.ps == kNoShader ? "-" : blob_names_[k.ps].c_str(),
                    k.topology, k.restart, k.rect, k.color_format, k.depth, k.blend, k.mask, k.depthctl, k.cull);
       std::fclose(f);
     }
@@ -1491,7 +1518,7 @@ struct D3D12Renderer::Impl {
                       &k.color_format, &k.depth, &k.blend, &k.mask, &k.depthctl, &k.cull) != 11)
         continue;
       k.vs = blob(vs);
-      k.ps = blob(ps);
+      k.ps = std::strcmp(ps, "-") == 0 ? kNoShader : blob(ps);
       if (k.vs != ~0u && k.ps != ~0u && !(k.rect && rect_gs_.empty()) && !pipelines_.count(k)) {
         pipelines_[k] = nullptr;
         keys.push_back(k);
@@ -1734,6 +1761,7 @@ struct D3D12Renderer::Impl {
     PipelineKey k{vs_index, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
                   color ? std::uint32_t(color->format) : 0u, depth ? 1u : 0u, r[RB_BLENDCONTROL0], mask,
                   depthctl & 0x76u, cull};
+    if (!color && !(st.spec & 2u) && !no_depth_only_ && !shapes_depth(ps_index, d.ps)) k.ps = kNoShader;
     ID3D12PipelineState* p = pipeline(k);
     if (!p) {
       ++stats_.missing_shader;
@@ -2000,6 +2028,8 @@ struct D3D12Renderer::Impl {
   bool bind_heaps_ = true;
   Tex dummy2d_;
   std::vector<std::uint8_t> rect_gs_;
+  std::map<std::uint32_t, bool> shapes_depth_;  // by pixel shader blob: shapes_depth()
+  bool no_depth_only_ = std::getenv("WOS_RENDER_KEEP_PS") != nullptr;  // WOS_RENDER_KEEP_PS=1: never drop one
   std::map<std::tuple<bool, std::uint32_t, std::uint32_t>, std::uint32_t> shader_ids_;  // this frame's
   std::map<std::string, std::uint32_t> blob_ids_;
   std::vector<std::vector<std::uint8_t>> blobs_;
