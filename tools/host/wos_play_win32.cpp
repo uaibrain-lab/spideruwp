@@ -271,7 +271,10 @@ int main(int argc, char** argv) {
   if (args.size() < 4) args.push_back("0");
   std::vector<char*> cargs;
   for (auto& a : args) cargs.push_back(a.data());
-  std::thread game([&] { std::_Exit(wos_probe_main(int(cargs.size()), cargs.data())); });
+  std::thread game([&] {
+    g_frames.wait_open();
+    std::_Exit(wos_probe_main(int(cargs.size()), cargs.data()));
+  });
   pump_messages_until([] { return g_quit.load(); });
   // The recompiled code cannot be stopped from outside: leave with the window.
   std::_Exit(0);

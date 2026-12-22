@@ -160,6 +160,7 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
     std::thread([game] {
       std::string name = "wos_play", xex = game + "\\default.xex", seconds = "86400", budget = "0";
       char* args[] = {name.data(), xex.data(), seconds.data(), budget.data()};
+      g_frames.wait_open();
       std::_Exit(wos_probe_main(4, args));
     }).detach();
 #endif

@@ -32,6 +32,7 @@
 #include "sha1.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -42,6 +43,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -1270,15 +1272,17 @@ struct D3D12Renderer::Impl {
     std::uint32_t index = ~0u;
     if (src_.get(pixel, id, sh == cap_->shaders.end() ? nullptr : &sh->second, interp, key, dxil)) {
       auto g = blob_ids_.find(key);
-      if (g != blob_ids_.end()) {
-        index = g->second;
-      } else {
-        index = std::uint32_t(blobs_.size());
-        blobs_.push_back(std::move(dxil));
-        blob_ids_[key] = index;
-      }
+      index = g != blob_ids_.end() ? g->second : add_blob(key, std::move(dxil));
     }
     return shader_ids_[k] = index;
+  }
+
+  std::uint32_t add_blob(const std::string& key, std::vector<std::uint8_t>&& dxil) {
+    const std::uint32_t index = std::uint32_t(blobs_.size());
+    blobs_.push_back(std::move(dxil));
+    blob_names_.push_back(key);
+    blob_ids_[key] = index;
+    return index;
   }
 
   struct PipelineKey {
@@ -1293,6 +1297,13 @@ struct D3D12Renderer::Impl {
   ID3D12PipelineState* pipeline(const PipelineKey& k) {
     auto it = pipelines_.find(k);
     if (it != pipelines_.end()) return it->second.Get();
+    ComPtr<ID3D12PipelineState> p = create_pipeline(k);
+    if (p) list_pipeline(k);
+    return (pipelines_[k] = p).Get();
+  }
+
+  // Only reads the renderer's state: preload() calls it from several threads.
+  ComPtr<ID3D12PipelineState> create_pipeline(const PipelineKey& k) const {
     const auto& vs = blobs_[k.vs];
     const auto& ps = blobs_[k.ps];
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
@@ -1341,11 +1352,67 @@ struct D3D12Renderer::Impl {
     if (FAILED(hr)) {
       std::fprintf(stderr, "[replay] pipeline vs %u ps %u failed: 0x%08lX\n", k.vs, k.ps,
                    static_cast<unsigned long>(hr));
-      pipelines_[k] = nullptr;
       return nullptr;
     }
-    pipelines_[k] = p;
-    return p.Get();
+    return p;
+  }
+
+  // The pipeline list: one line per pipeline, the names of its shaders and the
+  // rest of its key. Lines are only ever added.
+  void list_pipeline(const PipelineKey& k) {
+    const std::string path = src_.pipeline_list();
+    if (path.empty()) return;
+    if (std::FILE* f = std::fopen(path.c_str(), "a")) {
+      std::fprintf(f, "%s %s %x %x %x %x %x %x %x %x %x\n", blob_names_[k.vs].c_str(), blob_names_[k.ps].c_str(),
+                   k.topology, k.restart, k.rect, k.color_format, k.depth, k.blend, k.mask, k.depthctl, k.cull);
+      std::fclose(f);
+    }
+  }
+
+  unsigned preload(const std::function<void(unsigned, unsigned)>& progress) {
+    const std::string path = src_.pipeline_list();
+    std::FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "r");
+    if (!f) return 0;
+    std::vector<PipelineKey> keys;
+    auto blob = [&](const char* name) {
+      auto g = blob_ids_.find(name);
+      if (g != blob_ids_.end()) return g->second;
+      std::vector<std::uint8_t> dxil;
+      return src_.by_key(name, dxil) ? add_blob(name, std::move(dxil)) : ~0u;
+    };
+    char vs[64], ps[64], line[256];
+    while (std::fgets(line, sizeof line, f)) {
+      PipelineKey k{};
+      if (std::sscanf(line, "%63s %63s %x %x %x %x %x %x %x %x %x", vs, ps, &k.topology, &k.restart, &k.rect,
+                      &k.color_format, &k.depth, &k.blend, &k.mask, &k.depthctl, &k.cull) != 11)
+        continue;
+      k.vs = blob(vs);
+      k.ps = blob(ps);
+      if (k.vs != ~0u && k.ps != ~0u && !(k.rect && rect_gs_.empty()) && !pipelines_.count(k)) {
+        pipelines_[k] = nullptr;
+        keys.push_back(k);
+      }
+    }
+    std::fclose(f);
+    std::vector<ComPtr<ID3D12PipelineState>> made(keys.size());
+    std::atomic<unsigned> next{0}, done{0};
+    std::vector<std::thread> workers;
+    const unsigned n = std::max(1u, std::thread::hardware_concurrency());
+    for (unsigned i = 0; i < n; ++i)
+      workers.emplace_back([&] {
+        for (unsigned j; (j = next++) < keys.size(); ++done) made[j] = create_pipeline(keys[j]);
+      });
+    while (done < keys.size()) {
+      if (progress) progress(done, unsigned(keys.size()));
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    for (auto& w : workers) w.join();
+    unsigned ok = 0;
+    for (std::size_t j = 0; j < keys.size(); ++j) {
+      pipelines_[keys[j]] = made[j];
+      ok += made[j] != nullptr;
+    }
+    return ok;
   }
 
   // ---- Draws ------------------------------------------------------------------------------
@@ -1812,6 +1879,7 @@ struct D3D12Renderer::Impl {
   std::map<std::tuple<bool, std::uint32_t, std::uint32_t>, std::uint32_t> shader_ids_;  // this frame's
   std::map<std::string, std::uint32_t> blob_ids_;
   std::vector<std::vector<std::uint8_t>> blobs_;
+  std::vector<std::string> blob_names_;  // their cache keys
   std::map<PipelineKey, ComPtr<ID3D12PipelineState>> pipelines_;
   std::map<std::uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE> samplers_;
   std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> sampler_tables_;
@@ -1896,6 +1964,11 @@ bool ShaderCache::get(bool pixel, std::uint32_t, const CapShader* shader, std::u
   return false;
 }
 
+bool ShaderCache::by_key(const std::string& key, std::vector<std::uint8_t>& dxil) {
+  dxil = read_file(root_ + "/" + key + ".dxil");
+  return !dxil.empty();
+}
+
 std::vector<std::uint8_t> ShaderCache::rectlist_gs() { return read_file(root_ + "/rectlist_gs.dxil"); }
 
 // ---- D3D12Renderer ----------------------------------------------------------------------------
@@ -1907,6 +1980,9 @@ void D3D12Renderer::frame(const Capture& cap, int passes, std::size_t stop, cons
   impl_->frame(cap, passes, stop, live_memory);
 }
 const FrameStats& D3D12Renderer::stats() const { return impl_->stats_; }
+unsigned D3D12Renderer::preload(const std::function<void(unsigned, unsigned)>& progress) {
+  return impl_->preload(progress);
+}
 void D3D12Renderer::wait_idle() { impl_->wait_idle(); }
 
 bool D3D12Renderer::picture(std::uint32_t& address, std::uint32_t& width, std::uint32_t& height) const {

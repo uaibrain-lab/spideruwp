@@ -220,6 +220,7 @@ void cap_draw() {
   // Vertex buffers: every vertex fetch constant (3 per 6-dword slot) of type 3.
   for (std::uint32_t i = 0; i < 96; ++i) {
     if (!((slots >> (i / 3)) & 1u)) continue;
+    if ((g_cp.regs[wos_pm4::kFetchConstantBase + i / 3 * 6] & 3u) == 2u) continue;  // the slot is a texture's
     const std::uint32_t d0 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2];
     const std::uint32_t d1 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2 + 1];
     if ((d0 & 3u) != 3u) continue;
@@ -621,7 +622,7 @@ void gpu_thread() {
       began = clock::now();
       polls = 0;
     }
-    if (++polls < 4096) {
+    if (++polls < 4096) {  // (sleeping sooner costs more than it saves)
       std::this_thread::yield();
       return true;
     }
@@ -773,7 +774,7 @@ const std::uint8_t* wos_guest_physical() { return g_base ? g_base + wos_gpu_virt
 // CPU-side register access through MMIO. Writes take the CP's side effects
 // (scratch mirror); the register file is shared with the GPU thread.
 unsigned wos_pm4_read_reg(unsigned reg) { return g_cp.regs[reg & 0xFFFFu]; }
-void wos_pm4_write_reg(unsigned reg, unsigned value) { g_cp.write_reg(reg, value); }
+void wos_pm4_write_reg(unsigned reg, unsigned value) { g_cp.write_reg_outside(reg, value); }
 
 void wos_pm4_report() {
   dump_init();

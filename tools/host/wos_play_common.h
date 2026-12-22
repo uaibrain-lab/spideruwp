@@ -55,7 +55,7 @@ struct FrameQueue {
   std::mutex lock;
   std::condition_variable ready;
   std::vector<std::uint8_t> frame;
-  bool has_frame = false, closing = false;
+  bool has_frame = false, closing = false, open = false, taking = false;
   std::atomic<unsigned> handed{0}, drawn{0};
   // What the render loop is doing, for the watchdog: 0 waiting for a frame,
   // 1 reading it, 2 drawing it, 3 showing it; and since when (steady ms).
@@ -67,25 +67,47 @@ struct FrameQueue {
                       std::chrono::steady_clock::now().time_since_epoch()).count();
   }
 
+  // The game starts when the render loop has its shaders ready.
+  void set_open() {
+    {
+      std::lock_guard<std::mutex> g(lock);
+      open = true;
+    }
+    ready.notify_all();
+  }
+  void wait_open() {
+    std::unique_lock<std::mutex> g(lock);
+    ready.wait(g, [&] { return open || closing; });
+  }
+
   bool want() {
     std::lock_guard<std::mutex> g(lock);
-    return !has_frame && !closing;
+    // A frame just put() still counts as waiting until take() wakes up. The
+    // game asks for the next one right after put(): saying no then lost every
+    // other frame.
+    return (!has_frame || taking) && !closing;
   }
   void put(std::vector<std::uint8_t>&& f) {
     {
-      std::lock_guard<std::mutex> g(lock);
+      std::unique_lock<std::mutex> g(lock);
+      // Frames hold only what changed since the one before: none may be lost.
+      ready.wait(g, [&] { return !has_frame || closing; });
       frame = std::move(f);
       has_frame = true;
     }
     ++handed;
-    ready.notify_one();
+    ready.notify_all();
   }
   bool take(std::vector<std::uint8_t>& out) {
     std::unique_lock<std::mutex> g(lock);
+    taking = true;
     ready.wait(g, [&] { return has_frame || closing; });
+    taking = false;
     if (closing) return false;
     out.swap(frame);
     has_frame = false;
+    g.unlock();
+    ready.notify_all();
     return true;
   }
   void close() {
@@ -133,6 +155,21 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   }
   const bool windowed = chain != nullptr;
   if (o.window && !windowed) std::fprintf(stderr, "[play] no swap chain; drawing offscreen\n");
+  {
+    const auto t0 = std::chrono::steady_clock::now();
+    unsigned shown = ~0u;
+    const unsigned n = renderer.preload([&](unsigned done, unsigned total) {
+      const unsigned percent = done * 100 / total;
+      if (percent == shown) return;
+      shown = percent;
+      wchar_t title[120];
+      std::swprintf(title, 120, L"Spider-Man: Web of Shadows (recompiled) - loading shaders %u%%", percent);
+      if (target && target->title) target->title(title);
+    });
+    std::fprintf(stderr, "[play] %u pipelines ready in %.1f s\n", n,
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+  }
+  frames.set_open();
   std::vector<std::uint8_t> bytes;
   wos_replay::Capture cap;
   unsigned drawn = 0;

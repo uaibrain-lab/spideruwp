@@ -11,6 +11,7 @@
 // buffers. GPU addresses carry an endian mode in their low two bits.
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -105,16 +106,36 @@ class Machine {
   std::array<std::uint32_t, 0x10000> regs{};
   // Registers written since take_dirty() (only while track_dirty is set): the
   // frame recorder diffs these instead of the whole register file per draw.
-  // CPU threads write registers too (MMIO), hence the lock.
+  // The list belongs to the command processor's thread; CPU threads, which
+  // write a few registers too (MMIO), leave theirs in outside_ (a lock per
+  // register written took a third of the thread's time).
   bool track_dirty = false;
   std::unique_ptr<std::mutex> dirty_lock = std::make_unique<std::mutex>();
   std::vector<std::uint32_t> dirty;
   std::array<std::uint8_t, 0x10000> dirty_flag{};
   void take_dirty(std::vector<std::uint32_t>& out) {
     out.clear();
-    std::lock_guard<std::mutex> lock(*dirty_lock);
     out.swap(dirty);
     for (std::uint32_t r : out) dirty_flag[r] = 0;
+    if (outside_any->load(std::memory_order_acquire)) {
+      std::lock_guard<std::mutex> lock(*dirty_lock);
+      out.insert(out.end(), outside_.begin(), outside_.end());
+      outside_.clear();
+      outside_any->store(false, std::memory_order_release);
+    }
+  }
+  std::vector<std::uint32_t> outside_;
+  std::unique_ptr<std::atomic<bool>> outside_any = std::make_unique<std::atomic<bool>>(false);
+  // write_reg() for any thread but the command processor's.
+  void write_reg_outside(std::uint32_t reg, std::uint32_t value) {
+    reg &= 0xFFFFu;
+    regs[reg] = value;
+    mirror_scratch(reg, value);
+    if (track_dirty) {
+      std::lock_guard<std::mutex> lock(*dirty_lock);
+      outside_.push_back(reg);
+      outside_any->store(true, std::memory_order_release);
+    }
   }
   Stats stats;
 
@@ -212,13 +233,13 @@ class Machine {
   void write_reg(std::uint32_t reg, std::uint32_t value) {
     reg &= 0xFFFFu;
     regs[reg] = value;
-    if (track_dirty) {
-      std::lock_guard<std::mutex> lock(*dirty_lock);
-      if (!dirty_flag[reg]) {
-        dirty_flag[reg] = 1;
-        dirty.push_back(reg);
-      }
+    if (track_dirty && !dirty_flag[reg]) {
+      dirty_flag[reg] = 1;
+      dirty.push_back(reg);
     }
+    mirror_scratch(reg, value);
+  }
+  void mirror_scratch(std::uint32_t reg, std::uint32_t value) {
     if (reg >= kScratchReg0 && reg < kScratchReg0 + 8) {
       const std::uint32_t index = reg - kScratchReg0;
       if ((regs[kScratchUmsk] >> index) & 1u) {

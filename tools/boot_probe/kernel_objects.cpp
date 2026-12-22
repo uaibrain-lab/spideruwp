@@ -21,6 +21,13 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 using namespace wos_kernel;
 
 namespace {
@@ -468,6 +475,30 @@ WOS_IMPORT(KeSetAffinityThread) {
   ctx.r3.u64 = kStatusSuccess;
 }
 WOS_IMPORT(KeSetBasePriorityThread) { (void)base; ctx.r3.u64 = 0; }
+// A yield (a delay of 0) from a loop that waits for something. The first ones
+// only give way; a thread that keeps yielding with nothing done in between then
+// sleeps in short steps: the game's four job workers and its render thread spin
+// whenever they are idle, which held a core each at full speed and took power
+// and memory bandwidth from the GPU.
+void idle_yield() {
+  using clock = std::chrono::steady_clock;
+  thread_local clock::time_point last{};
+  thread_local unsigned streak = 0;
+  const auto now = clock::now();
+  streak = now - last < std::chrono::microseconds(3) ? streak + 1 : 0;
+#if defined(_WIN32)
+  thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* high resolution */, TIMER_ALL_ACCESS);
+  if (streak > 100 && timer) {
+    LARGE_INTEGER due;
+    due.QuadPart = -1000;  // 0.1 ms (Windows rounds it up to about 0.5)
+    if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, 5);
+    last = clock::now();
+    return;
+  }
+#endif
+  std::this_thread::yield();
+  last = clock::now();
+}
 WOS_IMPORT(KeDelayExecutionThread) {
   // (mode, alertable, LARGE_INTEGER* interval)
   t_ctx = &ctx;
@@ -478,15 +509,22 @@ WOS_IMPORT(KeDelayExecutionThread) {
   const auto t = static_cast<std::int64_t>(rd64(base, ctx.r5.u32));
   const std::int64_t rel = t < 0 ? -t : 0;
   if (rel) std::this_thread::sleep_for(std::chrono::nanoseconds(rel * 100));
-  else std::this_thread::yield();
+  else idle_yield();
   ctx.r3.u64 = kStatusSuccess;
 }
 // NTSTATUS NtYieldExecution(void): the game spins on it while it waits for
 // other threads; as a stub it did nothing and counted against the probe's budget.
 WOS_IMPORT(NtYieldExecution) {
   (void)base;
-  std::this_thread::yield();
+  idle_yield();
   ctx.r3.u64 = kStatusSuccess;
+}
+// Direct3D's wait for the GPU (one step of it): on the console it spins with
+// db16cyc, which the recompiler drops. Give way instead.
+extern "C" PPC_FUNC(__imp__sub_82AC0C10);
+PPC_FUNC(sub_82AC0C10) {
+  idle_yield();
+  __imp__sub_82AC0C10(ctx, base);
 }
 WOS_IMPORT(KiApcNormalRoutineNop) { (void)base; (void)ctx; }
 WOS_IMPORT(KeEnterCriticalRegion) { (void)base; (void)ctx; }

@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -41,6 +42,10 @@ class ShaderSource {
                    std::string& key, std::vector<std::uint8_t>& dxil) = 0;
   // The geometry shader that expands rectangle lists (wos_rectlist_gs.hlsl).
   virtual std::vector<std::uint8_t> rectlist_gs() = 0;
+  // The DXIL get() named `key`, for D3D12Renderer::preload().
+  virtual bool by_key(const std::string&, std::vector<std::uint8_t>&) { return false; }
+  // The file that lists the pipelines met so far ("": none is kept).
+  virtual std::string pipeline_list() { return std::string(); }
 };
 
 // vs_NNN.dxil / ps_NNN.dxil by capture shader id (compile_capture_shaders.sh).
@@ -65,6 +70,8 @@ class ShaderCache : public ShaderSource {
   bool get(bool pixel, std::uint32_t id, const wos_replay::CapShader* shader, std::uint32_t interp,
            std::string& key, std::vector<std::uint8_t>& dxil) override;
   std::vector<std::uint8_t> rectlist_gs() override;
+  bool by_key(const std::string& key, std::vector<std::uint8_t>& dxil) override;
+  std::string pipeline_list() override { return root_ + "/pipelines.txt"; }
   unsigned pending() const { return pending_; }
 
  private:
@@ -100,6 +107,11 @@ class D3D12Renderer {
 
   ID3D12Device* device();
   ID3D12CommandQueue* queue();
+
+  // Creates, on all processor threads, the pipelines earlier runs met (the
+  // shader source's pipeline list), so that they do not stop the game at first
+  // sight. progress(done, total) is called now and then. Returns how many.
+  unsigned preload(const std::function<void(unsigned, unsigned)>& progress = {});
 
   // Draws one frame. Returns with the GPU still at it (the next frame() waits
   // when two are under way); wait_idle() waits. passes > 1 draws it again with the
