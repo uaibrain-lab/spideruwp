@@ -13,9 +13,11 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <type_traits>
 #include <vector>
 
 namespace wos_pm4 {
@@ -170,6 +172,19 @@ class Machine {
   // Executes the packets of a linear buffer of `dwords` at CPU address `at`.
   void execute(std::uint32_t at, std::uint32_t dwords, int depth = 0) {
     std::uint32_t i = 0;
+    if (host_memory) {  // the same without a call per dword, and register runs in bulk
+      while (i < dwords) {
+        const std::uint8_t* from = host_memory + at + 4 * std::size_t(i);
+        const std::uint32_t left = dwords - i;
+        const std::uint32_t used = packet(HostRead{from, left}, left, depth);
+        if (used == 0) {
+          ++stats.bad;
+          return;
+        }
+        i += used;
+      }
+      return;
+    }
     while (i < dwords) {
       const std::uint32_t used = packet(
           [&](std::uint32_t k) { return k < dwords - i ? read_be32(at + 4 * (i + k)) : 0u; },
@@ -180,6 +195,56 @@ class Machine {
       }
       i += used;
     }
+  }
+
+  // Guest memory as the CPU sees it, if it is one flat block: set by a host
+  // for speed, equal in effect to read_be32 and load_raw32.
+  const std::uint8_t* host_memory = nullptr;
+  static std::uint32_t host_be32(const std::uint8_t* p) {
+    std::uint32_t v;
+    std::memcpy(&v, p, 4);
+    return gpu_swap(v, 2);
+  }
+  struct HostRead {
+    const std::uint8_t* from;
+    std::uint32_t left;
+    std::uint32_t operator()(std::uint32_t k) const { return k < left ? host_be32(from + 4 * std::size_t(k)) : 0u; }
+  };
+  template <typename Read>
+  void write_run(std::uint32_t reg, std::uint32_t count, const Read& d, std::uint32_t first) {
+    if constexpr (std::is_same_v<Read, HostRead>) {
+      if (first + std::uint64_t(count) <= d.left && write_host_run(reg, d.from + 4 * std::size_t(first), count)) return;
+    }
+    for (std::uint32_t k = 0; k < count; ++k) write_reg(reg + k, d(first + k));
+  }
+  // Consecutive registers from big-endian memory. Values a register already has
+  // are not noted as writes: D3D sets whole constant blocks for each draw.
+  // False (nothing done) for the few ranges write_reg must see one by one.
+  bool write_host_run(std::uint32_t reg, const std::uint8_t* from, std::uint32_t count) {
+    if (reg + std::uint64_t(count) > regs.size() || (reg < kScratchReg0 + 8 && reg + count > kScratchReg0)) return false;
+    std::uint32_t* to = regs.data() + reg;
+    std::uint32_t k = 0;
+    for (; k + 4 <= count; k += 4) {
+      std::uint32_t v[4];
+      std::memcpy(v, from + 4 * std::size_t(k), 16);
+      for (auto& x : v) x = gpu_swap(x, 2);
+      if (std::memcmp(v, to + k, 16) == 0) continue;
+      std::memcpy(to + k, v, 16);
+      if (track_dirty)
+        for (std::uint32_t r = reg + k; r < reg + k + 4; ++r) note_dirty(r);
+    }
+    for (; k < count; ++k) {
+      const std::uint32_t v = host_be32(from + 4 * std::size_t(k));
+      if (v == to[k]) continue;
+      to[k] = v;
+      if (track_dirty) note_dirty(reg + k);
+    }
+    return true;
+  }
+  void note_dirty(std::uint32_t reg) {
+    if (dirty_flag[reg]) return;
+    dirty_flag[reg] = 1;
+    dirty.push_back(reg);
   }
 
   // Dwords a packet occupies, header included, from its header alone.
@@ -279,8 +344,10 @@ class Machine {
         const std::uint32_t reg = h & 0x7FFFu, one = (h >> 15) & 1u;
         const std::uint32_t count = ((h >> 16) & 0x3FFFu) + 1;
         if (count + 1 > avail) return 0;
-        for (std::uint32_t k = 0; k < count; ++k)
-          write_reg(reg + (one ? 0 : k), d(1 + k));
+        if (one)
+          for (std::uint32_t k = 0; k < count; ++k) write_reg(reg, d(1 + k));
+        else
+          write_run(reg, count, d, 1);
         ++stats.type0;
         return count + 1;
       }
@@ -467,21 +534,24 @@ class Machine {
         if (count < 2) break;
         const std::uint32_t ot = d(1);
         const std::uint32_t at = constant_base((ot >> 16) & 0xFFu) + (ot & 0x7FFu);
-        for (std::uint32_t k = 2; k <= count; ++k) write_reg(at + (k - 2), d(k));
+        write_run(at, count - 1, d, 2);
         break;
       }
       case kSetConstant2:
       case kSetShaderConstants: {  // register index, values
         if (count < 2) break;
         const std::uint32_t at = d(1) & 0xFFFFu;
-        for (std::uint32_t k = 2; k <= count; ++k) write_reg(at + (k - 2), d(k));
+        write_run(at, count - 1, d, 2);
         break;
       }
       case kLoadAluConstant: {  // address, offset/type, size in dwords
         if (count < 3) break;
         const std::uint32_t addr = d(1) & 0x3FFFFFFCu, ot = d(2), size = d(3) & 0xFFFu;
         const std::uint32_t at = constant_base((ot >> 16) & 0xFFu) + (ot & 0x7FFu);
-        for (std::uint32_t k = 0; k < size; ++k) write_reg(at + k, read_mem((addr + 4 * k) | 2u));
+        const std::uint32_t end = addr + 4 * size;
+        if (!host_memory || (addr < 0x20000000u && end > 0x20000000u) ||
+            !write_host_run(at, host_memory + translate(addr), size))
+          for (std::uint32_t k = 0; k < size; ++k) write_reg(at + k, read_mem((addr + 4 * k) | 2u));
         ++stats.constant_loads;
         break;
       }

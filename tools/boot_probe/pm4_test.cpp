@@ -2,6 +2,7 @@
 // Synthetic regression for pm4.h: packets built from their encodings.
 #include "pm4.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,8 +37,10 @@ std::uint32_t t0(std::uint32_t reg, std::uint32_t count) {
   return ((count - 1) << 16) | reg;
 }
 
+bool g_host = false;  // the bulk path over flat memory
 Machine make() {
   Machine m;
+  if (g_host) m.host_memory = &mem[0];
   m.read_be32 = be;
   m.load_raw32 = [](std::uint32_t a) { std::uint32_t v; std::memcpy(&v, &mem[a], 4); return v; };
   m.store_raw32 = [](std::uint32_t a, std::uint32_t v) { std::memcpy(&mem[a], &v, 4); };
@@ -46,7 +49,7 @@ Machine make() {
 }
 }  // namespace
 
-int main() {
+void run() {
   check(gpu_swap(0x11223344u, 2) == 0x44332211u, "8in32");
   check(gpu_swap(0x11223344u, 1) == 0x22114433u, "8in16");
   check(gpu_swap(0x11223344u, 3) == 0x33441122u, "16in32");
@@ -208,7 +211,13 @@ int main() {
   check(be(0xB000) == 0x00000400u && be(0xB004) == 0x00000400u && be(0xB008) == 0x00000001u &&
             m.stats.extents == 1,
         "screen extents");
+}
 
+int main() {
+  run();
+  std::fill(mem.begin(), mem.end(), std::uint8_t(0));
+  g_host = true;
+  run();
   std::puts("PM4_OK");
   return 0;
 }

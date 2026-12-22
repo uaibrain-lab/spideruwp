@@ -3,6 +3,7 @@
 // game's ring buffer whenever CP_RB_WPTR is written, then writes the read
 // pointer back where the game asked (VdEnableRingBufferRPtrWriteBack).
 #include "wos_sleep.h"
+#include "guest_memory.h"
 #include "kernel_common.h"
 #include "pm4.h"
 #include "wcap.h"
@@ -137,6 +138,45 @@ std::vector<std::uint64_t> g_page_sent(kPages);
 std::vector<std::uint8_t> g_page_seen(kPages);
 std::uint32_t g_cap_slots = ~0u;  // fetch constant slots changed since the last recorded draw
 
+// Groups of 16 pages (guest_memory.h) that stayed the same for kCalmFrames
+// frames are watched for writes instead of hashed in every frame: most of a
+// frame's memory is textures and models that never change. A group that was
+// written to again must stay calm for longer each time.
+constexpr std::uint16_t kCalmFrames = 20;
+struct Calm {
+  std::uint32_t since = 0;            // the frame it was last seen changing
+  std::uint16_t wait = kCalmFrames;   // frames without a change before it is watched
+  bool watched = false;
+  std::uint32_t epoch = 1;            // counts the times it was watched
+};
+// The epoch of its group under which a page was last found unchanged: only
+// then does the watch speak for the page.
+std::vector<std::uint32_t> g_page_epoch(kPages);
+std::vector<Calm> g_calm(kPages / kWosWatchPages);
+std::uint32_t g_calm_frame = 0;
+bool g_watch = false;
+
+// Whether nobody wrote to a page since its hash was taken.
+bool page_untouched(std::uint32_t page) {
+  Calm& c = g_calm[page / kWosWatchPages];
+  if (!c.watched) return false;
+  if (wos_watch_clean(page / kWosWatchPages)) return true;
+  c.watched = false;
+  c.since = g_calm_frame;
+  c.wait = std::uint16_t(std::min<unsigned>(c.wait * 2u, 1200u));
+  return false;
+}
+
+// Called for each page about to be hashed: its group may be calm by now.
+void page_watch(std::uint32_t page) {
+  Calm& c = g_calm[page / kWosWatchPages];
+  if (g_watch && !c.watched && g_calm_frame - c.since >= c.wait) {
+    c.watched = wos_watch_group(page / kWosWatchPages);
+    ++c.epoch;
+    if (!c.watched) c.since = g_calm_frame;
+  }
+}
+
 void sink_forget() { std::fill(g_page_sent.begin(), g_page_sent.end(), 0); }
 std::atomic<bool> g_resend{false};
 
@@ -163,7 +203,17 @@ void cap_block(std::uint32_t gpu, std::uint32_t bytes) {
   auto changed = [&](std::uint32_t page) {
     if (g_page_seen[page]) return false;
     g_page_seen[page] = 1;
-    return wcap::hash_page(memory + (std::size_t(page) << 12)) != g_page_sent[page];
+    const std::uint64_t sent = g_page_sent[page];
+    Calm& calm = g_calm[page / kWosWatchPages];
+    if (sent && g_page_epoch[page] == calm.epoch && page_untouched(page)) return false;
+    if (sent) page_watch(page);
+    g_page_epoch[page] = 0;
+    if (wcap::hash_page(memory + (std::size_t(page) << 12)) != sent) {
+      calm.since = g_calm_frame;
+      return true;
+    }
+    if (calm.watched) g_page_epoch[page] = calm.epoch;
+    return false;
   };
   for (std::uint32_t page = p >> 12; page <= last;) {
     if (!changed(page)) {
@@ -385,6 +435,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
   g_bands.scene = false;
   g_bands.draws.clear();
   std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
+  ++g_calm_frame;
   {
     std::vector<std::uint32_t> drop;
     g_cp.take_dirty(drop);
@@ -565,6 +616,9 @@ void gpu_thread() {
                    static_cast<unsigned long long>(g_cp.bin_select), static_cast<unsigned long long>(g_cp.bin_mask));
     };
   }
+  // WOS_NO_WATCH=1 hashes every page a frame uses, in every frame.
+  g_watch = !std::getenv("WOS_NO_WATCH") && wos_watch_start(g_base);
+  g_cp.host_memory = g_base;
   g_cp.read_be32 = [](std::uint32_t a) { return rd32(g_base, a); };
   g_cp.load_raw32 = [](std::uint32_t a) {
     std::uint32_t v;
