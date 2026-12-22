@@ -10,9 +10,12 @@
 // Linux: an anonymous MAP_NORESERVE mapping (pages are committed when touched)
 // and a memfd mapped over the two windows. Windows (desktop and UWP): a
 // placeholder reservation (VirtualAlloc2), split at the two windows, which take
-// views of one pagefile-backed section (MapViewOfFile3); the rest is committed.
+// views of one pagefile-backed section (MapViewOfFile3); the rest is reserved,
+// and committed 1 MB at a time when first touched (a vectored exception
+// handler): an app on Xbox may not commit the whole 4 GB.
 #include "guest_memory.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 
@@ -38,7 +41,12 @@
 #if defined(_WIN32)
 // UWP apps (including on Xbox) use the FromApp versions, desktop the plain ones.
 #if defined(WINAPI_FAMILY) && WINAPI_FAMILY == WINAPI_FAMILY_APP
+#if defined(__MINGW32__)
+// Apps may call it (the Windows SDK says so); mingw's header hides it from them.
+extern "C" WINBASEAPI PVOID WINAPI AddVectoredExceptionHandler(ULONG, PVECTORED_EXCEPTION_HANDLER);
+#endif
 #define WOS_VIRTUAL_ALLOC2(p, a, s, t, prot) VirtualAlloc2FromApp((p), (a), (s), (t), (prot), nullptr, 0)
+#define WOS_VIRTUAL_COMMIT(p, s) (VirtualAllocFromApp((p), (s), MEM_COMMIT, PAGE_READWRITE) != nullptr)
 #define WOS_VIRTUAL_PROTECT(p, s, prot, old) VirtualProtectFromApp((p), (s), (prot), (old))
 #define WOS_MAP_VIEW3(h, a, s, t, prot) MapViewOfFile3FromApp((h), nullptr, (a), 0, (s), (t), (prot), nullptr, 0)
 #define WOS_CREATE_MAPPING(size) \
@@ -73,6 +81,7 @@ PVOID map_view3(HANDLE h, PVOID at, SIZE_T size, ULONG type, ULONG prot) {
   return fn(h, nullptr, at, 0, size, type, prot, nullptr, 0);
 }
 }  // namespace
+#define WOS_VIRTUAL_COMMIT(p, s) (VirtualAlloc((p), (s), MEM_COMMIT, PAGE_READWRITE) != nullptr)
 #define WOS_VIRTUAL_PROTECT(p, s, prot, old) VirtualProtect((p), (s), (prot), (old))
 #define WOS_VIRTUAL_ALLOC2(p, a, s, t, prot) virtual_alloc2((a), (s), (t), (prot))
 #define WOS_MAP_VIEW3(h, a, s, t, prot) map_view3((h), (a), (s), (t), (prot))
@@ -87,6 +96,73 @@ constexpr std::uint64_t kViews[2] = {0xA0000000ull, 0xC0000000ull};
 }  // namespace
 
 #if defined(_WIN32)
+
+namespace {
+constexpr std::uint32_t kGroupBytes = kWosWatchPages * 4096u;
+constexpr std::uint32_t kGroups = std::uint32_t(kPhysicalSize / kGroupBytes);
+std::uint8_t* g_space = nullptr;
+std::uint64_t g_space_size = 0;
+std::atomic<std::uint8_t> g_watched[kGroups];
+std::atomic_flag g_watch_lock[256];  // by group: protection and flag change together
+
+struct GroupLock {
+  std::atomic_flag& f;
+  explicit GroupLock(std::uint32_t group) : f(g_watch_lock[group & 255u]) {
+    while (f.test_and_set(std::memory_order_acquire)) YieldProcessor();
+  }
+  ~GroupLock() { f.clear(std::memory_order_release); }
+};
+
+bool protect_group(std::uint32_t group, DWORD protection) {
+  bool ok = true;
+  for (const std::uint64_t v : kViews) {
+    DWORD old = 0;
+    ok = WOS_VIRTUAL_PROTECT(g_space + v + std::uint64_t(group) * kGroupBytes, kGroupBytes, protection, &old) && ok;
+  }
+  return ok;
+}
+
+// Commits the 1 MB around a first touch. False when the page is not the
+// guest's to have (WOS_GUARD_NULL) or there is no memory left.
+bool commit_at(std::uint64_t at) {
+  constexpr std::uint64_t kStep = 1u << 20;
+  MEMORY_BASIC_INFORMATION info{};
+  if (!VirtualQuery(g_space + at, &info, sizeof info)) return false;
+  if (info.State == MEM_COMMIT) return info.Protect == PAGE_READWRITE;  // another thread was first
+  // The rest of the step, as far as it is still untouched and in this piece.
+  const std::uint64_t page = at & ~std::uint64_t(4095);
+  const std::uint64_t from = std::max(at & ~(kStep - 1), std::uint64_t(static_cast<std::uint8_t*>(info.AllocationBase) - g_space));
+  const std::uint64_t to = std::min((at & ~(kStep - 1)) + kStep, g_space_size);
+  const std::uint64_t left = page + info.RegionSize;
+  // Committing pages that are committed already leaves them as they are, but
+  // a guarded page would lose its protection: look before going back.
+  MEMORY_BASIC_INFORMATION before{};
+  if (from < page && VirtualQuery(g_space + from, &before, sizeof before) && before.State == MEM_RESERVE &&
+      before.RegionSize >= page - from)
+    return WOS_VIRTUAL_COMMIT(g_space + from, std::min(to, left) - from);
+  return WOS_VIRTUAL_COMMIT(g_space + page, std::min(to, left) - page);
+}
+
+LONG CALLBACK on_fault(EXCEPTION_POINTERS* e) {
+  const auto& r = *e->ExceptionRecord;
+  if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r.NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
+  const std::uint64_t at = r.ExceptionInformation[1] - reinterpret_cast<std::uint64_t>(g_space);
+  if (at >= g_space_size) return EXCEPTION_CONTINUE_SEARCH;
+  for (const std::uint64_t v : kViews) {
+    if (at < v || at >= v + kPhysicalSize) continue;
+    if (r.ExceptionInformation[0] != 1) return EXCEPTION_CONTINUE_SEARCH;
+    const std::uint32_t group = std::uint32_t((at - v) / kGroupBytes);
+    GroupLock lock(group);
+    // Not watched any more: another thread's write got here first, try again.
+    if (g_watched[group].load(std::memory_order_relaxed)) {
+      if (!protect_group(group, PAGE_READWRITE)) return EXCEPTION_CONTINUE_SEARCH;
+      g_watched[group].store(0, std::memory_order_release);
+    }
+    return EXCEPTION_CONTINUE_EXECUTION;
+  }
+  return commit_at(at) ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+}
+}  // namespace
 
 std::uint8_t* wos_map_guest_memory(std::uint64_t size) {
   // One placeholder for the whole space, then split it so each physical window
@@ -113,80 +189,36 @@ std::uint8_t* wos_map_guest_memory(std::uint64_t size) {
       return nullptr;
     }
   CloseHandle(section);  // the views keep it alive
-  // Everything else: committed read/write memory in the remaining placeholders.
+  // Everything else: reserved in the remaining placeholders, committed by on_fault.
   const std::uint64_t pieces[3][2] = {{0, kViews[0]},
                                       {kViews[0] + kPhysicalSize, kViews[1] - (kViews[0] + kPhysicalSize)},
                                       {kViews[1] + kPhysicalSize, size - (kViews[1] + kPhysicalSize)}};
   for (const auto& p : pieces) {
     if (!p[1]) continue;
-    if (!WOS_VIRTUAL_ALLOC2(nullptr, base + p[0], p[1], MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
-                            PAGE_READWRITE)) {
-      std::fprintf(stderr, "VirtualAlloc2 commit failed: %lu\n", GetLastError());
+    if (!WOS_VIRTUAL_ALLOC2(nullptr, base + p[0], p[1], MEM_RESERVE | MEM_REPLACE_PLACEHOLDER, PAGE_NOACCESS)) {
+      std::fprintf(stderr, "VirtualAlloc2 piece failed: %lu\n", GetLastError());
       return nullptr;
     }
+  }
+  g_space = base;
+  g_space_size = size;
+  if (!AddVectoredExceptionHandler(1, on_fault)) {
+    std::fprintf(stderr, "AddVectoredExceptionHandler failed: %lu\n", GetLastError());
+    return nullptr;
   }
   return base;
 }
 
 bool wos_protect_guest(std::uint8_t* at, std::uint64_t size, bool accessible) {
   DWORD old = 0;
+  if (!WOS_VIRTUAL_COMMIT(at, size)) return false;
   return WOS_VIRTUAL_PROTECT(at, size, accessible ? PAGE_READWRITE : PAGE_NOACCESS, &old) != 0;
 }
 
-namespace {
-constexpr std::uint32_t kGroupBytes = kWosWatchPages * 4096u;
-constexpr std::uint32_t kGroups = std::uint32_t(kPhysicalSize / kGroupBytes);
-std::uint8_t* g_watch_base = nullptr;
-std::atomic<std::uint8_t> g_watched[kGroups];
-std::atomic_flag g_watch_lock[256];  // by group: protection and flag change together
-
-struct GroupLock {
-  std::atomic_flag& f;
-  explicit GroupLock(std::uint32_t group) : f(g_watch_lock[group & 255u]) {
-    while (f.test_and_set(std::memory_order_acquire)) YieldProcessor();
-  }
-  ~GroupLock() { f.clear(std::memory_order_release); }
-};
-
-bool protect_group(std::uint32_t group, DWORD protection) {
-  bool ok = true;
-  for (const std::uint64_t v : kViews) {
-    DWORD old = 0;
-    ok = WOS_VIRTUAL_PROTECT(g_watch_base + v + std::uint64_t(group) * kGroupBytes, kGroupBytes, protection, &old) && ok;
-  }
-  return ok;
-}
-
-LONG CALLBACK watch_fault(EXCEPTION_POINTERS* e) {
-  const auto& r = *e->ExceptionRecord;
-  if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r.NumberParameters < 2 || r.ExceptionInformation[0] != 1)
-    return EXCEPTION_CONTINUE_SEARCH;
-  const std::uint64_t at = r.ExceptionInformation[1] - reinterpret_cast<std::uint64_t>(g_watch_base);
-  for (const std::uint64_t v : kViews) {
-    if (at < v || at >= v + kPhysicalSize) continue;
-    const std::uint32_t group = std::uint32_t((at - v) / kGroupBytes);
-    GroupLock lock(group);
-    // Not watched any more: another thread's write got here first, try again.
-    if (g_watched[group].load(std::memory_order_relaxed)) {
-      if (!protect_group(group, PAGE_READWRITE)) return EXCEPTION_CONTINUE_SEARCH;
-      g_watched[group].store(0, std::memory_order_release);
-    }
-    return EXCEPTION_CONTINUE_EXECUTION;
-  }
-  return EXCEPTION_CONTINUE_SEARCH;
-}
-}  // namespace
-
-bool wos_watch_start(std::uint8_t* base) {
-  if (g_watch_base) return true;
-  g_watch_base = base;
-  if (AddVectoredExceptionHandler(1, watch_fault)) return true;
-  g_watch_base = nullptr;
-  return false;
-}
+bool wos_watch_start(std::uint8_t* base) { return base && base == g_space; }
 
 bool wos_watch_group(std::uint32_t group) {
-  if (!g_watch_base || group >= kGroups) return false;
+  if (!g_space || group >= kGroups) return false;
   GroupLock lock(group);
   if (g_watched[group].load(std::memory_order_relaxed)) return true;
   g_watched[group].store(1, std::memory_order_release);

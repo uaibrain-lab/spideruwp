@@ -62,4 +62,16 @@ elseif(WIN32)
   add_executable(wos_play ${WOS_PLAY_SOURCES} ../host/wos_play_win32.cpp)
   target_compile_definitions(wos_play PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS)
   target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32)
+  # The Xbox/UWP app without Visual Studio: the same clang (MSYS2 clang64) and
+  # the same recompiled library, C++/WinRT headers from the Windows SDK.
+  # tools/host/package_uwp.ps1 makes the app folder from it.
+  set(WOS_CPPWINRT_DIR "" CACHE PATH "Windows SDK Include/<version>/cppwinrt, to build wos_play_uwp with mingw clang")
+  if(MINGW AND WOS_CPPWINRT_DIR)
+    add_executable(wos_play_uwp WIN32 ${WOS_PLAY_SOURCES} ../host/wos_play_uwp.cpp)
+    target_compile_definitions(wos_play_uwp PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS NOMINMAX
+      WINAPI_FAMILY=WINAPI_FAMILY_APP)
+    target_include_directories(wos_play_uwp SYSTEM PRIVATE "${WOS_CPPWINRT_DIR}")
+    target_link_options(wos_play_uwp PRIVATE -municode -static)
+    target_link_libraries(wos_play_uwp PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi windowsapp)
+  endif()
 endif()
