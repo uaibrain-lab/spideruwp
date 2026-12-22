@@ -92,6 +92,7 @@ std::string g_cap_path;
 long g_cap_frame = -1;
 double g_cap_after = -1;
 bool g_cap_done = false, g_cap_init = false;
+bool g_cap_to_file = false;  // the sink frame being recorded also goes to WOS_CAPTURE_FILE
 // Live mode: WOS_LIVE_DIR=dir records a frame every WOS_LIVE_EVERY seconds (default
 // 10) as dir/live_<frame>.wcap, for tools/render/wos_live.py to draw while the
 // game runs. It skips a frame while 2 recorded frames still wait to be drawn.
@@ -224,9 +225,31 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
   }
   if (g_cap.is_open()) {
     g_cap.close();
-    if (sink.frame) sink.frame(g_cap.take());
+    std::vector<std::uint8_t> bytes = g_cap.take();
+    if (g_cap_to_file) {  // WOS_CAPTURE_FILE in a game host: this frame, whole, to disk
+      g_cap_to_file = false;
+      g_cap_done = true;
+      std::FILE* f = std::fopen(g_cap_path.c_str(), "wb");
+      const bool ok = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+      if (f) std::fclose(f);
+      std::fprintf(stderr, ok ? "[capture] frame %u: %u draws, %zu shaders, %.1f MB memory -> %s\n"
+                              : "[capture] frame %u: %u draws, %zu shaders, %.1f MB: cannot write %s\n",
+                   index, g_cap.draws(), g_cap.shaders(), g_cap.mem_bytes() / 1048576.0, g_cap_path.c_str());
+    }
+    if (sink.frame) sink.frame(std::move(bytes));
   }
   if (!sink.want || !sink.want()) return;
+  cap_init();
+  if (!g_cap_done && !g_cap_path.empty() && g_live_dir.empty()) {
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count();
+    bool start = g_cap_frame >= 0 && long(index) + 1 == g_cap_frame;
+    start = start || (g_cap_after >= 0 && elapsed >= g_cap_after);
+    if (start) {  // every block goes in, so the file stands alone
+      g_sent.clear();
+      g_cap_to_file = true;
+      std::fprintf(stderr, "[capture] recording frame %u\n", index + 1);
+    }
+  }
   g_cap.open_memory(index + 1, front);
   g_cap.regs(g_cp.regs.data());
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
