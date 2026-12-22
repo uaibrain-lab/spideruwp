@@ -20,7 +20,8 @@ targets), --keep (keep the recordings).
 
 translates the shaders a Direct3D 12 host (wcap_replay_d3d12 --cache, the UWP
 build) met but did not have, which it leaves in cache/pending, so the next run
-draws them.
+draws them. Add --dxil-only when the DXC has no SPIR-V back end (the one in the
+Windows SDK): the Direct3D 12 hosts need only the DXIL.
 """
 import argparse
 import hashlib
@@ -45,8 +46,9 @@ def shader_key(kind, code, interp):
 
 
 class ShaderCache:
-    def __init__(self, root, xenos_hlsl, dxc):
+    def __init__(self, root, xenos_hlsl, dxc, dxil_only=False):
         self.root, self.xenos_hlsl, self.dxc = root, xenos_hlsl, dxc
+        self.dxil_only = dxil_only
         os.makedirs(root, exist_ok=True)
         self.include = os.path.join(root, 'include.hlsli')
         with open(self.include, 'w') as f:
@@ -54,12 +56,13 @@ class ShaderCache:
         self.hits = self.misses = self.failed = 0
 
     def compile(self, kind, code, interp):
-        """Returns the cached SPIR-V path for one shader, translating it on first sight."""
+        """Returns the cached SPIR-V path (the DXIL with dxil_only) for one shader, translating it on first sight."""
         key = shader_key(kind, code, interp)
         base = os.path.join(self.root, '%s_%s' % (kind, key))
-        if os.path.exists(base + '.spv'):
+        out = base + ('.dxil' if self.dxil_only else '.spv')
+        if os.path.exists(out):
             self.hits += 1
-            return base + '.spv'
+            return out
         if os.path.exists(base + '.failed'):
             self.hits += 1
             return None
@@ -70,7 +73,10 @@ class ShaderCache:
         log = open(base + '.log', 'w')
         ok = subprocess.run([self.xenos_hlsl, '--ucode', kind, base + '.bin', base + '.hlsl', self.include,
                              str(interp)], stdout=log, stderr=log).returncode == 0
-        for args in (['-spirv', '-fspv-target-env=vulkan1.1', '-Fo', base + '.spv'], ['-Fo', base + '.dxil']):
+        outputs = [['-Fo', base + '.dxil']]
+        if not self.dxil_only:
+            outputs.insert(0, ['-spirv', '-fspv-target-env=vulkan1.1', '-Fo', base + '.spv'])
+        for args in outputs:
             ok = ok and subprocess.run([self.dxc] + args[:-2] + ['-T', profile, '-E', 'main', '-HV', '2021',
                                                                  '-I', HERE, base + '.hlsl'] + args[-2:],
                                        stdout=log, stderr=log).returncode == 0
@@ -82,12 +88,12 @@ class ShaderCache:
                 if os.path.exists(base + ext):
                     os.remove(base + ext)
             return None
-        return base + '.spv'
+        return out
 
     def rectlist(self):
         path = os.path.join(self.root, 'rectlist_gs.spv')
         src = os.path.join(HERE, 'wos_rectlist_gs.hlsl')
-        if not os.path.exists(path):
+        if not self.dxil_only and not os.path.exists(path):
             subprocess.run([self.dxc, '-spirv', '-fspv-target-env=vulkan1.1', '-T', 'gs_6_0', '-E', 'main',
                             src, '-Fo', path], check=True, stdout=subprocess.DEVNULL)
         dxil = os.path.join(self.root, 'rectlist_gs.dxil')
@@ -154,8 +160,12 @@ def draw_frame(path, cache, out_dir, replay, exposure):
 
 
 def main():
-    if len(sys.argv) == 5 and sys.argv[1] == '--pending':
-        cache = ShaderCache(sys.argv[2], sys.argv[3], sys.argv[4])
+    args = sys.argv[1:]
+    dxil_only = '--dxil-only' in args
+    if dxil_only:
+        args.remove('--dxil-only')
+    if len(args) == 4 and args[0] == '--pending':
+        cache = ShaderCache(args[1], args[2], args[3], dxil_only)
         n = cache.translate_pending()
         print('pending: %d shaders, %d translated, %d failed' % (n, n - cache.failed, cache.failed))
         return 0

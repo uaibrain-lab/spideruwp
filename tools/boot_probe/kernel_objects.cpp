@@ -481,6 +481,13 @@ WOS_IMPORT(KeDelayExecutionThread) {
   else std::this_thread::yield();
   ctx.r3.u64 = kStatusSuccess;
 }
+// NTSTATUS NtYieldExecution(void): the game spins on it while it waits for
+// other threads; as a stub it did nothing and counted against the probe's budget.
+WOS_IMPORT(NtYieldExecution) {
+  (void)base;
+  std::this_thread::yield();
+  ctx.r3.u64 = kStatusSuccess;
+}
 WOS_IMPORT(KiApcNormalRoutineNop) { (void)base; (void)ctx; }
 WOS_IMPORT(KeEnterCriticalRegion) { (void)base; (void)ctx; }
 WOS_IMPORT(KeLeaveCriticalRegion) { (void)base; (void)ctx; }

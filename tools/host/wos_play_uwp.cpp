@@ -158,9 +158,9 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
     wos_set_frame_sink(std::move(sink));
     wos_set_input_source(read_pad);
     std::thread([game] {
-      std::string name = "wos_play", xex = game + "\\default.xex", seconds = "86400";
-      char* args[] = {name.data(), xex.data(), seconds.data()};
-      std::_Exit(wos_probe_main(3, args));
+      std::string name = "wos_play", xex = game + "\\default.xex", seconds = "86400", budget = "0";
+      char* args[] = {name.data(), xex.data(), seconds.data(), budget.data()};
+      std::_Exit(wos_probe_main(4, args));
     }).detach();
 #endif
     CoreWindow window = CoreWindow::GetForCurrentThread();

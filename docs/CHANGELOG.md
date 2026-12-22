@@ -919,3 +919,16 @@
 - Ferramentas de depuração do heap de som: `WOS_HEAP_WATCH=1` (alocações, sobreposições, campos das vozes,
   sorteio de variações) e, só num build com `-DWOS_STORE_WATCH`, um vigia de escritas que aponta a função
   que escreveu num campo vigiado.
+
+### Teste do 22g no PC e tradução de shaders no Windows (22/12/2026)
+- 22g no PC: depois do New Game a fase carrega e não fecha mais por falha. A rodada ainda acabou com
+  `IMPORT BUDGET EXHAUSTED`: o `wos_play` herdava do probe o limite de 2.000.000 chamadas a imports sem
+  implementação, e o jogo chama `NtYieldExecution` (era stub) milhões de vezes enquanto espera outras threads.
+  Agora `NtYieldExecution` cede o processador de verdade, e os hosts (`wos_play`, UWP) passam limite 0
+  (sem limite). O probe continua com 2.000.000 por padrão.
+- Medido no PC na fase: menos de 2 quadros por segundo; o tempo vai no renderizador D3D12 do host (cerca de
+  60 ms comparando e enviando ~150 MB de memória por quadro, 100 a 500 ms gravando ~2.500 draws, 50 a 250 ms
+  esperando a GPU).
+- `xenos_hlsl` compila com o g++ do MinGW (Strawberry): o patch do XenosRecomp dá nome às três structs
+  anônimas em unions locais, que o GCC recusa. `wos_live.py --pending ... --dxil-only` traduz com o DXC do
+  Windows SDK, que não tem SPIR-V. Testado no PC com os 172 shaders do `pending`: 172 traduzidos, nenhum erro.

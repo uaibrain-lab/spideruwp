@@ -7,7 +7,7 @@
 // imports it needs first. It is NOT an emulator kernel, renders nothing and
 // is not a UWP or Xbox test.
 //
-//   wos_boot_probe <default.xex> [timeout_seconds=20] [import_budget=2000000]
+//   wos_boot_probe <default.xex> [timeout_seconds=20] [import_budget=2000000, 0 = none]
 #include "ppc_recomp_shared.h"
 #include "guest_memory.h"
 #include "wos_import_log.h"
@@ -350,7 +350,8 @@ void wos_import_called(unsigned index, PPCContext& ctx, unsigned char* base) {
     g_last = static_cast<int>(index);
   }
   ctx.r3.u64 = 0;
-  if (++g_calls >= g_budget) {
+  // A budget of 0 (the game hosts) never ends the run.
+  if (++g_calls >= g_budget && g_budget) {
     report("IMPORT BUDGET EXHAUSTED");
     std::_Exit(5);
   }

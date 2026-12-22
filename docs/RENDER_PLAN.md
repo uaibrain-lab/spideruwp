@@ -111,6 +111,8 @@ mesmo cache serve de pré-carregamento para o build UWP, que vai usar o DXIL no 
 - Shaders: `ShaderCache` procura o DXIL pelo microcódigo (mesma chave do `wos_live.py`). Um shader
   que ainda não está no cache vai para `shader-cache/pending/`, e
   `wos_live.py --pending shader-cache xenos_hlsl dxc` traduz esses no PC para a próxima vez.
+  No Windows sem clang: `CXX="g++ -static" tools/render/build_xenos_hlsl.sh` (MinGW) e
+  `wos_live.py --pending shader-cache xenos_hlsl.exe dxc.exe --dxil-only` com o DXC do Windows SDK.
 - Quadros sem arquivo: com um "sink" instalado (`tools/boot_probe/wos_frames.h`) a thread da GPU
   grava cada quadro na memória e entrega ao host; um bloco só entra no quadro se mudou desde a
   última entrega, e o host lê o resto direto da memória do console. Medido aqui: 30 quadros por

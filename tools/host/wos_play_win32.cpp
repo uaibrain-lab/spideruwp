@@ -6,7 +6,7 @@
 // render thread draws it with D3D12Renderer into the window. The controller
 // (XInput, or the keyboard) goes to the game through XamInputGetState.
 //
-//   wos_play default.xex [seconds] [import_budget]
+//   wos_play default.xex [seconds] [import_budget (default 0: none)]
 //       environment as for the probe (WOS_GAME_DIR=<disc files>, ...), plus
 //       WOS_SHADER_CACHE=<dir>  translated shaders (default: shader-cache next
 //                               to the .exe); shaders it meets for the first
@@ -266,6 +266,9 @@ int main(int argc, char** argv) {
   // The game: as the probe, with a long time limit unless one is given.
   std::vector<std::string> args(argv, argv + argc);
   if (args.size() < 3) args.push_back("86400");
+  // No import budget: stubbed calls (a busy wait can make millions) must not
+  // end the game the way they end a probe run.
+  if (args.size() < 4) args.push_back("0");
   std::vector<char*> cargs;
   for (auto& a : args) cargs.push_back(a.data());
   std::thread game([&] { std::_Exit(wos_probe_main(int(cargs.size()), cargs.data())); });
