@@ -230,6 +230,41 @@ class DivisionGuardTests(unittest.TestCase):
             self.assertEqual(pipe.guard_division(ppc), 0)
 
 
+class FallthroughTailTests(unittest.TestCase):
+    def test_conditional_return_at_the_end_falls_into_the_next_function(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ppc = Path(temp)
+            (ppc / "ppc_func_mapping.cpp").write_text(
+                "{ 0x82B25FE0, sub_82B25FE0 },\n{ 0x82B26070, sub_82B26070 },\n{ 0x82B26078, sub_82B26078 },\n")
+            unit = ppc / "ppc_recomp.0.cpp"
+            unit.write_text("\n".join([
+                "PPC_FUNC_IMPL(__imp__sub_82B25FE0) {",
+                "\tPPC_FUNC_PROLOGUE();",
+                "\t// bdzlr- ",
+                "\t--ctx.ctr.u64;",
+                "\tif (ctx.ctr.u32 == 0) return;",
+                "}",
+                "",
+                "PPC_FUNC_IMPL(__imp__sub_82B26070) {",
+                "\tPPC_FUNC_PROLOGUE();",
+                "\tif (ctx.ctr.u32 == 0) return;",
+                "}",
+                "",
+                "PPC_FUNC_IMPL(__imp__sub_82B26078) {",
+                "\tPPC_FUNC_PROLOGUE();",
+                "\t// blr ",
+                "\treturn;",
+                "}",
+            ]))
+            self.assertEqual(pipe.fallthrough_tails(ppc), 2)
+            text = unit.read_text()
+            self.assertIn("if (ctx.ctr.u32 == 0) return;\n\t// falls through into the next function\n"
+                          "\tsub_82B26070(ctx, base);\n\treturn;\n}", text)
+            self.assertIn("\tsub_82B26078(ctx, base);\n\treturn;\n}", text)
+            self.assertEqual(text.count("falls through"), 2)  # the plain return is untouched
+            self.assertEqual(pipe.fallthrough_tails(ppc), 0)
+
+
 class VmxPatchTests(unittest.TestCase):
     def test_traps_and_dropped_ops_become_code(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -160,6 +160,8 @@ std::uint32_t g_phys = kPhysBase;
 WOS_IMPORT(MmAllocatePhysicalMemoryEx) {
   wos_kernel_trace("MmAllocatePhysicalMemoryEx");
   (void)base;
+  const std::uint32_t flags_in = ctx.r3.u32;
+  (void)flags_in;
   const std::uint32_t size = (ctx.r4.u32 + 0xFFFu) & ~0xFFFu;
   std::uint32_t align = ctx.r8.u32 ? ctx.r8.u32 : 0x1000u;
   if (align & (align - 1)) align = 0x1000u;
@@ -171,6 +173,9 @@ WOS_IMPORT(MmAllocatePhysicalMemoryEx) {
   }
   g_phys = at + size;
   ctx.r3.u64 = at;
+  if (std::getenv("WOS_VM_LOG"))
+    std::fprintf(stderr, "[phys] alloc %08X size %08X flags %08X protect %08X align %08X lr %08X\n", at, size,
+                 flags_in, ctx.r5.u32, align, std::uint32_t(ctx.lr));
 }
 
 // NTSTATUS MmQueryStatistics(MM_STATISTICS*): u32 Length, then page counts.

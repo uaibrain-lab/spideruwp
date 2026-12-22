@@ -240,6 +240,48 @@ def guard_division(ppc: Path) -> int:
     return total
 
 
+def fallthrough_tails(ppc: Path) -> int:
+    """Let a function that ends on a conditional return fall into the next one.
+
+    XenonRecomp can end a function at a conditional return (bdzlr, beqlr, ...)
+    and start a new "function" right after it, so the C++ body ends with
+    `if (...) return;` and silently returns when the PowerPC code would run on
+    into the next instructions. The game's memset (sub_82B25FE0) was split this
+    way: it stored only the first of the last 2 or 3 bytes, so small bitsets
+    started with garbage and the sound code's variation picker ran past its
+    table and wrote over live sound objects. Each such body now ends with a
+    tail call of the function that follows it. Returns the number patched."""
+    import re
+    impl = re.compile(r"^PPC_FUNC_IMPL\(__imp__sub_([0-9A-Fa-f]+)\) \{$")
+    starts = function_starts(ppc / "ppc_func_mapping.cpp")
+    nexts = {a: b for a, b in zip(starts, starts[1:])}
+    total = 0
+    for unit in sorted(ppc.glob("ppc_recomp.*.cpp")):
+        lines = unit.read_text(encoding="utf-8", errors="replace").split("\n")
+        out, current, last, changed = [], None, None, 0
+        for line in lines:
+            m = impl.match(line)
+            if m:
+                current, last = int(m.group(1), 16), None
+            elif current is not None and line == "}":
+                nxt = nexts.get(current)
+                if last is not None and re.match(r"if \(.*\) return;$", last) and nxt is not None:
+                    out.append(f"\t// falls through into the next function")
+                    out.append(f"\tsub_{nxt:08X}(ctx, base);")
+                    out.append("\treturn;")
+                    changed += 1
+                current = None
+            elif current is not None:
+                stripped = line.strip()
+                if stripped and not stripped.startswith("//") and not stripped.endswith(":"):
+                    last = stripped
+            out.append(line)
+        if changed:
+            unit.write_text("\n".join(out), encoding="utf-8")
+            total += changed
+    return total
+
+
 def strict_reservations(ppc: Path) -> int:
     """Route lwarx/ldarx and stwcx./stdcx. through WOS_LWARX/WOS_STWCX.
 
@@ -477,6 +519,7 @@ def game(args) -> dict:
     guarded = guard_division(ppc)
     reserved = strict_reservations(ppc)
     vmx = patch_vmx_traps(ppc)
+    tails = fallthrough_tails(ppc)
 
     summary = {
         "mode": "game", "title_id": meta["title_id"], "media_id": meta["media_id"],
@@ -485,7 +528,7 @@ def game(args) -> dict:
         "switch_tables": switch.read_text(encoding="utf-8", errors="replace").count("[[switch]]"),
         "switch_bound_overrides": len(overrides), "switches_still_escaping": len(escapes),
         "switch_index_narrowed": narrowed, "divisions_guarded": guarded, "reservations_strict": reserved,
-        "vmx_traps_patched": vmx,
+        "vmx_traps_patched": vmx, "fallthrough_tails": tails,
         "work": str(work), "compiled": False,
     }
     if args.compile_check:

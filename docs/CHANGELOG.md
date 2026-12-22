@@ -908,3 +908,14 @@
   (`WOS_GPU_WRITES=1` lista as páginas); chamar o callback de áudio como DPC trava o boot (o callback espera
   outros objetos, então roda numa thread).
 - Diagnóstico novo: pilha da thread na falha de chamada indireta, `WOS_VM_LOG=1`.
+- Causa do fechamento achada e corrigida: o `memset` do jogo (sub_82B25FE0) foi cortado em três pela
+  recompilação, porque termina num retorno condicional (`bdzlr`) e o XenonRecomp começou uma "função" nova
+  logo depois. Com 2 ou 3 bytes no fim, só o primeiro era zerado. Os bitsets do sorteio de variações de
+  som (2 bytes para até 8 variações) começavam com lixo do heap, o sorteio marcava todas as variações como
+  indisponíveis, andava muito além da tabela e escrevia bits por cima de vozes de som vivas; a voz
+  destruída depois chamava um ponteiro estragado. O pipeline agora faz toda função que termina num
+  retorno condicional continuar na função seguinte (`fallthrough_tails`, 2 casos no jogo, os dois no
+  memset). Aqui o primeiro nível rodou 580 s (17.373 quadros) sem fechar, contra ~90 s antes.
+- Ferramentas de depuração do heap de som: `WOS_HEAP_WATCH=1` (alocações, sobreposições, campos das vozes,
+  sorteio de variações) e, só num build com `-DWOS_STORE_WATCH`, um vigia de escritas que aponta a função
+  que escreveu num campo vigiado.

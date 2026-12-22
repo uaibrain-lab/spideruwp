@@ -228,6 +228,8 @@ void on_signal(int sig, siginfo_t* info, void* uctx) {
 
 }  // namespace
 
+void wos_heap_watch_report(const std::uint32_t* values, int n);  // wos_heap_watch.cpp
+
 // Called by PPC_CALL_INDIRECT_FUNC (wos_mmio.h) when the target has no function:
 // prints the target, the return address and the general registers.
 void wos_indirect_miss(std::uint32_t target, const void* ppc_context, std::uint8_t* base) {
@@ -247,6 +249,7 @@ void wos_indirect_miss(std::uint32_t target, const void* ppc_context, std::uint8
                   i + 2, r[i + 2], i + 3, r[i + 3]);
     out(line);
   }
+  wos_heap_watch_report(r, 32);
   // The guest call stack: each frame's back chain at 0(r1), its saved LR at -8 from the caller's r1.
   {
     std::string chain = "  stack:";

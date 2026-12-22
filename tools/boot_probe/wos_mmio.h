@@ -47,3 +47,26 @@ bool wos_stwcx64(std::uint8_t* base, std::uint32_t ea, std::int64_t expected, st
 #define WOS_LWARX64(b, ea) wos_lwarx64((b), (ea))
 #define WOS_STWCX32(b, ea, expected, value) wos_stwcx32((b), (ea), (expected), static_cast<std::uint32_t>(value))
 #define WOS_STWCX64(b, ea, expected, value) wos_stwcx64((b), (ea), (expected), static_cast<std::uint64_t>(value))
+
+// Debug build only (-DWOS_STORE_WATCH): every store into the game's sound
+// heap range checks a bitmap of watched words (one bit per 4 bytes) and calls
+// wos_store_watch_hit when it writes one, to find who writes over an object.
+#ifdef WOS_STORE_WATCH
+extern "C" std::uint8_t wos_store_watch_bits[];
+extern "C" void wos_store_watch_hit(std::uint32_t ea, std::uint32_t width, std::uint64_t value, std::uint32_t lr,
+                                    std::uint32_t r13);
+#define WOS_SW_BIT(ea) \
+  ((static_cast<std::uint32_t>(ea) - 0xB5000000u) < 0x1000000u && \
+   ((wos_store_watch_bits[(static_cast<std::uint32_t>(ea) - 0xB5000000u) >> 5] >> \
+     (((static_cast<std::uint32_t>(ea) - 0xB5000000u) >> 2) & 7)) & 1))
+#define WOS_SW(x, w, y)                                                                          \
+  do {                                                                                           \
+    const std::uint32_t wos_sw_ea = static_cast<std::uint32_t>(x);                               \
+    if (WOS_SW_BIT(wos_sw_ea) || ((w) == 8 && WOS_SW_BIT(wos_sw_ea + 4)))                        \
+      wos_store_watch_hit(wos_sw_ea, (w), static_cast<std::uint64_t>(y), ctx.lr, ctx.r13.u32); \
+  } while (0)
+#define PPC_STORE_U8(x, y) do { WOS_SW(x, 1, y); *(volatile uint8_t*)(base + (x)) = (y); } while (0)
+#define PPC_STORE_U16(x, y) do { WOS_SW(x, 2, y); *(volatile uint16_t*)(base + (x)) = __builtin_bswap16(y); } while (0)
+#define PPC_STORE_U32(x, y) do { WOS_SW(x, 4, y); *(volatile uint32_t*)(base + (x)) = __builtin_bswap32(y); } while (0)
+#define PPC_STORE_U64(x, y) do { WOS_SW(x, 8, y); *(volatile uint64_t*)(base + (x)) = __builtin_bswap64(y); } while (0)
+#endif
