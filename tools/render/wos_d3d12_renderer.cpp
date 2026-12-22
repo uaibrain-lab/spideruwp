@@ -250,6 +250,12 @@ struct D3D12Renderer::Impl {
       }
       if (pass + 1 < passes) submit();  // keeps the upload rings small between passes
     }
+    if (gpu_prof_) {
+      mark("end");
+      mark_label_.clear();
+      list_->ResolveQueryData(mark_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * kMarks,
+                              UINT(marks_[context_].size()), mark_data_.Get(), context_ * kMarks * 8);
+    }
     list_->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2 + 1);
     list_->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2, 2, query_data_.Get(),
                             context_ * 16);
@@ -267,6 +273,7 @@ struct D3D12Renderer::Impl {
     stats_ = Stats{};
     next_context();
     list_->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2);
+    mark("clears and memory");
     gpu_srv_count_ = context_ * (kGpuSrvs / kContexts);
     srv_tables_.clear();
     shader_ids_.clear();
@@ -499,12 +506,46 @@ struct D3D12Renderer::Impl {
     bind_heaps_ = true;
   }
 
+  // ---- GPU profile (WOS_RENDER_GPUPROF=1) --------------------------------------------------
+  // A timestamp wherever the kind of work changes: a line per stretch of draws
+  // into one target, resolve and clear, printed for every frame.
+  static constexpr std::uint32_t kMarks = 4096;
+  void mark(const std::string& label) {
+    if (!gpu_prof_ || label == mark_label_) return;
+    if (!mark_heap_) {
+      D3D12_QUERY_HEAP_DESC qh{};
+      qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+      qh.Count = kMarks * kContexts;
+      HR(device_->CreateQueryHeap(&qh, IID_PPV_ARGS(&mark_heap_)));
+      mark_data_ = buffer(kMarks * kContexts * 8, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    }
+    auto& m = marks_[context_];
+    if (m.size() >= kMarks) return;
+    mark_label_ = label;
+    list_->EndQuery(mark_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * kMarks + UINT(m.size()));
+    m.push_back(label);
+  }
+  void print_marks() {
+    auto& m = marks_[context_];
+    if (m.empty() || !gpu_hz_) return;
+    std::uint8_t* p = nullptr;
+    if (SUCCEEDED(mark_data_->Map(0, nullptr, reinterpret_cast<void**>(&p)))) {
+      const std::uint64_t* t = reinterpret_cast<const std::uint64_t*>(p) + context_ * kMarks;
+      for (std::size_t i = 0; i + 1 < m.size(); ++i)
+        std::fprintf(stderr, "[gpu] %8.3f ms  %s\n", double(t[i + 1] - t[i]) * 1000.0 / double(gpu_hz_), m[i].c_str());
+      std::fprintf(stderr, "[gpu] %8.3f ms  whole frame\n", double(t[m.size() - 1] - t[0]) * 1000.0 / double(gpu_hz_));
+      mark_data_->Unmap(0, nullptr);
+    }
+    m.clear();
+  }
+
   // Moves on to the other context, once the GPU has finished with it.
   void next_context() {
     flush();
     context_ = (context_ + 1) % kContexts;
     Context& c = ctx();
     wait_for(c.fence);
+    if (gpu_prof_) print_marks();
     if (c.timed) {
       const D3D12_RANGE range{context_ * 16, context_ * 16 + 16};
       std::uint8_t* p = nullptr;
@@ -1482,6 +1523,13 @@ struct D3D12Renderer::Impl {
   void draw(const Draw& d, const std::vector<std::uint32_t>& r) {
     const std::uint32_t mode = r[RB_MODECONTROL] & 7u;
     if (mode == 6) {
+      if (gpu_prof_) {
+        char b[160];
+        std::snprintf(b, sizeof b, "resolve %u: control %08X dest %08X %ux%u pitch %u", stats_.resolves, r[RB_COPY_CONTROL],
+                      r[RB_COPY_DEST_BASE], r[RB_COPY_DEST_PITCH] & 0x3FFFu, (r[RB_COPY_DEST_PITCH] >> 16) & 0x3FFFu,
+                      r[RB_SURFACE_INFO] & 0x3FFFu);
+        mark(b);
+      }
       resolve(r);
       return;
     }
@@ -1629,6 +1677,14 @@ struct D3D12Renderer::Impl {
       ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get(), gpu_sampler_heap_.Get()};
       list_->SetDescriptorHeaps(2, heaps);
       bind_heaps_ = false;
+    }
+    if (gpu_prof_) {
+      char b[200];
+      std::snprintf(b, sizeof b, "draws into %s %ux%u fmt %u depth %s blend %d z %X mask %X%s", color ? "colour" : "-",
+                    target->width, target->height, color ? unsigned(color->format) : 0u, depth ? "yes" : "no",
+                    (r[RB_BLENDCONTROL0] & 0x1FFF1FFFu) != 0x00010001u, depthctl & 0x76u, mask,
+                    gpu_prof_ > 1 ? (" vs " + std::to_string(d.vs) + " ps " + std::to_string(d.ps)).c_str() : "");
+      mark(b);
     }
     list_->OMSetRenderTargets(color ? 1 : 0, color ? &color->rtv : nullptr, FALSE, depth ? &depth->dsv : nullptr);
     list_->SetGraphicsRootSignature(root_.Get());
@@ -1900,6 +1956,11 @@ struct D3D12Renderer::Impl {
   std::uint32_t next_uid_ = 0;
   std::vector<Band> bands_;  // per draw of this frame
   int diag_ = std::getenv("WOS_RENDER_DIAG") ? std::atoi(std::getenv("WOS_RENDER_DIAG")) : 0;
+  int gpu_prof_ = std::getenv("WOS_RENDER_GPUPROF") ? std::atoi(std::getenv("WOS_RENDER_GPUPROF")) : 0;
+  ComPtr<ID3D12QueryHeap> mark_heap_;
+  ComPtr<ID3D12Resource> mark_data_;
+  std::vector<std::string> marks_[kContexts];
+  std::string mark_label_;
   // What the last draw bound, for the next one to share.
   std::uint32_t slots_dirty_ = ~0u;  // fetch constant slots to look up again
   std::vector<Tex*> tex2d_ = std::vector<Tex*>(32), cubes_now_ = std::vector<Tex*>(32);

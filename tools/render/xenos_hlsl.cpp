@@ -11,6 +11,7 @@
 #include "shader_recompiler.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -81,6 +82,125 @@ std::vector<uint8_t> wrap_ucode(bool pixel, const std::vector<uint8_t>& ucode, u
   return b;
 }
 
+// ---- Control flow -------------------------------------------------------------------------
+// For a shader with jumps the recompiler writes a loop around a switch over a
+// program counter. Every register then lives across the whole loop, which made
+// GPUs run such pixel shaders many times slower than they need to. The jumps
+// come from if/else and loops: this puts those back. Forward jumps that do not
+// nest become guarded blocks; anything else keeps the switch.
+struct Block {
+  std::string code;       // without the jump that ends it
+  std::string condition;  // jump taken when true ("": always)
+  int target = -1;        // block jumped to, -1: falls through
+  bool ends = false;      // leaves the shader
+};
+
+bool ends_with(const std::string& s, const std::string& t) {
+  return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;
+}
+
+bool nest(const std::vector<Block>& b, int lo, int hi, std::string& out) {
+  for (int i = lo; i < hi;) {
+    const Block& k = b[size_t(i)];
+    out += k.code;
+    if (k.ends) return i + 1 == hi && hi == int(b.size());
+    if (k.target < 0) {
+      if (ends_with(k.code, "\t\t\taL = 0;\n")) {
+        int j = i + 1;
+        while (j < hi && b[size_t(j)].target != i + 1) ++j;
+        if (j == hi || b[size_t(j)].condition.empty()) return false;
+        out += "\t\t\tdo {\n";
+        if (!nest(b, i + 1, j, out)) return false;
+        out += b[size_t(j)].code + "\t\t\t} while (" + b[size_t(j)].condition + ");\n";
+        i = j + 1;
+      } else {
+        ++i;
+      }
+      continue;
+    }
+    if (k.target <= i || k.target > hi) return false;
+    if (k.condition.empty()) {
+      if (k.target != i + 1) return false;
+      ++i;
+      continue;
+    }
+    out += "\t\t\tif (!(" + k.condition + ")) {\n";
+    const int last = k.target - 1;
+    const Block& e = b[size_t(last)];
+    if (last > i && e.condition.empty() && e.target > k.target && e.target <= hi) {  // if / else
+      if (!nest(b, i + 1, last, out)) return false;
+      out += e.code + "\t\t\t} else {\n";
+      if (!nest(b, k.target, e.target, out)) return false;
+      i = e.target;
+    } else {
+      if (!nest(b, i + 1, k.target, out)) return false;
+      i = k.target;
+    }
+    out += "\t\t\t}\n";
+  }
+  return true;
+}
+
+void structure_flow(std::string& s) {
+  const std::string head = "\n\tuint pc = 0;\n\twhile (true)\n\t{\n\t\tswitch (pc)\n\t\t{\n";
+  const std::string tail = "\t\t\tbreak;\n\t\t}\n\t\tbreak;\n\t}\n";
+  const size_t at = s.find(head), end = s.rfind(tail);
+  if (at == std::string::npos || end == std::string::npos) return;
+  std::vector<Block> blocks;
+  size_t p = at + head.size();
+  while (p < end) {
+    const std::string label = "\t\tcase " + std::to_string(blocks.size()) + ":\n";
+    if (s.compare(p, label.size(), label) != 0) return;
+    p += label.size();
+    size_t q = s.find("\t\tcase " + std::to_string(blocks.size() + 1) + ":\n", p);
+    if (q == std::string::npos || q > end) q = end;
+    Block b;
+    b.code = s.substr(p, q - p);
+    p = q;
+    const std::string go = "continue;\n";
+    size_t j = b.code.rfind("pc = ");
+    if (j != std::string::npos) {
+      b.target = std::atoi(b.code.c_str() + j + 5);
+      if (ends_with(b.code, "\t\t\t\tcontinue;\n\t\t\t}\n")) {
+        const size_t c = b.code.rfind("if (", j), e = b.code.find(")\n", c);
+        if (c == std::string::npos || e == std::string::npos) return;
+        b.condition = b.code.substr(c + 4, e - c - 4);
+        b.code.resize(b.code.rfind('\n', c) == std::string::npos ? 0 : b.code.rfind('\n', c) + 1);
+      } else if (ends_with(b.code, go)) {
+        b.code.resize(j);
+        b.code.resize(b.code.rfind('\n') == std::string::npos ? 0 : b.code.rfind('\n') + 1);
+      } else {
+        return;
+      }
+      if (b.code.find("pc = ") != std::string::npos) return;
+    } else if (ends_with(b.code, "\t\t\tbreak;\n")) {
+      b.ends = true;
+      b.code.resize(b.code.size() - 10);
+    }
+    blocks.push_back(std::move(b));
+  }
+  // Padding after the end.
+  while (!blocks.empty() && !blocks.back().ends && blocks.back().target < 0 &&
+         blocks.back().code.find_first_not_of(" \t\n") == std::string::npos)
+    blocks.pop_back();
+  std::string flat;
+  if (!nest(blocks, 0, int(blocks.size()), flat)) {
+    flat = "\n\tint pc = 0;\n";
+    for (size_t i = 0; i < blocks.size(); ++i) {
+      const Block& b = blocks[i];
+      if ((b.target >= 0 && b.target <= int(i)) || (b.ends && i + 1 != blocks.size()) ||
+          ends_with(b.code, "\t\t\taL = 0;\n"))
+        return;
+      flat += "\t\t\tif (pc <= " + std::to_string(i) + ") {\n" + b.code;
+      if (b.target >= 0)
+        flat += (b.condition.empty() ? std::string("\t\t\t") : "\t\t\tif (" + b.condition + ") ") +
+                "pc = " + std::to_string(b.target) + ";\n";
+      flat += "\t\t\t}\n";
+    }
+  }
+  s.replace(at, end + tail.size() - at, "\n" + flat);
+}
+
 int main(int argc, char** argv) {
   std::vector<uint8_t> bin;
   const char *out_path = nullptr, *inc_path = nullptr;
@@ -120,6 +240,7 @@ int main(int argc, char** argv) {
   }
   ShaderRecompiler r;
   r.recompile(bin.data(), std::string_view(reinterpret_cast<const char*>(inc.data()), inc.size()));
+  structure_flow(r.out);
   FILE* o = std::fopen(out_path, "wb");
   if (!o) return 1;
   std::fwrite(r.out.data(), 1, r.out.size(), o);
