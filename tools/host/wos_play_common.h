@@ -17,6 +17,9 @@
 
 #include <atomic>
 #include <chrono>
+#if defined(_WIN32)
+#include <psapi.h>
+#endif
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -32,6 +35,17 @@
 namespace wos_play {
 
 using Microsoft::WRL::ComPtr;
+
+// The process's private memory in MB (0 where Windows does not say, as in UWP).
+inline unsigned wos_play_memory_mb() {
+#if defined(_WIN32) && !(defined(WINAPI_FAMILY) && WINAPI_FAMILY == WINAPI_FAMILY_APP)
+  PROCESS_MEMORY_COUNTERS_EX pmc{};
+  pmc.cb = sizeof pmc;
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
+    return static_cast<unsigned>(pmc.PrivateUsage >> 20);
+#endif
+  return 0;
+}
 
 // ---- Frames from the game ----------------------------------------------------------------
 // One frame waits at a time; while one waits or is being drawn the game's
@@ -129,9 +143,14 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   auto since = std::chrono::steady_clock::now();
   unsigned since_drawn = 0;
   int rc = 0;
+  // Where the time went over the last report window (ms, summed).
+  double w_parse = 0, w_upload = 0, w_tex = 0, w_draws = 0, w_gpu = 0, w_present = 0;
+  unsigned w_decoded = 0;
   while (frames.take(bytes)) {
     frames.set_phase(1);
+    auto t0 = std::chrono::steady_clock::now();
     const bool ok = wos_replay::parse_capture(std::move(bytes), cap, false);
+    w_parse += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (ok) {
       const std::uint8_t* live = nullptr;
 #if !defined(WOS_PLAY_NO_GAME)
@@ -139,7 +158,16 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
 #endif
       frames.set_phase(2);
       renderer.frame(cap, 1, ~std::size_t(0), live);
+      {
+        const auto& fs = renderer.stats();
+        w_upload += fs.ms_upload;
+        w_tex += fs.ms_textures;
+        w_draws += fs.ms_draws;
+        w_gpu += fs.ms_gpu;
+        w_decoded += fs.decoded;
+      }
       frames.set_phase(3);
+      t0 = std::chrono::steady_clock::now();
       if (windowed) {
         UINT cw = width, ch = height;
         if (target->size) target->size(cw, ch);
@@ -155,6 +183,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
           chain->Present(0, 0);
         }
       }
+      w_present += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
       ++drawn;
       ++since_drawn;
     }
@@ -171,6 +200,16 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       if (target && target->title) target->title(title);
       std::fprintf(stderr, "[play] %.1f frames per second drawn (%u handed over), %u draws, %u without shaders\n",
                    since_drawn / s, frames.handed.load(), st.drawn, st.missing_shader);
+      if (since_drawn) {
+        const double n = since_drawn;
+        std::fprintf(stderr,
+                     "[play] ms per frame: read %.1f, memory %.1f, textures %.1f (%.1f decoded), draws %.1f, gpu %.1f, "
+                     "show %.1f; memory in use %u MB\n",
+                     w_parse / n, w_upload / n, w_tex / n, w_decoded / n, w_draws / n, w_gpu / n, w_present / n,
+                     wos_play_memory_mb());
+      }
+      w_parse = w_upload = w_tex = w_draws = w_gpu = w_present = 0;
+      w_decoded = 0;
       since = std::chrono::steady_clock::now();
       since_drawn = 0;
     }

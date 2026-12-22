@@ -75,6 +75,10 @@ struct FrameStats {
   unsigned drawn = 0, resolves = 0, skipped_points = 0, skipped_other = 0, missing_shader = 0, textures = 0,
            texture_fallbacks = 0, blocks = 0;
   std::uint64_t block_bytes = 0;
+  // Where the frame's time went, in milliseconds (CPU side; gpu is the wait for
+  // the GPU in submit, which includes the GPU's own work).
+  double ms_upload = 0, ms_textures = 0, ms_draws = 0, ms_gpu = 0;
+  unsigned decoded = 0;  // textures decoded on the CPU this frame
 };
 
 class D3D12Renderer {

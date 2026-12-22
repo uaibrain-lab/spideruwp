@@ -885,3 +885,9 @@
   fila enchia e a linha principal esperava vaga. Agora cada ouvinte recebe só as áreas que pediu
   (bits 25..30 do id). Aqui o carregamento segue sem travar por 200 s, esperando só pacotes que faltam
   na cópia de teste.
+- Primeira cena de jogo no PC do usuário (22c/22d): o Homem-Aranha balançando na cidade, a 1–2 quadros/s,
+  com partes pretas (centenas de draws sem shader) e o programa fechando sozinho depois de uns 100 s sem
+  linha no registro. 110 shaders novos da pasta `pending` dele traduzidos (0 falhas).
+- `wos_play` mede onde vai o tempo de cada quadro (leitura, memória, texturas decodificadas na CPU,
+  draws, espera da GPU, apresentação) e a memória em uso, e o registro ganha uma linha para qualquer
+  exceção não tratada e para `std::terminate`.

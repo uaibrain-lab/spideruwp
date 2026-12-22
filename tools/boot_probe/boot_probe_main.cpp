@@ -21,6 +21,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <psapi.h>
 #else
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -36,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -111,6 +113,16 @@ void report(const char* why) {
 // Windows: the same reports from the unhandled-exception filter (it runs only
 // when nothing else handled the exception: drivers may raise and handle access
 // violations of their own); the time limit is a thread (there is no SIGALRM).
+std::uint64_t private_mb() {
+#if !(defined(WINAPI_FAMILY) && WINAPI_FAMILY == WINAPI_FAMILY_APP)
+  PROCESS_MEMORY_COUNTERS_EX pmc{};
+  pmc.cb = sizeof pmc;
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
+    return pmc.PrivateUsage >> 20;
+#endif
+  return 0;
+}
+
 LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
   const DWORD code = e->ExceptionRecord->ExceptionCode;
   char line[200];
@@ -128,7 +140,13 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
   } else if (code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_STACK_OVERFLOW) {
     std::snprintf(line, sizeof line, "fault: exception 0x%08lX\n", code);
   } else {
-    return EXCEPTION_CONTINUE_SEARCH;  // anything else: Windows's own report
+    // Anything else (a C++ exception, a fast-fail, out of memory) goes on to
+    // Windows's own report, but leave a line in the log first: without it the
+    // window just closed with nothing said.
+    std::snprintf(line, sizeof line, "fault: unhandled exception 0x%08lX at host %p; memory in use %llu MB\n", code,
+                  e->ExceptionRecord->ExceptionAddress, static_cast<unsigned long long>(private_mb()));
+    out(line);
+    return EXCEPTION_CONTINUE_SEARCH;
   }
   out(line);
   report("FAULT");
@@ -376,6 +394,10 @@ int wos_probe_main(int argc, char** argv) {
 
 #if defined(_WIN32)
   SetUnhandledExceptionFilter(on_exception);
+  std::set_terminate([] {
+    out("fault: std::terminate (an exception nobody caught, or out of memory)\n");
+    std::_Exit(5);
+  });
 #else
   struct sigaction sa {};
   sa.sa_sigaction = on_signal;

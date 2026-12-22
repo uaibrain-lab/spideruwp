@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -167,17 +168,26 @@ struct D3D12Renderer::Impl {
     submit();
   }
 
+  static double ms_since(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+  }
+
   void frame(const Capture& cap, int passes, std::size_t stop, const std::uint8_t* live) {
     cap_ = &cap;
     live_ = live;
+    auto t0 = std::chrono::steady_clock::now();
     begin_frame();
+    stats_.ms_upload = ms_since(t0);
     for (int pass = 0; pass < passes; ++pass) {
       std::vector<std::uint32_t> regs = cap.regs0;
+      t0 = std::chrono::steady_clock::now();
+      const double tex_before = stats_.ms_textures;
       for (std::size_t i = 0; i < cap.draws.size() && i < stop; ++i) {
         const Draw& d = cap.draws[i];
         for (const auto& c : d.changes) regs[c.first] = c.second;
         draw(d, regs);
       }
+      stats_.ms_draws += ms_since(t0) - (stats_.ms_textures - tex_before);
       if (pass + 1 < passes) {
         Stats keep = stats_;
         stats_ = Stats{};
@@ -185,8 +195,11 @@ struct D3D12Renderer::Impl {
         stats_.texture_fallbacks = keep.texture_fallbacks;
         stats_.blocks = keep.blocks;
         stats_.block_bytes = keep.block_bytes;
+        stats_.ms_upload = keep.ms_upload;
       }
+      t0 = std::chrono::steady_clock::now();
       submit();  // keeps the upload rings small between passes
+      stats_.ms_gpu += ms_since(t0);
     }
     cap_ = nullptr;
     mem_index_.clear();
@@ -314,13 +327,17 @@ struct D3D12Renderer::Impl {
 
   // Decodes a texture from one copy of its bytes (one lookup instead of one per block of texels).
   std::vector<std::uint32_t> decode_texture(const xenos::TextureInfo& t, std::uint32_t bytes) {
+    const auto t0 = std::chrono::steady_clock::now();
     std::vector<std::uint8_t> copy(bytes);
     read_guest(t.base, copy.data(), bytes);
-    return xenos::decode(t, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) {
+    auto px = xenos::decode(t, [&](std::uint32_t a, std::uint8_t* dst, std::uint32_t n) {
       const std::uint64_t off = std::uint64_t(a) - t.base;
       if (a >= t.base && off + n <= copy.size()) std::memcpy(dst, &copy[std::size_t(off)], n);
       else read_guest(a, dst, n);
     });
+    stats_.ms_textures += ms_since(t0);
+    ++stats_.decoded;
+    return px;
   }
 
   // Frees a texture's view slot; the resource lives until the next submit.
