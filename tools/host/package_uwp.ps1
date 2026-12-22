@@ -32,7 +32,7 @@ if ($Pack) {
   try {
     & "$bin\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $msix
     if ($LASTEXITCODE) { throw 'signtool failed' }
-    Export-Certificate $cert "$Out.cer" | Out-Null
+    Export-Certificate -Cert $cert -FilePath "$Out.cer" | Out-Null
   } finally { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey }
   Get-Item $msix | Select-Object FullName, Length
 }
