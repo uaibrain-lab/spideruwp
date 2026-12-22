@@ -138,6 +138,7 @@ struct Tex {
   std::uint32_t uid = 0;  // a new one per resource: tables are looked up by it
   std::uint32_t guest_base = 0, guest_bytes = 0;  // the memory it was decoded from
   std::uint32_t mips_base = 0, mips_bytes = 0;
+  bool pooled = false;  // from copy_texture(): dropped, it is used again
 };
 
 // Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64).
@@ -279,6 +280,7 @@ struct D3D12Renderer::Impl {
     shader_ids_.clear();
     last_resolve_ = 0;
     planned_.clear();
+    planned_loose_.clear();
     plan_heights();
     // Every frame starts from cleared targets, as a capture replayed alone does:
     // the console's EDRAM keeps its contents, but clears the game makes in ways
@@ -305,6 +307,7 @@ struct D3D12Renderer::Impl {
         ++it;
       }
     }
+    trim_pool();
     mem_index_.clear();
     bool copying = false;
     page_dirty_.assign(kMemorySize >> 12, 0);
@@ -425,10 +428,39 @@ struct D3D12Renderer::Impl {
 
   // Frees a texture's view slot; the resource lives until the next submit.
   void drop(Tex& t) {
+    if (t.pooled && t.res) {
+      pool_.push_back({frame_no_, t});
+      t = Tex{};
+      return;
+    }
     if (t.slot >= 0) free_slots_.push_back(std::uint32_t(t.slot));
     t.slot = -1;
     if (t.res) ctx().retired.push_back(t.res);
     t.res.Reset();
+  }
+  // A texture that resolves are copied to. The game resolves several sizes to
+  // the same addresses in turn, every frame: making new ones each time cost
+  // milliseconds of both processors. All work goes to one queue in order, so a
+  // dropped one can be written again at once.
+  Tex copy_texture(std::uint32_t w, std::uint32_t h, DXGI_FORMAT view) {
+    for (std::size_t i = pool_.size(); i-- > 0;) {
+      const Tex& p = pool_[i].second;
+      if (p.width != w || p.height != h || p.format != view) continue;
+      Tex t = p;
+      pool_.erase(pool_.begin() + std::ptrdiff_t(i));
+      return t;
+    }
+    Tex t = texture(w, h, view == DXGI_FORMAT_R32_FLOAT ? DXGI_FORMAT_R32_TYPELESS : view, view, D3D12_RESOURCE_FLAG_NONE);
+    t.pooled = true;
+    return t;
+  }
+  void trim_pool() {
+    for (std::size_t i = pool_.size(); i-- > 0;)
+      if (pool_[i].first + 60 < frame_no_) {
+        pool_[i].second.pooled = false;
+        drop(pool_[i].second);
+        pool_.erase(pool_.begin() + std::ptrdiff_t(i));
+      }
   }
   void drop_subs(std::uint32_t base) {
     auto it = sub_textures_.find(base);
@@ -833,16 +865,23 @@ struct D3D12Renderer::Impl {
       std::uint32_t bottom = (r[PA_SC_WINDOW_SCISSOR_BR] >> 16) & 0x7FFFu;
       const std::uint32_t screen = (r[PA_SC_SCREEN_SCISSOR_BR] >> 16) & 0x7FFFu;
       if (screen) bottom = std::min(bottom, screen);
-      if (r[PA_CL_VTE_CNTL] & 12u) {
+      // The game leaves the scissor at 2048 rows for most targets: where a
+      // draw has a viewport, or a resolve a rectangle, that is what counts.
+      bool exact = copy && bottom < 2048u;
+      if (!copy && (r[PA_CL_VTE_CNTL] & 12u) == 12u) {
         const float ys = std::fabs(as_float(r[PA_CL_VPORT_XSCALE + 2])), yo = as_float(r[PA_CL_VPORT_XSCALE + 3]);
-        if (std::isfinite(ys) && std::isfinite(yo)) bottom = std::max(bottom, std::uint32_t(std::max(0.0f, ys + yo)));
+        if (std::isfinite(ys) && std::isfinite(yo) && ys + yo >= 1.0f && ys + yo <= 2048.0f) {
+          bottom = std::uint32_t(std::ceil(ys + yo));
+          exact = true;
+        }
       }
+      auto& plan = exact ? planned_ : planned_loose_;
       bottom = std::clamp(bottom, 16u, 2048u);
       for (std::uint32_t info : {r[RB_COLOR_INFO], r[RB_COLOR1_INFO], r[RB_COLOR1_INFO + 1], r[RB_COLOR1_INFO + 2]}) {
-        auto& h = planned_[std::make_tuple(0u, info & 0xFFFu, pitch, edram_format((info >> 16) & 0xFu))];
+        auto& h = plan[std::make_tuple(0u, info & 0xFFFu, pitch, edram_format((info >> 16) & 0xFu))];
         h = std::max(h, bottom);
       }
-      auto& hz = planned_[std::make_tuple(1u, r[RB_DEPTH_INFO] & 0xFFFu, pitch, 0u)];
+      auto& hz = plan[std::make_tuple(1u, r[RB_DEPTH_INFO] & 0xFFFu, pitch, 0u)];
       hz = std::max(hz, bottom);
     }
     if (diag_ != 4) plan_bands(draws, ends);
@@ -852,7 +891,9 @@ struct D3D12Renderer::Impl {
   using TargetKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
   std::uint32_t planned(const TargetKey& key, std::uint32_t fallback) const {
     auto it = planned_.find(key);
-    return it != planned_.end() ? std::max(it->second, fallback) : fallback;
+    if (it != planned_.end()) return (it->second + 15u) & ~15u;
+    it = planned_loose_.find(key);
+    return it != planned_loose_.end() ? std::max(it->second, fallback) : fallback;
   }
 
   Tex& color_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
@@ -951,7 +992,7 @@ struct D3D12Renderer::Impl {
       auto it = resolved_.find(dest);
       if (it == resolved_.end() || it->second.width != dw || it->second.height != dh ||
           it->second.format != DXGI_FORMAT_R32_FLOAT) {
-        set_resolved(dest, texture(dw, dh, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_NONE));
+        set_resolved(dest, copy_texture(dw, dh, DXGI_FORMAT_R32_FLOAT));
       }
       const std::uint32_t w = std::min({x1, z.width, dw}), h = std::min({y1, z.height, dh});
       if (w && h) {
@@ -992,7 +1033,7 @@ struct D3D12Renderer::Impl {
       }
       auto it = resolved_.find(key);
       if (it == resolved_.end() || it->second.width != dw || it->second.height < dh || it->second.format != f) {
-        set_resolved(key, texture(dw, dh, f, f, D3D12_RESOURCE_FLAG_NONE));
+        set_resolved(key, copy_texture(dw, dh, f));
       }
       Tex& dst = resolved_[key];
       x1 = std::min({x1, rt.width, dw});
@@ -1115,9 +1156,12 @@ struct D3D12Renderer::Impl {
       auto& subs = sub_textures_[base];
       auto sit = subs.find(key);
       if (sit != subs.end()) return &sit->second;
-      const DXGI_FORMAT rf = src.format == DXGI_FORMAT_R32_FLOAT ? DXGI_FORMAT_R32_TYPELESS : src.format;
-      Tex im = texture(w, h, rf, src.format, D3D12_RESOURCE_FLAG_NONE);
-      Tex& out = subs[key] = im;
+      for (auto old = subs.begin(); old != subs.end();) {  // copies of what was resolved here before
+        if (std::get<2>(old->first) == std::get<2>(key)) { ++old; continue; }
+        drop(old->second);
+        old = subs.erase(old);
+      }
+      Tex& out = subs[key] = copy_texture(w, h, src.format);
       copy_rect(src, out, 0, 0, std::min(w, src.width), std::min(h, src.height), 0, 0);
       return &out;
     }
@@ -1468,8 +1512,8 @@ struct D3D12Renderer::Impl {
     const std::uint32_t count = d.initiator >> 16, source = (d.initiator >> 6) & 3u;
     const bool is32 = (d.initiator >> 11) & 1u;
     const std::uint32_t endian = d.index_size >> 30;
-    std::vector<std::uint32_t> idx;
-    idx.reserve(count);
+    std::vector<std::uint32_t>& idx = index_scratch_;
+    idx.resize(count);
     if (source == 0) {
       // One read for the whole index buffer (not a block lookup per index).
       const std::uint32_t base = d.index_base & 0x1FFFFFFFu;
@@ -1478,17 +1522,21 @@ struct D3D12Renderer::Impl {
       index_words_.resize(std::size_t((end - start) / 4));
       if (!index_words_.empty())
         read_guest(start, reinterpret_cast<std::uint8_t*>(index_words_.data()), std::uint32_t(end - start));
-      for (std::uint32_t i = 0; i < count; ++i) {
+      if (!is32 && endian == 1 && !(base & 1u)) {  // nearly all of them
+        const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(index_words_.data()) + (base - start);
+        std::uint32_t* o = idx.data();
+        for (std::uint32_t i = 0; i < count; ++i) o[i] = std::uint32_t(p[2 * i]) << 8 | p[2 * i + 1];
+      } else for (std::uint32_t i = 0; i < count; ++i) {
         if (is32) {
-          idx.push_back(gpu_swap(index_words_[(base + 4 * i - start) / 4], endian));
+          idx[i] = (gpu_swap(index_words_[(base + 4 * i - start) / 4], endian));
         } else {
           const std::uint32_t a = base + 2 * i;
           const std::uint32_t w = gpu_swap(index_words_[(a - start) / 4], endian);
-          idx.push_back((a & 2u) ? (w >> 16) : (w & 0xFFFFu));
+          idx[i] = ((a & 2u) ? (w >> 16) : (w & 0xFFFFu));
         }
       }
     } else if (source == 2) {
-      for (std::uint32_t i = 0; i < count; ++i) idx.push_back(i);
+      for (std::uint32_t i = 0; i < count; ++i) idx[i] = i;
     } else {
       return false;
     }
@@ -1515,7 +1563,7 @@ struct D3D12Renderer::Impl {
       }
       restart = false;
     } else {
-      out = std::move(idx);
+      out.swap(idx);
     }
     return true;
   }
@@ -1585,7 +1633,8 @@ struct D3D12Renderer::Impl {
       ++stats_.skipped_other;
       return;
     }
-    std::vector<std::uint32_t> idx;
+    std::vector<std::uint32_t>& idx = index_out_;
+    idx.clear();
     bool restart = false;
     if (!build_indices(d, r, prim, idx, restart) || idx.empty()) {
       ++stats_.skipped_other;
@@ -1940,9 +1989,10 @@ struct D3D12Renderer::Impl {
   std::map<std::uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE> samplers_;
   std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> sampler_tables_;
   std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> srv_tables_;
-  std::map<TargetKey, std::uint32_t> planned_;
+  std::map<TargetKey, std::uint32_t> planned_, planned_loose_;
   std::map<TargetKey, Tex> targets_;
   std::map<std::uint32_t, Tex> resolved_;
+  std::vector<std::pair<std::uint64_t, Tex>> pool_;  // copy_texture()'s, and the frame they were dropped in
   std::map<std::uint32_t, std::uint32_t> resolve_frame_;
   std::map<ID3D12Resource*, Tex> depth_copies_;
   std::map<std::uint32_t, std::uint32_t> resolve_generation_;
@@ -1950,6 +2000,7 @@ struct D3D12Renderer::Impl {
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> textures_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> cubes_;
   std::map<std::uint32_t, const Block*> mem_index_;
+  std::vector<std::uint32_t> index_scratch_, index_out_;
   std::vector<std::uint32_t> index_words_;  // build_indices scratch
   std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> block_hash_;
   std::vector<std::uint8_t> page_dirty_;  // pages of guest memory this frame changed
