@@ -60,6 +60,32 @@ inline std::uint64_t hash64(const std::uint8_t* p, std::size_t n) {
   return h ^ (h >> 32);
 }
 
+// Hash of one 4 KB page, four lanes at once (the recorder hashes every page a
+// frame reads, tens of MB). Only for comparing a page with its earlier self.
+inline std::uint64_t hash_page(const std::uint8_t* p) {
+  constexpr std::uint64_t k = 0x94D049BB133111EBull;
+  std::uint64_t a = 0x9E3779B97F4A7C15ull, b = 0x632BE59BD9B4E019ull, c = 0x8CB92BA72F3D8DD7ull,
+                d = 0xD6E8FEB86659FD93ull;
+  for (std::size_t i = 0; i < 4096; i += 32) {
+    std::uint64_t w[4];
+    std::memcpy(w, p + i, 32);
+    a = (a ^ w[0]) * k;
+    b = (b ^ w[1]) * k;
+    c = (c ^ w[2]) * k;
+    d = (d ^ w[3]) * k;
+    a ^= a >> 32;
+    b ^= b >> 32;
+    c ^= c >> 32;
+    d ^= d >> 32;
+  }
+  std::uint64_t h = a;
+  for (std::uint64_t x : {b, c, d}) {
+    h = (h ^ x) * k;
+    h ^= h >> 31;
+  }
+  return h | 1u;  // never 0: 0 means "page not known"
+}
+
 class Writer {
  public:
   bool open(const std::string& path, std::uint32_t frame, std::uint32_t front) {
@@ -110,6 +136,17 @@ class Writer {
     u32(std::uint32_t(bytes.size()));
     put(bytes.data(), bytes.size());
     mem_bytes_ += bytes.size();
+  }
+
+  // The same without looking for duplicates, for a caller that knows the block
+  // is new. Returns where its bytes are when recording into memory.
+  const std::uint8_t* memory_run(std::uint32_t address, const std::uint8_t* bytes, std::uint32_t size) {
+    head(kMem, 8 + size);
+    u32(address);
+    u32(size);
+    put(bytes, size);
+    mem_bytes_ += size;
+    return in_memory_ ? buf_.data() + (buf_.size() - size) : nullptr;
   }
 
   void draw(const std::uint32_t call[8], const std::vector<std::pair<std::uint32_t, std::uint32_t>>& changed) {

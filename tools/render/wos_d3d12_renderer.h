@@ -82,9 +82,10 @@ struct FrameStats {
   unsigned drawn = 0, resolves = 0, skipped_points = 0, skipped_other = 0, missing_shader = 0, textures = 0,
            texture_fallbacks = 0, blocks = 0;
   std::uint64_t block_bytes = 0;
-  // Where the frame's time went, in milliseconds (CPU side; gpu is the wait for
-  // the GPU in submit, which includes the GPU's own work).
-  double ms_upload = 0, ms_textures = 0, ms_draws = 0, ms_gpu = 0;
+  // Where the frame's time went, in milliseconds. CPU side; ms_gpu is the time
+  // spent waiting for the GPU, ms_gpu_busy how long the GPU itself took for the
+  // last frame it finished (timestamps).
+  double ms_upload = 0, ms_textures = 0, ms_draws = 0, ms_gpu = 0, ms_gpu_busy = 0;
   unsigned decoded = 0;  // textures decoded on the CPU this frame
 };
 
@@ -100,14 +101,16 @@ class D3D12Renderer {
   ID3D12Device* device();
   ID3D12CommandQueue* queue();
 
-  // Draws one frame and waits for the GPU. passes > 1 draws it again with the
+  // Draws one frame. Returns with the GPU still at it (the next frame() waits
+  // when two are under way); wait_idle() waits. passes > 1 draws it again with the
   // textures the first pass resolved (a capture read on its own); stop limits
   // the draws. live_memory: guest physical memory (512 MB) read where the frame
-  // holds no block, for a host whose frames leave out unchanged blocks
+  // holds no block, for a host whose frames leave out unchanged pages
   // (wos_frames.h); without it such reads give zeros.
   void frame(const wos_replay::Capture& cap, int passes = 1, std::size_t stop = ~std::size_t(0),
              const std::uint8_t* live_memory = nullptr);
   const FrameStats& stats() const;
+  void wait_idle();
 
   // The frame's picture: the last colour resolve. False when it had none.
   bool picture(std::uint32_t& address, std::uint32_t& width, std::uint32_t& height) const;
@@ -118,7 +121,7 @@ class D3D12Renderer {
 
   // Draws the frame's picture scaled to fill `target` (e.g. a swap chain
   // buffer, now in `state`, which it is left in), keeping the picture's shape,
-  // and waits. False when there is no picture.
+  // without waiting for the GPU. False when there is no picture.
   bool present(ID3D12Resource* target, DXGI_FORMAT format, D3D12_RESOURCE_STATES state, float exposure = 1.0f);
 
   // present() into an RGBA8 texture of this size, read back (tests, offscreen hosts).

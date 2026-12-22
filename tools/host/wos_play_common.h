@@ -48,13 +48,14 @@ inline unsigned wos_play_memory_mb() {
 }
 
 // ---- Frames from the game ----------------------------------------------------------------
-// One frame waits at a time; while one waits or is being drawn the game's
-// frames go by unrecorded (want() says no), so the game never waits for us.
+// One frame waits at a time; while one waits the game's frames go by
+// unrecorded (want() says no), so the game never waits for us. The next frame
+// is recorded while the one before is drawn.
 struct FrameQueue {
   std::mutex lock;
   std::condition_variable ready;
   std::vector<std::uint8_t> frame;
-  bool has_frame = false, busy = false, closing = false;
+  bool has_frame = false, closing = false;
   std::atomic<unsigned> handed{0}, drawn{0};
   // What the render loop is doing, for the watchdog: 0 waiting for a frame,
   // 1 reading it, 2 drawing it, 3 showing it; and since when (steady ms).
@@ -68,7 +69,7 @@ struct FrameQueue {
 
   bool want() {
     std::lock_guard<std::mutex> g(lock);
-    return !has_frame && !busy && !closing;
+    return !has_frame && !closing;
   }
   void put(std::vector<std::uint8_t>&& f) {
     {
@@ -85,12 +86,7 @@ struct FrameQueue {
     if (closing) return false;
     out.swap(frame);
     has_frame = false;
-    busy = true;
     return true;
-  }
-  void done() {
-    std::lock_guard<std::mutex> g(lock);
-    busy = false;
   }
   void close() {
     {
@@ -144,7 +140,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   unsigned since_drawn = 0;
   int rc = 0;
   // Where the time went over the last report window (ms, summed).
-  double w_parse = 0, w_upload = 0, w_tex = 0, w_draws = 0, w_gpu = 0, w_present = 0;
+  double w_parse = 0, w_upload = 0, w_tex = 0, w_draws = 0, w_gpu = 0, w_present = 0, w_gpu_busy = 0;
   unsigned w_decoded = 0;
   double w_block_mb = 0;
   while (frames.take(bytes)) {
@@ -165,6 +161,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
         w_tex += fs.ms_textures;
         w_draws += fs.ms_draws;
         w_gpu += fs.ms_gpu;
+        w_gpu_busy += fs.ms_gpu_busy;
         w_decoded += fs.decoded;
         w_block_mb += double(fs.block_bytes) / (1024.0 * 1024.0);
       }
@@ -173,9 +170,9 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       if (windowed) {
         UINT cw = width, ch = height;
         if (target->size) target->size(cw, ch);
-        // present() waits for the GPU, so no buffer is in use when resizing.
-        if ((cw != width || ch != height) && cw && ch &&
-            SUCCEEDED(chain->ResizeBuffers(0, cw, ch, DXGI_FORMAT_UNKNOWN, 0))) {
+        const bool resize = (cw != width || ch != height) && cw && ch;
+        if (resize) renderer.wait_idle();  // no buffer may be in use
+        if (resize && SUCCEEDED(chain->ResizeBuffers(0, cw, ch, DXGI_FORMAT_UNKNOWN, 0))) {
           width = cw;
           height = ch;
         }
@@ -191,7 +188,6 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
     }
     bytes.clear();
     frames.set_phase(0);
-    frames.done();
     ++frames.drawn;
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
     if (s >= 2.0) {
@@ -206,11 +202,11 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
         const double n = since_drawn;
         std::fprintf(stderr,
                      "[play] ms per frame: read %.1f, memory %.1f (%.1f MB changed), textures %.1f (%.1f decoded), "
-                     "draws %.1f, gpu %.1f, show %.1f; memory in use %u MB\n",
+                     "draws %.1f, gpu wait %.1f (busy %.1f), show %.1f; memory in use %u MB\n",
                      w_parse / n, w_upload / n, w_block_mb / n, w_tex / n, w_decoded / n, w_draws / n, w_gpu / n,
-                     w_present / n, wos_play_memory_mb());
+                     w_gpu_busy / n, w_present / n, wos_play_memory_mb());
       }
-      w_parse = w_upload = w_tex = w_draws = w_gpu = w_present = 0;
+      w_parse = w_upload = w_tex = w_draws = w_gpu = w_present = w_gpu_busy = 0;
       w_decoded = 0;
       w_block_mb = 0;
       since = std::chrono::steady_clock::now();
@@ -218,6 +214,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
     }
     if (o.stop_after && drawn >= o.stop_after) break;
   }
+  renderer.wait_idle();  // the swap chain goes away before the renderer
   if (!o.png.empty()) {
     const auto px = renderer.present_offscreen(256, 144);
     if (px.empty() || !xenos::write_png(o.png, px, 256, 144)) rc = 1;

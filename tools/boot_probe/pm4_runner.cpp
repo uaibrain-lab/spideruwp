@@ -126,27 +126,57 @@ void cap_init() {
 // buffer is read once per frame (not per draw).
 std::set<std::pair<std::uint32_t, std::uint32_t>> g_cap_seen;
 
-// For a host's sink: what each block held when it was last handed over. A
-// block that has not changed since is left out of the frame (the host keeps it).
-std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> g_sent;
+// For a host's sink: a hash of each 4 KB page of guest memory as last handed
+// over (0: never) and the pages looked at in this frame. Only pages that
+// changed go into a frame. By page, not by block: the game binds vertex
+// buffers of 10 MB and more that overlap almost entirely (200 MB of blocks
+// over 70 MB of memory in a city frame).
+constexpr std::uint32_t kPages = 0x20000000u >> 12;
+std::vector<std::uint64_t> g_page_sent(kPages);
+std::vector<std::uint8_t> g_page_seen(kPages);
+std::uint32_t g_cap_slots = ~0u;  // fetch constant slots changed since the last recorded draw
+
+void sink_forget() { std::fill(g_page_sent.begin(), g_page_sent.end(), 0); }
 std::atomic<bool> g_resend{false};
 
 std::vector<std::uint8_t> cap_read(std::uint32_t gpu, std::uint32_t bytes, bool once = true) {
   std::vector<std::uint8_t> v;
   if (once && !g_cap_seen.insert({gpu, bytes}).second) return v;
-  if (once && g_sink_set && gpu && bytes && bytes <= kCapBlockLimit &&
-      (gpu & 0x1FFFFFFFu) + std::uint64_t(bytes) <= 0x20000000ull) {
-    const std::uint32_t p = gpu & 0x1FFFFFFFu;
-    const std::uint64_t h = wcap::hash64(g_base + wos_gpu_virt(p), bytes);
-    auto& known = g_sent[{p, bytes}];
-    if (known == h) return v;
-    known = h;
-  }
   if (!gpu || !bytes || bytes > kCapBlockLimit || g_cap.mem_bytes() + bytes > kCapTotalLimit) return v;
   if ((gpu & 0x1FFFFFFFu) + std::uint64_t(bytes) > 0x20000000ull) return v;  // past 512 MB
   v.resize(bytes);
   read_gpu(gpu & 0x1FFFFFFFu, v.data(), bytes);
   return v;
+}
+
+// Records what a draw reads at gpu .. gpu + bytes.
+void cap_block(std::uint32_t gpu, std::uint32_t bytes) {
+  if (!g_sink_set) {
+    g_cap.memory(gpu, cap_read(gpu, bytes));
+    return;
+  }
+  const std::uint32_t p = gpu & 0x1FFFFFFFu;
+  if (!gpu || !bytes || bytes > kCapBlockLimit || p + std::uint64_t(bytes) > 0x20000000ull) return;
+  const std::uint32_t last = (p + bytes - 1) >> 12;
+  const std::uint8_t* memory = g_base + wos_gpu_virt(0);
+  auto changed = [&](std::uint32_t page) {
+    if (g_page_seen[page]) return false;
+    g_page_seen[page] = 1;
+    return wcap::hash_page(memory + (std::size_t(page) << 12)) != g_page_sent[page];
+  };
+  for (std::uint32_t page = p >> 12; page <= last;) {
+    if (!changed(page)) {
+      ++page;
+      continue;
+    }
+    std::uint32_t end = page + 1;
+    while (end <= last && changed(end)) ++end;
+    const std::uint8_t* copy = g_cap.memory_run(page << 12, memory + (std::size_t(page) << 12), (end - page) << 12);
+    // The game may be writing the page meanwhile: remember what was handed over.
+    for (std::uint32_t k = page; k < end; ++k)
+      g_page_sent[k] = copy ? wcap::hash_page(copy + (std::size_t(k - page) << 12)) : 0;
+    page = end + (end <= last ? 1 : 0);  // `end` was looked at already
+  }
 }
 
 void cap_shader(int type) {
@@ -173,6 +203,8 @@ void cap_draw() {
     if (g_cp.regs[r] != g_cap_prev[r]) {
       changed.emplace_back(r, g_cp.regs[r]);
       g_cap_prev[r] = g_cp.regs[r];
+      const std::uint32_t fetch = r - wos_pm4::kFetchConstantBase;
+      if (fetch < 192) g_cap_slots |= 1u << (fetch / 6);
     }
   cap_shader(0);
   cap_shader(1);
@@ -180,20 +212,24 @@ void cap_draw() {
   // Index buffer.
   if (((dc.initiator >> 6) & 3u) == 0 && dc.index_base) {
     const std::uint32_t count = dc.initiator >> 16, size = ((dc.initiator >> 11) & 1u) ? 4u : 2u;
-    g_cap.memory(dc.index_base & ~3u, cap_read(dc.index_base & ~3u, (count * size + 3u) & ~3u));
+    cap_block(dc.index_base & ~3u, (count * size + 3u) & ~3u);
   }
+  // Fetch constants the last draw had too were recorded with it.
+  const std::uint32_t slots = g_cap_slots;
+  g_cap_slots = 0;
   // Vertex buffers: every vertex fetch constant (3 per 6-dword slot) of type 3.
   for (std::uint32_t i = 0; i < 96; ++i) {
+    if (!((slots >> (i / 3)) & 1u)) continue;
     const std::uint32_t d0 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2];
     const std::uint32_t d1 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2 + 1];
     if ((d0 & 3u) != 3u) continue;
     const std::uint32_t addr = d0 & ~3u, bytes = ((d1 >> 2) & 0xFFFFFFu) * 4u;
-    g_cap.memory(addr, cap_read(addr, bytes));
+    cap_block(addr, bytes);
   }
   // Textures: mip 0 of every texture fetch constant (type 2), tiled size rounded up.
   for (std::uint32_t slot = 0; slot < 32; ++slot) {
     const std::uint32_t* d = &g_cp.regs[wos_pm4::kFetchConstantBase + slot * 6];
-    if ((d[0] & 3u) != 2u) continue;
+    if (!((slots >> slot) & 1u) || (d[0] & 3u) != 2u) continue;
     const std::uint32_t format = d[1] & 0x3Fu, base = d[1] & 0xFFFFF000u;
     const std::uint32_t width = (d[2] & 0x1FFFu) + 1, height = ((d[2] >> 13) & 0x1FFFu) + 1;
     std::uint32_t pitch = ((d[0] >> 22) & 0x1FFu) << 5;
@@ -207,7 +243,7 @@ void cap_draw() {
     std::uint32_t bytes = cols * rows * eb;
     // A cube map keeps its six faces one after another, each 4 KB aligned.
     if (((d[5] >> 9) & 3u) == 3u) bytes = ((bytes + 0xFFFu) & ~0xFFFu) * 6u;
-    g_cap.memory(base, cap_read(base, bytes));
+    cap_block(base, bytes);
   }
   const std::uint32_t call[8] = {dc.initiator, dc.index_base, dc.index_size, dc.immediate,
                                  g_cap_shader_id[0], g_cap_shader_id[1], g_cp.shader[0].start,
@@ -217,7 +253,7 @@ void cap_draw() {
 
 // A host's sink (wos_frames.h): every frame it wants, recorded in memory.
 void cap_swap_sink(unsigned index, std::uint32_t front) {
-  if (g_resend.exchange(false)) g_sent.clear();
+  if (g_resend.exchange(false)) sink_forget();
   WosFrameSink sink;
   {
     std::lock_guard<std::mutex> lock(g_sink_lock);
@@ -245,7 +281,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
     bool start = g_cap_frame >= 0 && long(index) + 1 == g_cap_frame;
     start = start || (g_cap_after >= 0 && elapsed >= g_cap_after);
     if (start) {  // every block goes in, so the file stands alone
-      g_sent.clear();
+      sink_forget();
       g_cap_to_file = true;
       std::fprintf(stderr, "[capture] recording frame %u\n", index + 1);
     }
@@ -254,6 +290,8 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
   g_cap.regs(g_cp.regs.data());
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
+  g_cap_slots = ~0u;
+  std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
   {
     std::vector<std::uint32_t> drop;
     g_cp.take_dirty(drop);
@@ -309,6 +347,8 @@ void cap_swap(unsigned index, std::uint32_t front) {
   g_cap.regs(g_cp.regs.data());
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
+  g_cap_slots = ~0u;
+  std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
   {
     std::vector<std::uint32_t> drop;
     g_cp.take_dirty(drop);

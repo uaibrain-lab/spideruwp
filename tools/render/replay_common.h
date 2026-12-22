@@ -56,10 +56,23 @@ inline std::uint32_t gpu_swap(std::uint32_t v, std::uint32_t endian) {
 }
 
 // ---- Capture ------------------------------------------------------------------
+// The registers a draw changed, where they lie in Capture::bytes.
+struct Change {
+  std::uint32_t first, second;  // register, value
+};
+struct Changes {
+  const Change* at = nullptr;
+  std::size_t n = 0;
+  const Change* begin() const { return at; }
+  const Change* end() const { return at + n; }
+  std::size_t size() const { return n; }
+  const Change& operator[](std::size_t i) const { return at[i]; }
+};
+
 struct Draw {
   std::uint32_t initiator = 0, index_base = 0, index_size = 0, immediate = 0;
   std::uint32_t vs = 0, ps = 0, vs_start = 0, ps_start = 0;
-  std::vector<std::pair<std::uint32_t, std::uint32_t>> changes;
+  Changes changes;
 };
 
 // A shader the capture recorded: its type (0 vertex, 1 pixel), address and
@@ -132,7 +145,9 @@ inline bool parse_capture(std::vector<std::uint8_t> d, Capture& cap, bool fill_m
       dr.vs_start = u32(body + 24);
       dr.ps_start = u32(body + 28);
       const std::uint32_t count = u32(body + 32);
-      for (std::uint32_t i = 0; i < count; ++i) dr.changes.emplace_back(u32(body + 36 + 8 * i), u32(body + 40 + 8 * i));
+      if (n < 36 || count > (n - 36) / 8) return false;
+      // Records are whole words, and moving `d` into cap.bytes keeps its storage.
+      dr.changes = {reinterpret_cast<const Change*>(d.data() + body + 36), count};
       cap.draws.push_back(std::move(dr));
     } else if (std::memcmp(&tag, "END ", 4) == 0) {
       break;

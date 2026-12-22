@@ -133,6 +133,8 @@ struct Tex {
   D3D12_CPU_DESCRIPTOR_HANDLE rtv{}, dsv{}, srv{};  // srv lives in a CPU-only heap
   bool depth = false;
   int slot = -1;  // index of srv in the CPU heap
+  std::uint32_t uid = 0;  // a new one per resource: tables are looked up by it
+  std::uint32_t guest_base = 0, guest_bytes = 0;  // the memory it was decoded from
 };
 
 // Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64).
@@ -190,6 +192,10 @@ struct D3D12Renderer::Impl {
     setup();
     submit();
   }
+  ~Impl() {
+    wait_idle();  // the GPU may still use what goes away here
+    CloseHandle(event_);
+  }
 
   static double ms_since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
@@ -200,14 +206,23 @@ struct D3D12Renderer::Impl {
     live_ = live;
     auto t0 = std::chrono::steady_clock::now();
     begin_frame();
-    stats_.ms_upload = ms_since(t0);
+    stats_.ms_upload = ms_since(t0) - stats_.ms_gpu;  // it also waits for a free context
     for (int pass = 0; pass < passes; ++pass) {
       std::vector<std::uint32_t> regs = cap.regs0;
       t0 = std::chrono::steady_clock::now();
       const double tex_before = stats_.ms_textures;
+      slots_dirty_ = ~0u;
+      vs_const_at_ = ps_const_at_ = state_at_ = 0;
       for (std::size_t i = 0; i < cap.draws.size() && i < stop; ++i) {
         const Draw& d = cap.draws[i];
-        for (const auto& c : d.changes) regs[c.first] = c.second;
+        for (const auto& c : d.changes) {
+          if (c.first >= regs.size()) continue;
+          regs[c.first] = c.second;
+          // What the last draw set up and this one can no longer share.
+          if (c.first - ALU_CONSTANTS < 0x400u) vs_const_at_ = 0;
+          else if (c.first - ALU_CONSTANTS < 0x800u) ps_const_at_ = 0;
+          else if (c.first - FETCH_CONSTANTS < 192u) slots_dirty_ |= 1u << ((c.first - FETCH_CONSTANTS) / 6);
+        }
         draw(d, regs);
       }
       stats_.ms_draws += ms_since(t0) - (stats_.ms_textures - tex_before);
@@ -220,10 +235,13 @@ struct D3D12Renderer::Impl {
         stats_.block_bytes = keep.block_bytes;
         stats_.ms_upload = keep.ms_upload;
       }
-      t0 = std::chrono::steady_clock::now();
-      submit();  // keeps the upload rings small between passes
-      stats_.ms_gpu += ms_since(t0);
+      if (pass + 1 < passes) submit();  // keeps the upload rings small between passes
     }
+    list_->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2 + 1);
+    list_->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2, 2, query_data_.Get(),
+                            context_ * 16);
+    ctx().timed = true;
+    flush();  // the GPU starts while the caller presents and takes the next frame
     cap_ = nullptr;
     mem_index_.clear();
     ++frame_no_;
@@ -234,10 +252,10 @@ struct D3D12Renderer::Impl {
   // decoded textures at their addresses.
   void begin_frame() {
     stats_ = Stats{};
-    gpu_srv_count_ = 0;
-    gpu_sampler_count_ = 0;
+    next_context();
+    list_->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2);
+    gpu_srv_count_ = context_ * (kGpuSrvs / kContexts);
     srv_tables_.clear();
-    sampler_tables_.clear();
     shader_ids_.clear();
     last_resolve_ = 0;
     planned_.clear();
@@ -269,26 +287,21 @@ struct D3D12Renderer::Impl {
     }
     mem_index_.clear();
     bool copying = false;
+    page_dirty_.assign(kMemorySize >> 12, 0);
     for (const Block& b : cap_->blocks) {
+      if (!b.size) continue;
       mem_index_[b.address] = &b;
       const std::uint8_t* data = &cap_->bytes[b.at];
-      const std::uint64_t h = fnv1a(data, b.size) ^ b.size;
-      auto& known = block_hash_[b.address];
-      if (known == h) continue;
-      known = h;
+      if (!live_) {  // a whole capture; a host's frames hold only what changed
+        const std::uint64_t h = fnv1a(data, b.size) ^ b.size;
+        auto& known = block_hash_[std::make_pair(b.address, b.size)];
+        if (known == h) continue;
+        known = h;
+      }
       ++stats_.blocks;
       stats_.block_bytes += b.size;
-      // Decoded textures and cube maps that start in this block are stale now.
-      for (auto t = cubes_.lower_bound(std::make_tuple(b.address, 0u, 0u, 0u));
-           t != cubes_.end() && std::get<0>(t->first) < b.address + b.size;) {
-        if (t->second) drop(*t->second);
-        t = cubes_.erase(t);
-      }
-      for (auto t = textures_.lower_bound(std::make_tuple(b.address, 0u, 0u, 0u));
-           t != textures_.end() && std::get<0>(t->first) < b.address + b.size;) {
-        if (t->second) drop(*t->second);
-        t = textures_.erase(t);
-      }
+      std::fill(page_dirty_.begin() + (b.address >> 12), page_dirty_.begin() + ((b.address + b.size - 1) >> 12) + 1,
+                std::uint8_t(1));
       if (!copying) {
         barrier(shared_.Get(), kSharedState, D3D12_RESOURCE_STATE_COPY_DEST);
         copying = true;
@@ -296,12 +309,34 @@ struct D3D12Renderer::Impl {
       for (std::uint32_t done = 0; done < b.size;) {
         const std::uint32_t n = std::min<std::uint32_t>(b.size - done, kUploadSize / 4);
         const D3D12_GPU_VIRTUAL_ADDRESS src = upload(data + done, n, 16);
-        list_->CopyBufferRegion(shared_.Get(), b.address + done, upload_.Get(), src - upload_->GetGPUVirtualAddress(),
+        list_->CopyBufferRegion(shared_.Get(), b.address + done, ctx().upload.Get(), src - ctx().upload->GetGPUVirtualAddress(),
                                 n);
         done += n;
       }
     }
-    if (copying) barrier(shared_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kSharedState);
+    if (copying) {
+      barrier(shared_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kSharedState);
+      drop_stale(textures_);
+      drop_stale(cubes_);
+    }
+  }
+
+  // Drops the decoded textures whose memory changed.
+  template <class Map>
+  void drop_stale(Map& map) {
+    for (auto it = map.begin(); it != map.end();) {
+      bool stale = false;
+      if (const Tex* t = it->second.get(); t && t->guest_bytes) {
+        const std::uint32_t last = std::min(t->guest_base + t->guest_bytes - 1, kMemorySize - 1) >> 12;
+        for (std::uint32_t p = t->guest_base >> 12; p <= last && !stale; ++p) stale = page_dirty_[p] != 0;
+      }
+      if (stale) {
+        drop(*it->second);
+        it = map.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
 
   void barrier(ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
@@ -367,7 +402,7 @@ struct D3D12Renderer::Impl {
   void drop(Tex& t) {
     if (t.slot >= 0) free_slots_.push_back(std::uint32_t(t.slot));
     t.slot = -1;
-    if (t.res) retired_.push_back(t.res);
+    if (t.res) ctx().retired.push_back(t.res);
     t.res.Reset();
   }
   void drop_subs(std::uint32_t base) {
@@ -405,28 +440,85 @@ struct D3D12Renderer::Impl {
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     HR(device_->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue_)));
-    HR(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator_)));
-    HR(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator_.Get(), nullptr,
+    for (Context& c : contexts_)
+      HR(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&c.allocator)));
+    HR(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, ctx().allocator.Get(), nullptr,
                                   IID_PPV_ARGS(&list_)));
     HR(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)));
     event_ = CreateEventA(nullptr, FALSE, FALSE, nullptr);
   }
 
-  // Runs what is recorded and waits for it; the upload rings start over.
-  void submit() {
+  // Two frames can be under way: the one being recorded and the one the GPU
+  // draws. Each has its own command memory, upload ring, part of the shader-
+  // visible view heap and resources to free once the GPU is done with it.
+  static constexpr std::uint32_t kContexts = 2;
+  struct Context {
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12Resource> upload;
+    std::uint8_t* upload_map = nullptr;
+    std::vector<ComPtr<ID3D12Resource>> retired;
+    UINT64 fence = 0;     // reached when the GPU is done with it
+    bool timed = false;  // its timestamps are written
+  };
+  Context& ctx() { return contexts_[context_]; }
+
+  void wait_for(UINT64 value) {
+    if (fence_->GetCompletedValue() >= value) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    HR(fence_->SetEventOnCompletion(value, event_));
+    WaitForSingleObject(event_, INFINITE);
+    stats_.ms_gpu += ms_since(t0);
+  }
+
+  // Hands what is recorded to the GPU and records on, without waiting.
+  void flush() {
     HR(list_->Close());
     ID3D12CommandList* lists[] = {list_.Get()};
     queue_->ExecuteCommandLists(1, lists);
     HR(queue_->Signal(fence_.Get(), ++fence_value_));
-    if (fence_->GetCompletedValue() < fence_value_) {
-      HR(fence_->SetEventOnCompletion(fence_value_, event_));
-      WaitForSingleObject(event_, INFINITE);
-    }
-    HR(allocator_->Reset());
-    HR(list_->Reset(allocator_.Get(), nullptr));
-    upload_at_ = 0;
-    retired_.clear();
+    ctx().fence = fence_value_;
+    HR(list_->Reset(ctx().allocator.Get(), nullptr));
     bind_heaps_ = true;
+  }
+
+  // Moves on to the other context, once the GPU has finished with it.
+  void next_context() {
+    flush();
+    context_ = (context_ + 1) % kContexts;
+    Context& c = ctx();
+    wait_for(c.fence);
+    if (c.timed) {
+      const D3D12_RANGE range{context_ * 16, context_ * 16 + 16};
+      std::uint8_t* p = nullptr;
+      if (SUCCEEDED(query_data_->Map(0, &range, reinterpret_cast<void**>(&p)))) {
+        std::uint64_t t[2];
+        std::memcpy(t, p + context_ * 16, 16);
+        query_data_->Unmap(0, nullptr);
+        if (t[1] > t[0] && gpu_hz_) stats_.ms_gpu_busy = double(t[1] - t[0]) * 1000.0 / double(gpu_hz_);
+      }
+      c.timed = false;
+    }
+    HR(list_->Close());
+    HR(c.allocator->Reset());
+    HR(list_->Reset(c.allocator.Get(), nullptr));
+    c.retired.clear();
+    upload_at_ = 0;
+  }
+
+  void wait_idle() {
+    flush();
+    wait_for(fence_value_);
+  }
+
+  // Runs what is recorded and waits for it; the upload ring starts over.
+  void submit() {
+    wait_idle();
+    HR(list_->Close());
+    HR(ctx().allocator->Reset());
+    HR(list_->Reset(ctx().allocator.Get(), nullptr));
+    upload_at_ = 0;
+    ctx().retired.clear();
+    vs_const_at_ = ps_const_at_ = state_at_ = 0;  // they were in the ring
   }
 
   ComPtr<ID3D12Resource> buffer(std::uint64_t size, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state) {
@@ -450,10 +542,10 @@ struct D3D12Renderer::Impl {
       submit();
       at = 0;
     }
-    if (data) std::memcpy(upload_map_ + at, data, size);
-    if (where) *where = upload_map_ + at;
+    if (data) std::memcpy(ctx().upload_map + at, data, size);
+    if (where) *where = ctx().upload_map + at;
     upload_at_ = at + size;
-    return upload_->GetGPUVirtualAddress() + at;
+    return ctx().upload->GetGPUVirtualAddress() + at;
   }
 
   void transition(Tex& t, D3D12_RESOURCE_STATES to) {
@@ -485,6 +577,7 @@ struct D3D12Renderer::Impl {
     t.height = h;
     t.format = view_format;
     t.state = D3D12_RESOURCE_STATE_COMMON;
+    t.uid = ++next_uid_;
     HR(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, t.state, clear, IID_PPV_ARGS(&t.res)));
     D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
     sd.Format = view_format;
@@ -550,8 +643,16 @@ struct D3D12Renderer::Impl {
       null_srv_[dim] = cpu_srv(srv_count_++);
       device_->CreateShaderResourceView(nullptr, &sd, null_srv_[dim]);
     }
-    upload_ = buffer(kUploadSize, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-    HR(upload_->Map(0, nullptr, reinterpret_cast<void**>(&upload_map_)));
+    for (Context& c : contexts_) {
+      c.upload = buffer(kUploadSize, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+      HR(c.upload->Map(0, nullptr, reinterpret_cast<void**>(&c.upload_map)));
+    }
+    D3D12_QUERY_HEAP_DESC qh{};
+    qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    qh.Count = kContexts * 2;
+    HR(device_->CreateQueryHeap(&qh, IID_PPV_ARGS(&queries_)));
+    query_data_ = buffer(kContexts * 16, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    if (FAILED(queue_->GetTimestampFrequency(&gpu_hz_))) gpu_hz_ = 0;
     {
       const std::uint32_t grey = 0xFF808080u;
       std::vector<std::uint32_t> px(1, grey);
@@ -714,6 +815,7 @@ struct D3D12Renderer::Impl {
 
   // ---- Resolves ---------------------------------------------------------------------------
   void resolve(const std::vector<std::uint32_t>& r) {
+    slots_dirty_ = ~0u;  // it can replace what a fetch constant's address stands for
     const std::uint32_t ctl = r[RB_COPY_CONTROL];
     const std::uint32_t src = ctl & 7u, command = (ctl >> 20) & 3u;
     const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
@@ -808,9 +910,9 @@ struct D3D12Renderer::Impl {
       std::memcpy(static_cast<std::uint8_t*>(where) + std::size_t(y) * pitch, &px[std::size_t(y) * w], w * 4);
     transition(t, D3D12_RESOURCE_STATE_COPY_DEST);
     D3D12_TEXTURE_COPY_LOCATION s{}, d{};
-    s.pResource = upload_.Get();
+    s.pResource = ctx().upload.Get();
     s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    s.PlacedFootprint.Offset = at - upload_->GetGPUVirtualAddress();
+    s.PlacedFootprint.Offset = at - ctx().upload->GetGPUVirtualAddress();
     s.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch};
     d.pResource = t.res.Get();
     d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -848,8 +950,10 @@ struct D3D12Renderer::Impl {
     }
     const auto px = decode_texture(t, xenos::face_stride(t));
     ++stats_.textures;
-    textures_[key] = std::make_unique<Tex>(upload_rgba8(px, t.width, t.height));
-    return &*textures_[key];
+    auto& made = textures_[key] = std::make_unique<Tex>(upload_rgba8(px, t.width, t.height));
+    made->guest_base = t.base & 0x1FFFFFFFu;
+    made->guest_bytes = xenos::face_stride(t);
+    return &*made;
   }
 
   // A cube map: six faces one after another in memory (+X, -X, +Y, -Y, +Z, -Z),
@@ -880,6 +984,9 @@ struct D3D12Renderer::Impl {
     auto tex = std::make_unique<Tex>();
     tex->width = w;
     tex->height = h;
+    tex->uid = ++next_uid_;
+    tex->guest_base = t.base & 0x1FFFFFFFu;
+    tex->guest_bytes = stride * 6;
     tex->format = DXGI_FORMAT_R8G8B8A8_UNORM;
     tex->state = D3D12_RESOURCE_STATE_COPY_DEST;
     HR(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, tex->state, nullptr, IID_PPV_ARGS(&tex->res)));
@@ -895,9 +1002,9 @@ struct D3D12Renderer::Impl {
       for (std::uint32_t y = 0; y < h; ++y)
         std::memcpy(static_cast<std::uint8_t*>(where) + std::size_t(y) * pitch, &px[std::size_t(y) * w], w * 4);
       D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
-      src.pResource = upload_.Get();
+      src.pResource = ctx().upload.Get();
       src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-      src.PlacedFootprint.Offset = at - upload_->GetGPUVirtualAddress();
+      src.PlacedFootprint.Offset = at - ctx().upload->GetGPUVirtualAddress();
       src.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch};
       dst.pResource = tex->res.Get();
       dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -924,11 +1031,14 @@ struct D3D12Renderer::Impl {
   // A shader-visible table of 128 texture views (1D, 2D, 3D, cube), shared by draws
   // that bind the same 2D textures.
   D3D12_GPU_DESCRIPTOR_HANDLE texture_table(const std::vector<Tex*>& tex2d, const std::vector<Tex*>& cubes) {
-    std::vector<const void*> key(tex2d.begin(), tex2d.end());
-    key.insert(key.end(), cubes.begin(), cubes.end());
+    std::vector<std::uint32_t> key(64);
+    for (std::size_t i = 0; i < 32; ++i) {
+      key[i] = tex2d[i]->uid;
+      key[32 + i] = cubes[i] ? cubes[i]->uid : 0u;
+    }
     auto it = srv_tables_.find(key);
     if (it != srv_tables_.end()) return it->second;
-    if (gpu_srv_count_ + 128 > kGpuSrvs) {
+    if (gpu_srv_count_ + 129 > (context_ + 1) * (kGpuSrvs / kContexts)) {  // one more for present()
       std::fprintf(stderr, "descriptor heap full\n");
       std::exit(1);
     }
@@ -982,9 +1092,10 @@ struct D3D12Renderer::Impl {
   D3D12_GPU_DESCRIPTOR_HANDLE sampler_table(const std::vector<std::uint32_t>& keys) {
     auto it = sampler_tables_.find(keys);
     if (it != sampler_tables_.end()) return it->second;
-    if (gpu_sampler_count_ + 32 > kGpuSamplers) {
-      std::fprintf(stderr, "sampler heap full\n");
-      std::exit(1);
+    if (gpu_sampler_count_ + 32 > kGpuSamplers) {  // tables are kept across frames: start over
+      submit();
+      sampler_tables_.clear();
+      gpu_sampler_count_ = 0;
     }
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = gpu_sampler_heap_->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = gpu_sampler_heap_->GetGPUDescriptorHandleForHeapStart();
@@ -1212,24 +1323,26 @@ struct D3D12Renderer::Impl {
     if (prim != 6 && prim != 3) restart = false;
 
     // Textures (may record copies, so before the draw's own commands).
-    std::vector<Tex*> tex2d(32, &dummy2d_), cubes(32, nullptr);
-    std::vector<std::uint32_t> samp(32);
+    // Only the slots whose fetch constant changed since the last draw are looked up.
+    const std::uint32_t slots = slots_dirty_;
+    slots_dirty_ = 0;
     for (std::uint32_t s = 0; s < 32; ++s) {
+      if (!((slots >> s) & 1u)) continue;
       const std::uint32_t* f = &r[FETCH_CONSTANTS + s * 6];
-      samp[s] = sampler_key(f);
-      if ((f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 1u) tex2d[s] = texture2d(f);
-      if ((f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 3u) cubes[s] = texture_cube(f);
+      samp_[s] = sampler_key(f);
+      tex2d_[s] = (f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 1u ? texture2d(f) : &dummy2d_;
+      cubes_now_[s] = (f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 3u ? texture_cube(f) : nullptr;
     }
-    for (Tex* t : cubes)
+    for (Tex* t : cubes_now_)
       if (t) transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    for (Tex* t : tex2d)
+    for (Tex* t : tex2d_)
       transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    const D3D12_GPU_DESCRIPTOR_HANDLE srv_table = texture_table(tex2d, cubes);
-    const D3D12_GPU_DESCRIPTOR_HANDLE sampler_tab = sampler_table(samp);
+    if (slots) {
+      sampler_now_ = sampler_table(samp_);
+      srv_now_ = texture_table(tex2d_, cubes_now_);
+    }
 
-    // Constants and state.
-    const D3D12_GPU_VIRTUAL_ADDRESS vs_at = upload(&r[ALU_CONSTANTS], 4096, 256);
-    const D3D12_GPU_VIRTUAL_ADDRESS ps_at = upload(&r[ALU_CONSTANTS + 0x400], 4096, 256);
+    // Constants and state, shared with the last draw where they are the same.
     WosState st{};
     std::memcpy(st.fetch, &r[FETCH_CONSTANTS], sizeof st.fetch);
     for (int i = 0; i < 32; ++i) {
@@ -1264,7 +1377,14 @@ struct D3D12Renderer::Impl {
     st.pos_offset[0] = 2.0f * xo / W - 1.0f;
     st.pos_offset[1] = 1.0f - 2.0f * yo / H;
     st.pos_offset[2] = zo;
-    const D3D12_GPU_VIRTUAL_ADDRESS st_at = upload(&st, sizeof st, 256);
+    // A full ring starts over and forgets the shared ones: make room for all first.
+    if (upload_at_ + 2 * 4096 + sizeof st + idx.size() * 4 + 1024 > kUploadSize) submit();
+    if (!vs_const_at_) vs_const_at_ = upload(&r[ALU_CONSTANTS], 4096, 256);
+    if (!ps_const_at_) ps_const_at_ = upload(&r[ALU_CONSTANTS + 0x400], 4096, 256);
+    if (!state_at_ || std::memcmp(&st, &state_now_, sizeof st) != 0) {
+      state_at_ = upload(&st, sizeof st, 256);
+      std::memcpy(&state_now_, &st, sizeof st);
+    }
     void* ib_map = nullptr;
     const D3D12_GPU_VIRTUAL_ADDRESS ib_at = upload(nullptr, idx.size() * 4, 4, &ib_map);
     std::memcpy(ib_map, idx.data(), idx.size() * 4);
@@ -1287,12 +1407,12 @@ struct D3D12Renderer::Impl {
     list_->OMSetRenderTargets(color ? 1 : 0, color ? &color->rtv : nullptr, FALSE, depth ? &depth->dsv : nullptr);
     list_->SetGraphicsRootSignature(root_.Get());
     list_->SetPipelineState(p);
-    list_->SetGraphicsRootConstantBufferView(0, vs_at);
-    list_->SetGraphicsRootConstantBufferView(1, ps_at);
-    list_->SetGraphicsRootConstantBufferView(2, st_at);
+    list_->SetGraphicsRootConstantBufferView(0, vs_const_at_);
+    list_->SetGraphicsRootConstantBufferView(1, ps_const_at_);
+    list_->SetGraphicsRootConstantBufferView(2, state_at_);
     list_->SetGraphicsRootShaderResourceView(3, shared_->GetGPUVirtualAddress());
-    list_->SetGraphicsRootDescriptorTable(4, srv_table);
-    list_->SetGraphicsRootDescriptorTable(5, sampler_tab);
+    list_->SetGraphicsRootDescriptorTable(4, srv_now_);
+    list_->SetGraphicsRootDescriptorTable(5, sampler_now_);
     list_->IASetPrimitiveTopology(topology);
     const D3D12_INDEX_BUFFER_VIEW ibv{ib_at, UINT(idx.size() * 4), DXGI_FORMAT_R32_UINT};
     list_->IASetIndexBuffer(&ibv);
@@ -1392,7 +1512,7 @@ struct D3D12Renderer::Impl {
     const float black[4] = {0, 0, 0, 1};
     list_->ClearRenderTargetView(rtv, black, 0, nullptr);
     // The picture's view goes after this frame's tables in the shader-visible heap.
-    if (gpu_srv_count_ + 1 > kGpuSrvs) return false;
+    if (gpu_srv_count_ + 1 > (context_ + 1) * (kGpuSrvs / kContexts)) return false;
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = gpu_srv_heap_->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = gpu_srv_heap_->GetGPUDescriptorHandleForHeapStart();
     cpu.ptr += SIZE_T(gpu_srv_count_) * srv_size_;
@@ -1415,7 +1535,7 @@ struct D3D12Renderer::Impl {
     list_->RSSetScissorRects(1, &sc);
     list_->DrawInstanced(3, 1, 0, 0);
     if (state != D3D12_RESOURCE_STATE_RENDER_TARGET) barrier(target, D3D12_RESOURCE_STATE_RENDER_TARGET, state);
-    submit();
+    flush();
     return true;
   }
 
@@ -1495,8 +1615,8 @@ struct D3D12Renderer::Impl {
     return px;
   }
 
-  static constexpr std::uint32_t kUploadSize = 512u << 20;  // a city frame never wraps (a wrap waits for the GPU)
-  static constexpr std::uint32_t kCpuSrvs = 65536, kGpuSrvs = 500000, kCpuSamplers = 1024, kGpuSamplers = 2048,
+  static constexpr std::uint32_t kUploadSize = 128u << 20;  // per context; one that fills up waits for the GPU
+  static constexpr std::uint32_t kCpuSrvs = 65536, kGpuSrvs = 1000000, kCpuSamplers = 1024, kGpuSamplers = 2048,
                                  kRtvs = 256;
   static constexpr D3D12_RESOURCE_STATES kSharedState = D3D12_RESOURCE_STATES(
       int(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) | int(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
@@ -1508,7 +1628,11 @@ struct D3D12Renderer::Impl {
   std::uint32_t frame_no_ = 0;
   ComPtr<ID3D12Device> device_;
   ComPtr<ID3D12CommandQueue> queue_;
-  ComPtr<ID3D12CommandAllocator> allocator_;
+  Context contexts_[kContexts];
+  std::uint32_t context_ = 0;
+  ComPtr<ID3D12QueryHeap> queries_;
+  ComPtr<ID3D12Resource> query_data_;
+  UINT64 gpu_hz_ = 0;
   ComPtr<ID3D12GraphicsCommandList> list_;
   ComPtr<ID3D12Fence> fence_;
   UINT64 fence_value_ = 0;
@@ -1520,10 +1644,8 @@ struct D3D12Renderer::Impl {
   std::uint32_t srv_count_ = 0, gpu_srv_count_ = 0, gpu_sampler_count_ = 0, rtv_count_ = 0, dsv_count_ = 0;
   std::vector<std::uint32_t> free_slots_;
   D3D12_CPU_DESCRIPTOR_HANDLE null_srv_[3]{};
-  ComPtr<ID3D12Resource> upload_, shared_;
-  std::uint8_t* upload_map_ = nullptr;
+  ComPtr<ID3D12Resource> shared_;
   std::uint64_t upload_at_ = 0;
-  std::vector<ComPtr<ID3D12Resource>> retired_;
   bool bind_heaps_ = true;
   Tex dummy2d_;
   std::vector<std::uint8_t> rect_gs_;
@@ -1533,7 +1655,7 @@ struct D3D12Renderer::Impl {
   std::map<PipelineKey, ComPtr<ID3D12PipelineState>> pipelines_;
   std::map<std::uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE> samplers_;
   std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> sampler_tables_;
-  std::map<std::vector<const void*>, D3D12_GPU_DESCRIPTOR_HANDLE> srv_tables_;
+  std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> srv_tables_;
   std::map<TargetKey, std::uint32_t> planned_;
   std::map<TargetKey, Tex> targets_;
   std::map<std::uint32_t, Tex> resolved_;
@@ -1545,7 +1667,16 @@ struct D3D12Renderer::Impl {
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::unique_ptr<Tex>> cubes_;
   std::map<std::uint32_t, const Block*> mem_index_;
   std::vector<std::uint32_t> index_words_;  // build_indices scratch
-  std::map<std::uint32_t, std::uint64_t> block_hash_;
+  std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> block_hash_;
+  std::vector<std::uint8_t> page_dirty_;  // pages of guest memory this frame changed
+  std::uint32_t next_uid_ = 0;
+  // What the last draw bound, for the next one to share.
+  std::uint32_t slots_dirty_ = ~0u;  // fetch constant slots to look up again
+  std::vector<Tex*> tex2d_ = std::vector<Tex*>(32), cubes_now_ = std::vector<Tex*>(32);
+  std::vector<std::uint32_t> samp_ = std::vector<std::uint32_t>(32);
+  D3D12_GPU_DESCRIPTOR_HANDLE srv_now_{}, sampler_now_{};
+  D3D12_GPU_VIRTUAL_ADDRESS vs_const_at_ = 0, ps_const_at_ = 0, state_at_ = 0;  // 0: upload again
+  WosState state_now_{};
   std::uint32_t last_resolve_ = 0;
   Stats stats_;
   ComPtr<ID3D12RootSignature> present_root_;
@@ -1614,6 +1745,7 @@ void D3D12Renderer::frame(const Capture& cap, int passes, std::size_t stop, cons
   impl_->frame(cap, passes, stop, live_memory);
 }
 const FrameStats& D3D12Renderer::stats() const { return impl_->stats_; }
+void D3D12Renderer::wait_idle() { impl_->wait_idle(); }
 
 bool D3D12Renderer::picture(std::uint32_t& address, std::uint32_t& width, std::uint32_t& height) const {
   auto it = impl_->resolved_.find(impl_->last_resolve_);
