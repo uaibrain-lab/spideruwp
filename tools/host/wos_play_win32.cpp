@@ -250,6 +250,7 @@ int main(int argc, char** argv) {
   // Reports go out as they are written (a log redirected to a file keeps them
   // even when the game is closed with Ctrl+C or the window).
   setvbuf(stderr, nullptr, _IONBF, 0);
+  std::fprintf(stderr, "[play] %u processor threads\n", std::thread::hardware_concurrency());
   RenderOptions o;
   const char* cache = std::getenv("WOS_SHADER_CACHE");
   o.shader_dir = cache ? cache : exe_dir() + "\\shader-cache";

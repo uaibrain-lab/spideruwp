@@ -263,6 +263,10 @@ WOS_IMPORT(_vsnprintf) {
 std::uint64_t wos_timebase() {
   static const auto start = std::chrono::steady_clock::now();
   const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start);
+  // WOS_TIMEBASE_SCALE=x runs the time base x times faster (test only: before
+  // 21/12 mftb read the host TSC, about 60 times too fast).
+  static const double scale = std::getenv("WOS_TIMEBASE_SCALE") ? std::atof(std::getenv("WOS_TIMEBASE_SCALE")) : 1.0;
+  if (scale != 1.0 && scale > 0) return static_cast<std::uint64_t>(double(ns.count()) / 20.0 * scale);
   return static_cast<std::uint64_t>(ns.count()) / 20u;  // 50 MHz
 }
 

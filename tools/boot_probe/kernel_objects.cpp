@@ -634,7 +634,12 @@ WOS_IMPORT(NtClearEvent) {
 WOS_IMPORT(NtPulseEvent) {
   std::lock_guard<std::mutex> lock(g_k);
   const std::uint32_t obj = object_of(ctx.r3.u32);
-  if (obj) {
+  // WOS_PULSE_OLD=1: the pre-21/12 behaviour (set, then reset at once), test only.
+  static const bool old = std::getenv("WOS_PULSE_OLD") != nullptr;
+  if (obj && old) {
+    set_event_obj(obj);
+    set_signal_state(obj, 0);
+  } else if (obj) {
     auto& x = g_extra[obj];
     ++x.pulses;
     set_signal_state(obj, 0);
