@@ -503,9 +503,23 @@ WOS_IMPORT(NtCreateEvent) {
 namespace {
 constexpr std::uint32_t kXnSysUi = 0x00000009u, kXnSysSigninChanged = 0x0000000Au;
 std::map<std::uint32_t, std::deque<std::pair<std::uint32_t, std::uint32_t>>> g_listeners;  // obj -> queue
+std::map<std::uint32_t, std::uint64_t> g_listener_areas;  // obj -> XNOTIFY area mask it asked for
+
+// A notification id carries its area in bits 25..30 (XNID). A listener only
+// gets the areas it asked for: the sound system's listener asks for the music
+// player area alone and pops only its own ids, so a sign-in notification left
+// in its queue kept its event signaled, and the thread that also drains the
+// sound command queue spun on it forever (the level load after New Game hung
+// with the main thread waiting for room in that queue).
+bool listener_wants(std::uint32_t obj, std::uint32_t id) {
+  const auto it = g_listener_areas.find(obj);
+  const std::uint64_t areas = it == g_listener_areas.end() ? ~0ull : it->second;
+  return (areas >> ((id >> 25) & 0x3Fu)) & 1u;
+}
 
 void post_notification_locked(std::uint32_t id, std::uint32_t param) {
   for (auto& [obj, q] : g_listeners) {
+    if (!listener_wants(obj, id)) continue;
     q.emplace_back(id, param);
     set_signal_state(obj, 1);
   }
@@ -521,6 +535,7 @@ void wos_kernel_post_notification(std::uint32_t id, std::uint32_t param) {
 // HANDLE XamNotifyCreateListener(u64 areas, u32 version)
 WOS_IMPORT(XamNotifyCreateListener) {
   wos_kernel_trace("XamNotifyCreateListener");
+  const std::uint64_t areas = ctx.r3.u64;
   const std::uint32_t slot = guest_alloc(4u, 4u);
   if (create_handle(slot, kNotificationEvent, 0x10, 0) != kStatusSuccess) {
     ctx.r3.u64 = 0;
@@ -529,9 +544,12 @@ WOS_IMPORT(XamNotifyCreateListener) {
   const std::uint32_t h = rd32(base, slot);
   std::lock_guard<std::mutex> lock(g_k);
   const std::uint32_t obj = object_of(h);
+  g_listener_areas[obj] = areas;
   auto& q = g_listeners[obj];
-  q.emplace_back(kXnSysSigninChanged, 1u);  // user 0 signed in
-  set_signal_state(obj, 1);
+  if (listener_wants(obj, kXnSysSigninChanged)) {
+    q.emplace_back(kXnSysSigninChanged, 1u);  // user 0 signed in
+    set_signal_state(obj, 1);
+  }
   ctx.r3.u64 = h;
 }
 

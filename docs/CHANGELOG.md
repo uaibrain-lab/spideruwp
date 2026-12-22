@@ -878,3 +878,10 @@
   volta), `WOS_PEEK`/`WOS_PEEK_TABLE`, `WOS_XMA_WATCH`, `WOS_SINK_TEST=2` (consumidor lento).
 - Próxima parada no Linux: o jogo pede `L08X1.XEPACK` e `Act1_Prelude_Intro.XEPACK`, que não estão na
   cópia de teste, e espera por eles.
+- Segunda parada no carregamento (tela "Loading" com dica, no PC do usuário e aqui): o ouvinte de
+  notificações do sistema de som pede só a área do music player e só tira as notificações dessa área.
+  O probe entregava a ele também as de sign-in (área do sistema), que ficavam na fila e deixavam o evento
+  sempre sinalizado; a thread que também esvazia a fila de comandos de som girava nele para sempre, a
+  fila enchia e a linha principal esperava vaga. Agora cada ouvinte recebe só as áreas que pediu
+  (bits 25..30 do id). Aqui o carregamento segue sem travar por 200 s, esperando só pacotes que faltam
+  na cópia de teste.
