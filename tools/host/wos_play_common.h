@@ -146,6 +146,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   // Where the time went over the last report window (ms, summed).
   double w_parse = 0, w_upload = 0, w_tex = 0, w_draws = 0, w_gpu = 0, w_present = 0;
   unsigned w_decoded = 0;
+  double w_block_mb = 0;
   while (frames.take(bytes)) {
     frames.set_phase(1);
     auto t0 = std::chrono::steady_clock::now();
@@ -165,6 +166,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
         w_draws += fs.ms_draws;
         w_gpu += fs.ms_gpu;
         w_decoded += fs.decoded;
+        w_block_mb += double(fs.block_bytes) / (1024.0 * 1024.0);
       }
       frames.set_phase(3);
       t0 = std::chrono::steady_clock::now();
@@ -203,13 +205,14 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       if (since_drawn) {
         const double n = since_drawn;
         std::fprintf(stderr,
-                     "[play] ms per frame: read %.1f, memory %.1f, textures %.1f (%.1f decoded), draws %.1f, gpu %.1f, "
-                     "show %.1f; memory in use %u MB\n",
-                     w_parse / n, w_upload / n, w_tex / n, w_decoded / n, w_draws / n, w_gpu / n, w_present / n,
-                     wos_play_memory_mb());
+                     "[play] ms per frame: read %.1f, memory %.1f (%.1f MB changed), textures %.1f (%.1f decoded), "
+                     "draws %.1f, gpu %.1f, show %.1f; memory in use %u MB\n",
+                     w_parse / n, w_upload / n, w_block_mb / n, w_tex / n, w_decoded / n, w_draws / n, w_gpu / n,
+                     w_present / n, wos_play_memory_mb());
       }
       w_parse = w_upload = w_tex = w_draws = w_gpu = w_present = 0;
       w_decoded = 0;
+      w_block_mb = 0;
       since = std::chrono::steady_clock::now();
       since_drawn = 0;
     }

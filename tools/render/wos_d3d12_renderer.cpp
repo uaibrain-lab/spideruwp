@@ -135,10 +135,19 @@ struct Tex {
   int slot = -1;  // index of srv in the CPU heap
 };
 
+// Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64): a
+// byte-at-a-time hash of every changed block cost tens of ms per city frame.
 std::uint64_t fnv1a(const std::uint8_t* p, std::size_t n) {
-  std::uint64_t h = 1469598103934665603ull;
-  for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
-  return h;
+  std::uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
+  std::size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    std::uint64_t w;
+    std::memcpy(&w, p + i, 8);
+    h = (h ^ (w * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
+    h ^= h >> 29;
+  }
+  for (; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ull;
+  return h ^ (h >> 32);
 }
 
 const char* kPresentHlsl = R"(
@@ -1539,9 +1548,20 @@ std::vector<std::uint8_t> ShaderDirectory::rectlist_gs() { return read_file(dir_
 bool ShaderCache::get(bool pixel, std::uint32_t, const CapShader* shader, std::uint32_t interp, std::string& key,
                       std::vector<std::uint8_t>& dxil) {
   if (!shader || shader->code.empty()) return false;
+  // Remembered per microcode: hashing it with SHA-1 and reading the file again
+  // for every shader of every frame cost hundreds of ms per city frame.
+  const std::uint64_t memo_key = fnv1a(shader->code.data(), shader->code.size()) ^
+                                 (std::uint64_t(interp) << 1) ^ (pixel ? 1ull : 0ull);
+  auto m = memo_.find(memo_key);
+  if (m != memo_.end() && m->second.code == shader->code) {
+    key = m->second.key;
+    dxil = m->second.dxil;
+    return !dxil.empty();
+  }
   const char* kind = pixel ? "ps" : "vs";
   key = std::string(kind) + "_" + wos_sha1::shader_key(kind, interp, shader->code.data(), shader->code.size());
   dxil = read_file(root_ + "/" + key + ".dxil");
+  memo_[memo_key] = Memo{shader->code, key, dxil};
   if (!dxil.empty()) return true;
   std::error_code ec;
   if (std::filesystem::exists(root_ + "/" + key + ".failed", ec)) return false;

@@ -891,3 +891,10 @@
 - `wos_play` mede onde vai o tempo de cada quadro (leitura, memória, texturas decodificadas na CPU,
   draws, espera da GPU, apresentação) e a memória em uso, e o registro ganha uma linha para qualquer
   exceção não tratada e para `std::terminate`.
+- Registro do pacote 22e: 0 draws sem shader; o tempo de cada quadro da cidade vai para gravar os draws
+  (0,1 a 3,6 s) e copiar memória (~150 ms). Causa principal nos draws: o cache de shaders calculava o
+  SHA-1 do microcódigo e lia o arquivo `.dxil` do disco para cada shader de cada quadro. Agora lembra
+  por microcódigo. O hash dos blocos de memória passou a ler 8 bytes por vez. O registro mostra também
+  quantos MB de memória mudaram por quadro.
+- O fechamento foi uma chamada indireta do sistema de som (0x82A1C2E0) para um objeto cuja tabela de
+  métodos aponta para 0xB5B28FE8, que não é código; ainda sem reprodução aqui.

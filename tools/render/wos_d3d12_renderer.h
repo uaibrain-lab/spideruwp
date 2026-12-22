@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace wos_render {
@@ -69,6 +70,12 @@ class ShaderCache : public ShaderSource {
  private:
   std::string root_;
   unsigned pending_ = 0;
+  struct Memo {
+    std::vector<std::uint8_t> code;  // the microcode, to rule out hash collisions
+    std::string key;
+    std::vector<std::uint8_t> dxil;  // empty: not translated yet
+  };
+  std::unordered_map<std::uint64_t, Memo> memo_;
 };
 
 struct FrameStats {
