@@ -87,20 +87,7 @@ bool read_pad(WosPad& pad) {
     any = true;
   }
   if (GetForegroundWindow() == g_window) {
-    auto key = [](int vk) { return g_keys[vk & 255].load(); };
-    struct { int vk; std::uint16_t bit; } map[] = {
-        {VK_UP, 0x0001}, {VK_DOWN, 0x0002}, {VK_LEFT, 0x0004}, {VK_RIGHT, 0x0008}, {VK_RETURN, 0x0010},
-        {VK_BACK, 0x0020}, {'1', 0x0100}, {'3', 0x0200}, {'Z', 0x1000}, {'X', 0x2000}, {'C', 0x4000},
-        {'V', 0x8000}};
-    for (const auto& m : map)
-      if (key(m.vk)) pad.buttons |= m.bit;
-    auto axis = [&](int neg, int pos) -> std::int16_t { return std::int16_t((key(pos) ? 32767 : 0) - (key(neg) ? 32767 : 0)); };
-    if (key('A') || key('D')) pad.lx = axis('A', 'D');
-    if (key('S') || key('W')) pad.ly = axis('S', 'W');
-    if (key('J') || key('L')) pad.rx = axis('J', 'L');
-    if (key('K') || key('I')) pad.ry = axis('K', 'I');
-    if (key('Q')) pad.left_trigger = 255;
-    if (key('E')) pad.right_trigger = 255;
+    keys_to_pad(g_keys, pad);
     any = true;
   }
   return any;

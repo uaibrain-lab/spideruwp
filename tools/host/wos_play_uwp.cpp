@@ -4,12 +4,15 @@
 // so clang-cl can build it together with the recompiled code).
 //
 // The game's files are read from the app's LocalState\game folder (where the
-// Xbox Device Portal's file explorer puts files for a dev-mode app): default.xex
-// and the disc files beside it. Translated shaders come from LocalState\shader-cache
+// Xbox Device Portal's file explorer puts files for a dev-mode app), or else from
+// the game folder of the package itself (tools/host/package_uwp.ps1): default.xex
+// and the disc files beside it. Translated shaders come from LocalState\shader-cache,
+// where those of the package are copied first
 // (new ones are left in its pending folder, for wos_live.py --pending on the PC).
-// The probe's reports go to LocalState\wos_play_log.txt.
+// The probe's reports go to LocalState\wos_play_log.txt; LocalState\settings.txt
+// may hold its settings (NAME=value lines).
 //
-// Controller: Windows.Gaming.Input (the first gamepad).
+// Controller: Windows.Gaming.Input (the first gamepad), and the keyboard (keys_to_pad).
 //
 // Without the game (WOS_PLAY_NO_GAME, compiled in CI): LocalState\test.wcap is
 // fed through the same path 300 times.
@@ -17,15 +20,20 @@
 
 #include <winrt/Windows.ApplicationModel.Activation.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
+#include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Gaming.Input.h>
 #include <winrt/Windows.Graphics.Display.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 using namespace winrt::Windows::ApplicationModel::Core;
 using namespace winrt::Windows::ApplicationModel::Activation;
@@ -42,17 +50,48 @@ namespace {
 FrameQueue g_frames;
 std::atomic<UINT> g_width{1920}, g_height{1080};
 winrt::agile_ref<CoreWindow> g_core_window;
+std::atomic<bool> g_keys[256];
 
 std::string local_folder() {
   return winrt::to_string(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path());
+}
+
+std::string package_folder() {
+  return winrt::to_string(winrt::Windows::ApplicationModel::Package::Current().InstalledLocation().Path());
+}
+
+// NAME=value lines: the environment variables of the PC build, for an app
+// that cannot be given any.
+void read_settings(const std::string& path) {
+  std::ifstream in(path);
+  for (std::string line; std::getline(in, line);) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    const std::size_t eq = line.find('=');
+    if (eq == std::string::npos || eq == 0 || line[0] == '#') continue;
+    _putenv_s(line.substr(0, eq).c_str(), line.substr(eq + 1).c_str());
+    std::fprintf(stderr, "[uwp] %s\n", line.c_str());
+  }
+}
+
+// The package's shaders into LocalState, which the app can write to.
+void copy_shaders(const std::string& from, const std::string& to) {
+  std::error_code ec;
+  std::filesystem::create_directories(to, ec);
+  for (const auto& e : std::filesystem::directory_iterator(from, ec)) {
+    std::error_code each;
+    if (e.is_regular_file(each))
+      std::filesystem::copy_file(e.path(), std::filesystem::path(to) / e.path().filename(),
+                                 std::filesystem::copy_options::update_existing, each);
+  }
 }
 
 #if !defined(WOS_PLAY_NO_GAME)
 // GamepadButtons to XINPUT_GAMEPAD button bits.
 bool read_pad(WosPad& pad) {
   pad = WosPad{};
+  keys_to_pad(g_keys, pad);
   const auto pads = Gamepad::Gamepads();
-  if (pads.Size() == 0) return false;
+  if (pads.Size() == 0) return true;  // the keyboard counts as a controller
   const GamepadReading r = pads.GetAt(0).GetCurrentReading();
   const auto b = static_cast<unsigned>(r.Buttons);
   const struct { GamepadButtons from; std::uint16_t to; } map[] = {
@@ -67,12 +106,12 @@ bool read_pad(WosPad& pad) {
     if (b & static_cast<unsigned>(m.from)) pad.buttons |= m.to;
   auto trigger = [](double v) { return std::uint8_t(std::lround(std::clamp(v, 0.0, 1.0) * 255.0)); };
   auto axis = [](double v) { return std::int16_t(std::lround(std::clamp(v, -1.0, 1.0) * 32767.0)); };
-  pad.left_trigger = trigger(r.LeftTrigger);
-  pad.right_trigger = trigger(r.RightTrigger);
-  pad.lx = axis(r.LeftThumbstickX);
-  pad.ly = axis(r.LeftThumbstickY);
-  pad.rx = axis(r.RightThumbstickX);
-  pad.ry = axis(r.RightThumbstickY);
+  if (!pad.left_trigger) pad.left_trigger = trigger(r.LeftTrigger);
+  if (!pad.right_trigger) pad.right_trigger = trigger(r.RightTrigger);
+  if (!pad.lx) pad.lx = axis(r.LeftThumbstickX);
+  if (!pad.ly) pad.ly = axis(r.LeftThumbstickY);
+  if (!pad.rx) pad.rx = axis(r.RightThumbstickX);
+  if (!pad.ry) pad.ry = axis(r.RightThumbstickY);
   return true;
 }
 #endif
@@ -119,16 +158,49 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
   void SetWindow(const CoreWindow& window) {
     g_core_window = window;
     window.Closed([this](const auto&, const auto&) { closed_ = true; });
+    window.KeyDown([](const auto&, const KeyEventArgs& args) { g_keys[int(args.VirtualKey()) & 255] = true; });
+    window.KeyUp([](const auto&, const KeyEventArgs& args) { g_keys[int(args.VirtualKey()) & 255] = false; });
+    window.Activated([](const auto&, const WindowActivatedEventArgs& args) {
+      if (args.WindowActivationState() == CoreWindowActivationState::Deactivated)
+        for (auto& k : g_keys) k = false;
+    });
     window.SizeChanged([](const auto&, const WindowSizeChangedEventArgs& args) {
       set_size(args.Size().Width, args.Size().Height);
     });
     set_size(window.Bounds().Width, window.Bounds().Height);
+    // Xbox: B is the game's, not "back" (which leaves the app), and the picture
+    // takes the whole screen, not the part a TV is sure to show.
+    SystemNavigationManager::GetForCurrentView().BackRequested(
+        [](const auto&, const BackRequestedEventArgs& args) { args.Handled(true); });
+    using namespace winrt::Windows::UI::ViewManagement;
+    ApplicationView::GetForCurrentView().SetDesiredBoundsMode(ApplicationViewBoundsMode::UseCoreWindow);
   }
   void Load(const winrt::hstring&) {}
   void Uninitialize() {}
 
   void Run() {
     const std::string local = local_folder();
+    // Not freopen_s: it opens the file for this process alone.
+    if (!std::freopen((local + "\\wos_play_log.txt").c_str(), "w", stderr)) return;
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    {
+      using winrt::Windows::System::MemoryManager;
+      std::fprintf(stderr, "[uwp] memory limit %llu MB, in use %llu MB\n",
+                   (unsigned long long)(MemoryManager::AppMemoryUsageLimit() >> 20),
+                   (unsigned long long)(MemoryManager::AppMemoryUsage() >> 20));
+    }
+    std::thread([] {
+      using winrt::Windows::System::MemoryManager;
+      for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(15));
+        std::fprintf(stderr, "[uwp] memory in use %llu of %llu MB\n",
+                     (unsigned long long)(MemoryManager::AppMemoryUsage() >> 20),
+                     (unsigned long long)(MemoryManager::AppMemoryUsageLimit() >> 20));
+      }
+    }).detach();
+    read_settings(local + "\\settings.txt");
+    const std::string package = package_folder();
+    copy_shaders(package + "\\shader-cache", local + "\\shader-cache");
     RenderOptions o;
     o.shader_dir = local + "\\shader-cache";
     std::thread([o] {
@@ -148,10 +220,11 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
     }).detach();
 #else
     // The probe reads its settings from the environment and reports on stderr.
-    const std::string game = local + "\\game";
+    std::error_code ec;
+    std::string game = local + "\\game";
+    if (!std::filesystem::exists(game + "\\default.xex", ec)) game = package + "\\game";
+    std::fprintf(stderr, "[uwp] game in %s\n", game.c_str());
     _putenv_s("WOS_GAME_DIR", game.c_str());
-    std::FILE* log = nullptr;
-    freopen_s(&log, (local + "\\wos_play_log.txt").c_str(), "w", stderr);
     WosFrameSink sink;
     sink.want = [] { return g_frames.want(); };
     sink.frame = [](std::vector<std::uint8_t>&& f) { g_frames.put(std::move(f)); };

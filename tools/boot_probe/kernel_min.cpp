@@ -389,6 +389,36 @@ std::uint16_t buttons_now() {
     if (t >= p.at && t < p.at + 0.5) mask |= p.mask;
   return mask;
 }
+// WOS_PAD_FILE=path: a program on the same machine plays by rewriting this
+// file: "buttons(hex) lt rt lx ly rx ry", triggers 0..255, axes -32767..32767.
+// Read at most every 15 ms; while it cannot be read the last state holds.
+void pad_from_file(WosPad& pad) {
+  static const char* path = std::getenv("WOS_PAD_FILE");
+  if (!path) return;
+  static std::mutex m;
+  static WosPad held;
+  static std::chrono::steady_clock::time_point next;
+  std::lock_guard<std::mutex> lock(m);
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= next) {
+    next = now + std::chrono::milliseconds(15);
+    if (std::FILE* f = std::fopen(path, "rb")) {
+      unsigned b = 0;
+      int v[6] = {};
+      if (std::fscanf(f, "%x %d %d %d %d %d %d", &b, v, v + 1, v + 2, v + 3, v + 4, v + 5) == 7) {
+        held.buttons = std::uint16_t(b);
+        held.left_trigger = std::uint8_t(v[0]);
+        held.right_trigger = std::uint8_t(v[1]);
+        held.lx = std::int16_t(v[2]);
+        held.ly = std::int16_t(v[3]);
+        held.rx = std::int16_t(v[4]);
+        held.ry = std::int16_t(v[5]);
+      }
+      std::fclose(f);
+    }
+  }
+  if (held.buttons || held.left_trigger || held.right_trigger || held.lx || held.ly || held.rx || held.ry) pad = held;
+}
 std::atomic<std::uint32_t> g_input_packet{0};
 std::mutex g_input_lock;
 std::function<bool(WosPad&)> g_input_source;
@@ -412,6 +442,7 @@ WOS_IMPORT(XamInputGetState) {
       std::lock_guard<std::mutex> lock(g_input_lock);
       if (g_input_source && !g_input_source(pad)) pad = WosPad{};
     }
+    pad_from_file(pad);
     pad.buttons |= buttons_now();
     const std::uint16_t b = pad.buttons;
     // XINPUT_STATE, big-endian: packet number, buttons, triggers, four stick axes.
