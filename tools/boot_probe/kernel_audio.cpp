@@ -6,6 +6,7 @@
 // thread never drains its message queue and the loading screen never ends.
 // Samples are accepted and dropped. Written from public descriptions of the
 // Xbox 360 audio interface; no Microsoft or game code.
+#include "wos_sleep.h"
 #include "kernel_common.h"
 
 #include <atomic>
@@ -40,7 +41,7 @@ void audio_thread() {
   auto next = std::chrono::steady_clock::now();
   for (;;) {
     next += std::chrono::microseconds(5333);
-    std::this_thread::sleep_until(next);
+    wos_sleep_until(next);
     std::vector<Client> clients;
     {
       std::lock_guard<std::mutex> lock(g_m);

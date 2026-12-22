@@ -21,12 +21,7 @@
 #include <thread>
 #include <vector>
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
+#include "wos_sleep.h"
 
 using namespace wos_kernel;
 
@@ -486,17 +481,8 @@ void idle_yield() {
   thread_local unsigned streak = 0;
   const auto now = clock::now();
   streak = now - last < std::chrono::microseconds(3) ? streak + 1 : 0;
-#if defined(_WIN32)
-  thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* high resolution */, TIMER_ALL_ACCESS);
-  if (streak > 100 && timer) {
-    LARGE_INTEGER due;
-    due.QuadPart = -1000;  // 0.1 ms (Windows rounds it up to about 0.5)
-    if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, 5);
-    last = clock::now();
-    return;
-  }
-#endif
-  std::this_thread::yield();
+  if (streak > 100) wos_sleep(std::chrono::microseconds(100));  // (Windows makes it about 0.5 ms)
+  else std::this_thread::yield();
   last = clock::now();
 }
 WOS_IMPORT(KeDelayExecutionThread) {
@@ -508,7 +494,7 @@ WOS_IMPORT(KeDelayExecutionThread) {
   }
   const auto t = static_cast<std::int64_t>(rd64(base, ctx.r5.u32));
   const std::int64_t rel = t < 0 ? -t : 0;
-  if (rel) std::this_thread::sleep_for(std::chrono::nanoseconds(rel * 100));
+  if (rel) wos_sleep(std::chrono::nanoseconds(rel * 100));
   else idle_yield();
   ctx.r3.u64 = kStatusSuccess;
 }

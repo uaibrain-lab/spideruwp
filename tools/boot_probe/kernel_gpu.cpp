@@ -13,6 +13,7 @@
 // - Video mode imports report 1280x720, 60 Hz, widescreen, HD.
 // Written from public descriptions of the Xbox 360 GPU interface; no
 // Microsoft or game code.
+#include "wos_sleep.h"
 #include "kernel_common.h"
 #include "wos_mmio.h"
 
@@ -65,7 +66,7 @@ void vsync_thread() {
   const auto period = std::chrono::microseconds(static_cast<long long>(1e6 / hz));
   for (;;) {
     next += period;
-    std::this_thread::sleep_until(next);
+    wos_sleep_until(next);
     const std::uint32_t cb = g_callback.load();
     if (!cb) continue;
     PPCFunc* fn = PPC_LOOKUP_FUNC(g_base, cb);

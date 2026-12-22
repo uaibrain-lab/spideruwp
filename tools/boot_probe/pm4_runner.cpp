@@ -2,6 +2,7 @@
 // GPU thread for the boot probe: runs the PM4 interpreter (pm4.h) over the
 // game's ring buffer whenever CP_RB_WPTR is written, then writes the read
 // pointer back where the game asked (VdEnableRingBufferRPtrWriteBack).
+#include "wos_sleep.h"
 #include "kernel_common.h"
 #include "pm4.h"
 #include "wcap.h"
@@ -627,7 +628,7 @@ void gpu_thread() {
       return true;
     }
     if (clock::now() - began > std::chrono::seconds(2)) return false;
-    std::this_thread::sleep_for(std::chrono::microseconds(100));
+    wos_sleep(std::chrono::microseconds(100));
     return true;
   };
   // WOS_PEEK="addr:bytes,..." prints those guest bytes (big-endian words) every

@@ -821,6 +821,11 @@ struct D3D12Renderer::Impl {
 
   void plan_bands(const std::vector<BandDraw>& draws, const std::vector<BandEnd>& ends) {
     bands_.assign(draws.size(), Band{});
+    if (diag_ == 6 && frame_no_ % 20 == 0) {  // the colour resolves, to see why bands do not merge
+      for (const BandEnd& e : ends)
+        std::fprintf(stderr, "[bands] frame %u draw %zu of %zu: surface %08X size %08X x %u-%u y %u-%u\n", frame_no_, e.at,
+                     draws.size(), e.surface, e.size, e.x0, e.x1, e.y0, e.y1);
+    }
     for (std::size_t first = 0; first < ends.size();) {
       std::size_t last = first;
       const BandEnd& f = ends[first];
@@ -829,10 +834,24 @@ struct D3D12Renderer::Impl {
         if (b.surface != a.surface || b.size != a.size || b.x0 != a.x0 || b.x1 != a.x1 || b.y0 != a.y1 || b.y1 <= b.y0)
           break;
         const std::size_t n = b.at - a.at;  // draws of band b, with its resolve
-        if (n > f.at + 1 || (first && n > f.at - ends[first - 1].at)) break;
+        if (n > f.at + 1 || (first && n > f.at - ends[first - 1].at)) {
+          if (gpu_prof_ || diag_ == 6) std::fprintf(stderr, "[bands] %zu draws in a band, more than the first's\n", n);
+          break;
+        }
         bool same = true;
-        for (std::size_t i = 0; i < n && same; ++i) same = draws[b.at - i].same(draws[f.at - i]);
-        if (!same) break;
+        std::size_t i = 0;
+        for (; i < n && same; ++i) same = draws[b.at - i].same(draws[f.at - i]);
+        if (!same) {
+          if (gpu_prof_ || diag_ == 6) {
+            const BandDraw &p = draws[b.at - (i - 1)], &q = draws[f.at - (i - 1)];
+            std::fprintf(stderr, "[bands] draw %zu of %zu from the end differs: %08X/%08X ib %08X/%08X %08X/%08X vs %u/%u ps %u/%u "
+                         "mode %u/%u surf %08X/%08X col %08X/%08X z %08X/%08X vp %08X/%08X %08X/%08X\n", i - 1, n,
+                         p.initiator, q.initiator, p.index_base, q.index_base, p.index_size, q.index_size, p.vs, q.vs, p.ps, q.ps,
+                         p.mode, q.mode, p.surface, q.surface, p.color, q.color, p.depth, q.depth, p.yscale, q.yscale, p.yoffset,
+                         q.yoffset);
+          }
+          break;
+        }
         ++last;
       }
       if (last > first) {
