@@ -39,12 +39,15 @@ target_compile_options(wos_ppc PUBLIC -march=x86-64-v3 -Wno-unused-label -Wno-un
 # Route XenonRecomp's MMIO loads/stores to the probe's GPU register model.
 target_compile_options(wos_ppc PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/wos_mmio.h")
 
-add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
+add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xma.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
                "${WOS_IMPORT_STUBS}")
 find_package(Threads REQUIRED)
 target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads ${CMAKE_DL_LIBS})
 # Export symbols so the fault handler can name the recompiled function.
 set_target_properties(wos_boot_probe PROPERTIES ENABLE_EXPORTS ON)
+
+# The XMA decoder (tools/audio/build_xma_codec.sh). Without it the game is mute.
+set(WOS_XMA_LIBRARY "" CACHE FILEPATH "libwos_xma.a from tools/audio/build_xma_codec.sh")
 
 # wos_play: the game in a window on Windows (tools/host/wos_play_win32.cpp),
 # or in the Xbox/UWP app's CoreWindow (tools/host/wos_play_uwp.cpp) when
@@ -52,7 +55,7 @@ set_target_properties(wos_boot_probe PROPERTIES ENABLE_EXPORTS ON)
 # Direct3D 12 renderer. A console program that opens a window, so the probe's
 # reports stay on the console (UWP: LocalState/wos_play_log.txt).
 set(WOS_PLAY_SOURCES boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp kernel_objects.cpp
-    kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
+    kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xma.cpp kernel_xam.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
     ../render/wos_d3d12_renderer.cpp "${WOS_IMPORT_STUBS}")
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
   add_executable(wos_play_uwp WIN32 ${WOS_PLAY_SOURCES} ../host/wos_play_uwp.cpp)
@@ -75,3 +78,12 @@ elseif(WIN32)
     target_link_libraries(wos_play_uwp PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi windowsapp)
   endif()
 endif()
+foreach(host wos_boot_probe wos_play wos_play_uwp)
+  if(TARGET ${host} AND WOS_XMA_LIBRARY)
+    target_compile_definitions(${host} PRIVATE WOS_XMA)
+    target_link_libraries(${host} PRIVATE "${WOS_XMA_LIBRARY}")
+  endif()
+  if(TARGET ${host} AND WIN32)
+    target_link_libraries(${host} PRIVATE xaudio2_9 ole32 bcrypt)
+  endif()
+endforeach()
