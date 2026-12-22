@@ -244,6 +244,8 @@ void cap_draw() {
     // A cube map keeps its six faces one after another, each 4 KB aligned.
     if (((d[5] >> 9) & 3u) == 3u) bytes = ((bytes + 0xFFFu) & ~0xFFFu) * 6u;
     cap_block(base, bytes);
+    const xenos::Mips mips = xenos::parse_mips(d, xenos::parse_fetch(d));
+    if (mips.count) cap_block(mips.base, mips.bytes);
   }
   const std::uint32_t call[8] = {dc.initiator, dc.index_base, dc.index_size, dc.immediate,
                                  g_cap_shader_id[0], g_cap_shader_id[1], g_cp.shader[0].start,

@@ -42,6 +42,11 @@ void put(std::vector<uint8_t>& b, size_t at, uint32_t v) {
 std::vector<uint8_t> wrap_ucode(bool pixel, const std::vector<uint8_t>& ucode, uint32_t interpolators,
                                 uint32_t position_reg, uint32_t ps_outputs) {
   if (interpolators > 16) interpolators = 16;
+  // The generated pixel position replaces the interpolator of its register.
+  std::vector<uint32_t> regs;
+  for (uint32_t i = 0; i < interpolators; ++i)
+    if (!pixel || i != position_reg) regs.push_back(i);
+  interpolators = uint32_t(regs.size());
   std::vector<uint8_t> b;
   const size_t table = 0x24, shader = 0x60;
   const size_t list = shader + (pixel ? 0x20 : 0x24);
@@ -70,7 +75,7 @@ std::vector<uint8_t> wrap_ucode(bool pixel, const std::vector<uint8_t>& ucode, u
     put(b, shader + 0x20, 0);
   }
   for (uint32_t i = 0; i < interpolators; ++i)  // usageIndex i, TexCoord (5), register i
-    put(b, list + 4 * i, i | (5u << 4) | (i << 8));
+    put(b, list + 4 * i, regs[i] | (5u << 4) | (regs[i] << 8));
   b.resize(virtual_size, 0);
   b.insert(b.end(), ucode.begin(), ucode.end());
   return b;

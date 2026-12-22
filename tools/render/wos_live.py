@@ -71,8 +71,9 @@ class ShaderCache:
             f.write(code)
         profile = 'vs_6_0' if kind == 'vs' else 'ps_6_0'
         log = open(base + '.log', 'w')
-        ok = subprocess.run([self.xenos_hlsl, '--ucode', kind, base + '.bin', base + '.hlsl', self.include,
-                             str(interp)], stdout=log, stderr=log).returncode == 0
+        # Above the count: 1 + the register that receives the pixel position (param gen), or 0.
+        args = [str(interp & 0xFF)] + ([str((interp >> 8) - 1)] if interp >> 8 else [])
+        ok = subprocess.run([self.xenos_hlsl, '--ucode', kind, base + '.bin', base + '.hlsl', self.include] + args, stdout=log, stderr=log).returncode == 0
         outputs = [['-Fo', base + '.dxil']]
         if not self.dxil_only:
             outputs.insert(0, ['-spirv', '-fspv-target-env=vulkan1.1', '-Fo', base + '.spv'])

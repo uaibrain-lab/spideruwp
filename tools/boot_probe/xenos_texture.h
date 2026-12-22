@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <utility>
@@ -121,6 +122,60 @@ inline void unswap(std::uint8_t* p, std::size_t n, std::uint32_t endian) {
       default: break;
     }
   }
+}
+
+// Where the smaller mips of a 2D texture are: one run of memory from the mip
+// address on, each level with its power-of-two size (pitch and rows in elements
+// rounded up to 32) in whole 4 KB pages. Levels of 16 texels and less share one
+// tile (the packed tail); they are left out.
+struct Mips {
+  std::uint32_t base = 0, count = 0;  // levels 1 .. count
+  std::uint32_t bytes = 0;            // of all of them
+  std::uint32_t offset[14] = {}, pitch[14] = {};  // by level - 1; pitch in texels
+};
+
+inline Mips parse_mips(const std::uint32_t* d, const TextureInfo& t) {
+  Mips m;
+  m.base = d[5] & 0xFFFFF000u;
+  const std::uint32_t last = (d[4] >> 6) & 15u;
+  if (!t.valid || !m.base || !last || ((d[5] >> 9) & 3u) != 1u) return m;
+  const std::uint32_t lw = log2_of(t.width), lh = log2_of(t.height), eb = element_bytes(t.format);
+  const std::uint32_t bw = is_block_compressed(t.format) ? 4u : 1u;
+  for (std::uint32_t level = 1; level <= last && level < 14; ++level) {
+    if (std::min(lw, lh) < level + 5) break;
+    const std::uint32_t cols = (((1u << (lw - level)) / bw) + 31u) & ~31u;
+    const std::uint32_t rows = (((1u << (lh - level)) / bw) + 31u) & ~31u;
+    m.offset[level - 1] = m.bytes;
+    m.pitch[level - 1] = cols * bw;
+    m.bytes += (cols * rows * eb + 0xFFFu) & ~0xFFFu;
+    m.count = level;
+  }
+  return m;
+}
+
+// One level of the texture as a texture of its own.
+inline TextureInfo mip_info(const TextureInfo& t, const Mips& m, std::uint32_t level) {
+  if (!level) return t;
+  TextureInfo s = t;
+  s.base = m.base + m.offset[level - 1];
+  s.pitch = m.pitch[level - 1];
+  s.width = std::max(1u, t.width >> level);
+  s.height = std::max(1u, t.height >> level);
+  return s;
+}
+
+// The 4x4 blocks of a DXT texture in rows, as BC1/BC2/BC3 have them.
+// memory: the face_stride(t) bytes at t.base.
+inline std::vector<std::uint8_t> linear_blocks(const TextureInfo& t, const std::uint8_t* memory) {
+  const std::uint32_t eb = element_bytes(t.format), lb = log2_of(eb);
+  const std::uint32_t w = (t.width + 3) / 4, h = (t.height + 3) / 4, pitch = (t.pitch / 4 + 31u) & ~31u;
+  std::vector<std::uint8_t> out(std::size_t(w) * h * eb);
+  std::uint8_t* to = out.data();
+  for (std::uint32_t y = 0; y < h; ++y)
+    for (std::uint32_t x = 0; x < w; ++x, to += eb)
+      std::memcpy(to, memory + (t.tiled ? tiled_offset(x, y, pitch, lb) : (y * pitch + x) * eb), eb);
+  unswap(out.data(), out.size(), t.endian);
+  return out;
 }
 
 inline std::uint32_t rgba(std::uint32_t r, std::uint32_t g, std::uint32_t b, std::uint32_t a) {

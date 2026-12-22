@@ -135,6 +135,7 @@ struct Tex {
   int slot = -1;  // index of srv in the CPU heap
   std::uint32_t uid = 0;  // a new one per resource: tables are looked up by it
   std::uint32_t guest_base = 0, guest_bytes = 0;  // the memory it was decoded from
+  std::uint32_t mips_base = 0, mips_bytes = 0;
 };
 
 // Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64).
@@ -336,9 +337,14 @@ struct D3D12Renderer::Impl {
   void drop_stale(Map& map) {
     for (auto it = map.begin(); it != map.end();) {
       bool stale = false;
-      if (const Tex* t = it->second.get(); t && t->guest_bytes) {
-        const std::uint32_t last = std::min(t->guest_base + t->guest_bytes - 1, kMemorySize - 1) >> 12;
-        for (std::uint32_t p = t->guest_base >> 12; p <= last && !stale; ++p) stale = page_dirty_[p] != 0;
+      auto changed = [&](std::uint32_t base, std::uint32_t bytes) {
+        if (!bytes) return;
+        const std::uint32_t last = std::min(base + bytes - 1, kMemorySize - 1) >> 12;
+        for (std::uint32_t p = base >> 12; p <= last && !stale; ++p) stale = page_dirty_[p] != 0;
+      };
+      if (const Tex* t = it->second.get()) {
+        changed(t->guest_base, t->guest_bytes);
+        changed(t->mips_base, t->mips_bytes);
       }
       if (stale) {
         drop(*it->second);
@@ -571,14 +577,15 @@ struct D3D12Renderer::Impl {
   }
 
   Tex texture(std::uint32_t w, std::uint32_t h, DXGI_FORMAT resource_format, DXGI_FORMAT view_format,
-              D3D12_RESOURCE_FLAGS flags, const D3D12_CLEAR_VALUE* clear = nullptr) {
+              D3D12_RESOURCE_FLAGS flags, const D3D12_CLEAR_VALUE* clear = nullptr, std::uint32_t mips = 1) {
     D3D12_HEAP_PROPERTIES hp{};
     hp.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC rd{};
     rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     rd.Width = w;
     rd.Height = h;
-    rd.DepthOrArraySize = rd.MipLevels = 1;
+    rd.DepthOrArraySize = 1;
+    rd.MipLevels = UINT16(mips);
     rd.Format = resource_format;
     rd.SampleDesc.Count = 1;
     rd.Flags = flags;
@@ -593,7 +600,7 @@ struct D3D12Renderer::Impl {
     sd.Format = view_format;
     sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    sd.Texture2D.MipLevels = 1;
+    sd.Texture2D.MipLevels = mips;
     if (!free_slots_.empty()) {
       t.slot = int(free_slots_.back());
       free_slots_.pop_back();
@@ -969,25 +976,89 @@ struct D3D12Renderer::Impl {
   }
 
   // ---- Textures ---------------------------------------------------------------------------
-  Tex upload_rgba8(const std::vector<std::uint32_t>& px, std::uint32_t w, std::uint32_t h) {
-    Tex t = texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_NONE);
-    const std::uint32_t pitch = (w * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
-                                ~std::uint32_t(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
-    void* where = nullptr;
-    const D3D12_GPU_VIRTUAL_ADDRESS at = upload(nullptr, std::size_t(pitch) * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT,
-                                                &where);
-    for (std::uint32_t y = 0; y < h; ++y)
-      std::memcpy(static_cast<std::uint8_t*>(where) + std::size_t(y) * pitch, &px[std::size_t(y) * w], w * 4);
+  struct Level {
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t w, h, row, rows;  // texels; bytes per row of texels or blocks, and rows
+  };
+  Tex upload_levels(DXGI_FORMAT format, const std::vector<Level>& levels) {
+    Tex t = texture(levels[0].w, levels[0].h, format, format, D3D12_RESOURCE_FLAG_NONE, nullptr,
+                    std::uint32_t(levels.size()));
     transition(t, D3D12_RESOURCE_STATE_COPY_DEST);
-    D3D12_TEXTURE_COPY_LOCATION s{}, d{};
-    s.pResource = ctx().upload.Get();
-    s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    s.PlacedFootprint.Offset = at - ctx().upload->GetGPUVirtualAddress();
-    s.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch};
-    d.pResource = t.res.Get();
-    d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    list_->CopyTextureRegion(&d, 0, 0, 0, &s, nullptr);
+    const std::uint32_t block = format == DXGI_FORMAT_R8G8B8A8_UNORM ? 1u : 4u;
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+      const Level& l = levels[i];
+      const std::uint32_t pitch = (l.row + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
+                                  ~std::uint32_t(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+      void* where = nullptr;
+      const D3D12_GPU_VIRTUAL_ADDRESS at =
+          upload(nullptr, std::size_t(pitch) * l.rows, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &where);
+      for (std::uint32_t y = 0; y < l.rows; ++y)
+        std::memcpy(static_cast<std::uint8_t*>(where) + std::size_t(y) * pitch, &l.bytes[std::size_t(y) * l.row], l.row);
+      D3D12_TEXTURE_COPY_LOCATION s{}, d{};
+      s.pResource = ctx().upload.Get();
+      s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+      s.PlacedFootprint.Offset = at - ctx().upload->GetGPUVirtualAddress();
+      s.PlacedFootprint.Footprint = {format, (l.w + block - 1) / block * block, (l.h + block - 1) / block * block, 1,
+                                     pitch};
+      d.pResource = t.res.Get();
+      d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+      d.SubresourceIndex = UINT(i);
+      list_->CopyTextureRegion(&d, 0, 0, 0, &s, nullptr);
+    }
     return t;
+  }
+  static Level rgba8_level(const std::vector<std::uint32_t>& px, std::uint32_t w, std::uint32_t h) {
+    Level l{std::vector<std::uint8_t>(px.size() * 4), w, h, w * 4, h};
+    std::memcpy(l.bytes.data(), px.data(), l.bytes.size());
+    return l;
+  }
+  Tex upload_rgba8(const std::vector<std::uint32_t>& px, std::uint32_t w, std::uint32_t h) {
+    return upload_levels(DXGI_FORMAT_R8G8B8A8_UNORM, {rgba8_level(px, w, h)});
+  }
+
+  // Whether the frame (or the host's live memory) holds these bytes.
+  bool has_guest(std::uint32_t a, std::uint32_t n) const {
+    if (live_) return true;
+    a &= 0x1FFFFFFFu;
+    while (n) {
+      const Block* b = find_block(a);
+      if (!b) return false;
+      const std::uint32_t take = std::min(n, b->address + b->size - a);
+      a += take;
+      n -= take;
+    }
+    return true;
+  }
+
+  // A texture from guest memory with its mips; DXT blocks go to the GPU as they are.
+  Tex guest_texture(const xenos::TextureInfo& t, xenos::Mips mips) {
+    if (mips.count && !has_guest(mips.base, mips.bytes)) mips = xenos::Mips{};
+    const bool blocks = xenos::is_block_compressed(t.format) && !(t.width & 3u) && !(t.height & 3u);
+    std::vector<Level> levels;
+    for (std::uint32_t i = 0; i <= mips.count; ++i) {
+      const xenos::TextureInfo m = xenos::mip_info(t, mips, i);
+      if (blocks) {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::vector<std::uint8_t> memory(xenos::face_stride(m));
+        read_guest(m.base, memory.data(), std::uint32_t(memory.size()));
+        const std::uint32_t row = (m.width + 3) / 4 * xenos::element_bytes(m.format);
+        levels.push_back({xenos::linear_blocks(m, memory.data()), m.width, m.height, row, (m.height + 3) / 4});
+        stats_.ms_textures += ms_since(t0);
+        if (!i) ++stats_.decoded;
+      } else {
+        levels.push_back(rgba8_level(decode_texture(m, xenos::face_stride(m)), m.width, m.height));
+      }
+    }
+    const DXGI_FORMAT f = !blocks                        ? DXGI_FORMAT_R8G8B8A8_UNORM
+                          : t.format == xenos::kDxt1   ? DXGI_FORMAT_BC1_UNORM
+                          : t.format == xenos::kDxt2_3 ? DXGI_FORMAT_BC2_UNORM
+                                                         : DXGI_FORMAT_BC3_UNORM;
+    Tex out = upload_levels(f, levels);
+    out.guest_base = t.base & 0x1FFFFFFFu;
+    out.guest_bytes = xenos::face_stride(t);
+    out.mips_base = mips.base & 0x1FFFFFFFu;
+    out.mips_bytes = mips.bytes;
+    return out;
   }
 
   Tex* texture2d(const std::uint32_t* d) {
@@ -1010,7 +1081,8 @@ struct D3D12Renderer::Impl {
     std::uint32_t dd[6];
     std::memcpy(dd, d, sizeof dd);
     const xenos::TextureInfo t = xenos::parse_fetch(dd);
-    const auto key = std::make_tuple(base, t.format, w, h);
+    const xenos::Mips mips = xenos::parse_mips(dd, t);
+    const auto key = std::make_tuple(base, t.format | mips.count << 8, w, h);
     auto it = textures_.find(key);
     if (it != textures_.end()) return it->second ? &*it->second : &dummy2d_;
     if (!t.valid) {
@@ -1018,12 +1090,8 @@ struct D3D12Renderer::Impl {
       textures_[key] = nullptr;
       return &dummy2d_;
     }
-    const auto px = decode_texture(t, xenos::face_stride(t));
     ++stats_.textures;
-    auto& made = textures_[key] = std::make_unique<Tex>(upload_rgba8(px, t.width, t.height));
-    made->guest_base = t.base & 0x1FFFFFFFu;
-    made->guest_bytes = xenos::face_stride(t);
-    return &*made;
+    return &*(textures_[key] = std::make_unique<Tex>(guest_texture(t, mips)));
   }
 
   // A cube map: six faces one after another in memory (+X, -X, +Y, -Y, +Z, -Z),
@@ -1131,9 +1199,12 @@ struct D3D12Renderer::Impl {
   }
 
   std::uint32_t sampler_key(const std::uint32_t* d) {
+    if ((d[0] & 3u) != 2u) return 0;  // not a texture
     const std::uint32_t cx = (d[0] >> 10) & 7u, cy = (d[0] >> 13) & 7u;
     const std::uint32_t mag = (d[3] >> 19) & 3u, min = (d[3] >> 21) & 3u;
-    return cx | cy << 3 | mag << 6 | min << 8;
+    // Mip filter (2: only the largest), anisotropy (2 .. 5: 2x .. 16x), LOD bias in 1/32.
+    const std::uint32_t mip = (d[3] >> 23) & 3u, aniso = (d[3] >> 25) & 7u, bias = (d[4] >> 12) & 0x3FFu;
+    return cx | cy << 3 | mag << 6 | min << 8 | mip << 10 | aniso << 12 | (mip < 2 ? bias : 0u) << 15;
   }
 
   D3D12_CPU_DESCRIPTOR_HANDLE sampler(std::uint32_t key) {
@@ -1144,10 +1215,17 @@ struct D3D12Renderer::Impl {
     const bool lmag = mag != 0, lmin = min != 0;
     sd.Filter = lmin ? (lmag ? D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT : D3D12_FILTER_MIN_LINEAR_MAG_MIP_POINT)
                      : (lmag ? D3D12_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_POINT);
+    const std::uint32_t mip = (key >> 10) & 3u, aniso = (key >> 12) & 7u;
+    if (mip == 1) sd.Filter = D3D12_FILTER(int(sd.Filter) | int(D3D12_FILTER_MIN_MAG_POINT_MIP_LINEAR));
+    if (aniso >= 2 && aniso <= 5) {
+      sd.Filter = D3D12_FILTER_ANISOTROPIC;
+      sd.MaxAnisotropy = 1u << (aniso - 1);
+    }
     sd.AddressU = address_mode(cx);
     sd.AddressV = address_mode(cy);
     sd.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    sd.MaxLOD = 0;
+    sd.MaxLOD = mip < 2 ? D3D12_FLOAT32_MAX : 0.0f;
+    sd.MipLODBias = float(std::int32_t((key >> 15) << 22) >> 22) / 32.0f;
     sd.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
     if (samplers_.size() >= kCpuSamplers) {
       std::fprintf(stderr, "too many samplers\n");
@@ -1365,7 +1443,11 @@ struct D3D12Renderer::Impl {
       return;
     }
     const std::uint32_t vs_index = shader_index(false, d.vs, 16);
-    const std::uint32_t ps_index = shader_index(true, d.ps, ((r[SQ_PROGRAM_CNTL] >> 20) & 0xFu) + 1);
+    // Interpolator count; above it, 1 + the register that receives the pixel
+    // position when the shader asks for it (param gen).
+    std::uint32_t ps_inputs = ((r[SQ_PROGRAM_CNTL] >> 20) & 0xFu) + 1;
+    if (r[SQ_PROGRAM_CNTL] & (1u << 18)) ps_inputs |= (((r[SQ_CONTEXT_MISC] >> 8) & 0xFFu) + 1) << 8;
+    const std::uint32_t ps_index = shader_index(true, d.ps, ps_inputs);
     if (vs_index == ~0u || ps_index == ~0u) {
       ++stats_.missing_shader;
       return;
@@ -1464,7 +1546,7 @@ struct D3D12Renderer::Impl {
     std::memcpy(ib_map, idx.data(), idx.size() * 4);
 
     // Only polygons have faces; rectangle lists are never culled.
-    const std::uint32_t cull = rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
+    const std::uint32_t cull = diag_ == 5 || rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
                                    ? 0u : r[PA_SU_SC_MODE_CNTL] & 7u;
     PipelineKey k{vs_index, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
                   color ? std::uint32_t(color->format) : 0u, depth ? 1u : 0u, r[RB_BLENDCONTROL0], mask,

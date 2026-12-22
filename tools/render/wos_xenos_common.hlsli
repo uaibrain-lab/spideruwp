@@ -217,6 +217,27 @@ uint2 wos_dimensions(Texture2D<float4> t)
     return d;
 }
 
+// Texel coordinates (tx_coord_denorm) as normalised ones. The small bias keeps
+// point sampling on the texel named when the division rounds down.
+float wos_texels1D(uint tex, float c)
+{
+    uint w;
+    g_Texture1D[tex].GetDimensions(w);
+    return (c + 1.0 / 256.0) / float(w);
+}
+
+float2 wos_texels2D(uint tex, float2 c)
+{
+    return (c + 1.0 / 256.0) / float2(wos_dimensions(g_Texture2D[tex]));
+}
+
+float3 wos_texels3D(uint tex, float3 c)
+{
+    uint3 d;
+    g_Texture3D[tex].GetDimensions(d.x, d.y, d.z);
+    return (c + 1.0 / 256.0) / float3(d);
+}
+
 float4 tfetch2D(uint tex, uint samp, float2 texCoord, float2 offset)
 {
     Texture2D<float4> t = g_Texture2D[tex];
