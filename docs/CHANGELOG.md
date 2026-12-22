@@ -898,3 +898,13 @@
   quantos MB de memória mudaram por quadro.
 - O fechamento foi uma chamada indireta do sistema de som (0x82A1C2E0) para um objeto cuja tabela de
   métodos aponta para 0xB5B28FE8, que não é código; ainda sem reprodução aqui.
+- Fechamento depois de ~90 s no primeiro nível: reproduzido aqui com os pacotes ACT1_PRELUDE_INTRO e OUTRO
+  que o usuário mandou (2 de 2 tentativas, também num núcleo só). Sempre na thread que processa os
+  comandos de som (82A32418 → 82A1F810), com objetos da faixa 0xB5B4xxxx cuja tabela de métodos virou um
+  ponteiro de lista livre do heap: um objeto de som usado depois de liberado.
+- Corrigido no caminho: `NtFreeVirtualMemory` com MEM_DECOMMIT agora zera as páginas (o jogo devolve e
+  pede de novo os mesmos endereços, e no console elas voltam zeradas). Não resolveu o fechamento sozinho.
+- Descartado: a placa de vídeo emulada só escreve nas páginas de fences, scratch e extents
+  (`WOS_GPU_WRITES=1` lista as páginas); chamar o callback de áudio como DPC trava o boot (o callback espera
+  outros objetos, então roda numa thread).
+- Diagnóstico novo: pilha da thread na falha de chamada indireta, `WOS_VM_LOG=1`.

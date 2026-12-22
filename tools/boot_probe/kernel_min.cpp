@@ -49,6 +49,8 @@ WOS_IMPORT(NtAllocateVirtualMemory) {
   const std::uint32_t pbase = ctx.r3.u32, psize = ctx.r4.u32;
   const std::uint32_t want = rd32(base, pbase);
   std::uint32_t size = (rd32(base, psize) + 0xFFFFu) & ~0xFFFFu;
+  if (std::getenv("WOS_VM_LOG"))
+    std::fprintf(stderr, "[vm] alloc at %08X size %08X type %08X\n", want, rd32(base, psize), ctx.r5.u32);
   if (want != 0) {  // fixed address: memory is already mapped and zeroed
     ctx.r3.u64 = kStatusSuccess;
     return;
@@ -65,7 +67,20 @@ WOS_IMPORT(NtAllocateVirtualMemory) {
 
 WOS_IMPORT(NtFreeVirtualMemory) {
   wos_kernel_trace("NtFreeVirtualMemory");
-  ctx.r3.u64 = kStatusSuccess;  // bump allocator: never reused
+  if (std::getenv("WOS_VM_LOG"))
+    std::fprintf(stderr, "[vm] free at %08X size %08X type %08X\n", rd32(base, ctx.r3.u32), rd32(base, ctx.r4.u32),
+                 ctx.r5.u32);
+  // Released regions are never handed out again (bump allocator). Decommitted
+  // pages are: the game's heaps decommit and later commit the same addresses,
+  // and committed pages come back zeroed on the console. Without the zeroing,
+  // objects built on recommitted pages kept old contents, and stale method
+  // tables sent the sound thread and the job system into garbage calls a
+  // minute or two into the first level.
+  constexpr std::uint32_t kMemDecommit = 0x4000u;
+  const std::uint32_t at = rd32(base, ctx.r3.u32), size = rd32(base, ctx.r4.u32);
+  if ((ctx.r5.u32 & kMemDecommit) && size && at >= kHeapBase && at < kHeapEnd && size <= kHeapEnd - at)
+    std::memset(base + at, 0, size);
+  ctx.r3.u64 = kStatusSuccess;
 }
 
 // u32 KeGetCurrentProcessType(void): 1 = title process.

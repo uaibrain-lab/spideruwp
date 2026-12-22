@@ -461,6 +461,24 @@ void gpu_thread() {
       seen.clear();
     };
   }
+  // WOS_GPU_WRITES=1 lists the 64 KB pages the command processor writes to
+  // (fences, scratch mirror, screen extents), every 10 s (debugging).
+  if (std::getenv("WOS_GPU_WRITES")) {
+    g_cp.on_gpu_write = [](std::uint32_t gpu, std::uint32_t at, std::uint32_t bytes) {
+      static std::map<std::uint32_t, std::pair<std::uint32_t, std::uint64_t>> pages;  // page -> (a gpu address, count)
+      static auto last = std::chrono::steady_clock::now();
+      auto& e = pages[at >> 16];
+      e.first = gpu;
+      e.second += bytes;
+      if (std::chrono::steady_clock::now() - last < std::chrono::seconds(10)) return;
+      last = std::chrono::steady_clock::now();
+      std::fprintf(stderr, "[gpu-writes] %zu pages:", pages.size());
+      for (const auto& p : pages)
+        std::fprintf(stderr, " %04X0000(gpu %08X x%llu)", p.first, p.second.first, (unsigned long long)p.second.second);
+      std::fprintf(stderr, "\n");
+      pages.clear();
+    };
+  }
   if (std::getenv("WOS_RING_LOG")) {
     g_cp.on_pred_irq = [](std::uint64_t mask, std::uint64_t select, std::uint32_t cpus, int depth) {
       static unsigned n = 0;

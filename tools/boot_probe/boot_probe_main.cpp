@@ -247,6 +247,24 @@ void wos_indirect_miss(std::uint32_t target, const void* ppc_context, std::uint8
                   i + 2, r[i + 2], i + 3, r[i + 3]);
     out(line);
   }
+  // The guest call stack: each frame's back chain at 0(r1), its saved LR at -8 from the caller's r1.
+  {
+    std::string chain = "  stack:";
+    std::uint32_t sp = r[1];
+    for (int depth = 0; depth < 16 && sp >= 0x40000000u && sp < 0x80000000u; ++depth) {
+      std::uint32_t next, lr;
+      std::memcpy(&next, base + sp, 4);
+      next = __builtin_bswap32(next);
+      if (next <= sp || next - sp > 0x100000u) break;
+      std::memcpy(&lr, base + next - 8, 4);
+      lr = __builtin_bswap32(lr);
+      std::snprintf(line, sizeof line, " %08X", lr);
+      chain += line;
+      sp = next;
+    }
+    chain += "\n";
+    out(chain.c_str());
+  }
   // Optional: dump guest memory around an address (WOS_MISS_DUMP=register number).
   if (const char* reg = std::getenv("WOS_MISS_DUMP")) {
     const int n = std::atoi(reg);

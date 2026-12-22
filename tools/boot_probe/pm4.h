@@ -93,6 +93,7 @@ class Machine {
   std::uint32_t ib_stack[8] = {};  // the indirect buffer running at each depth (debugging)
   std::uint32_t ib_size[8] = {};
   std::function<void(std::uint64_t, std::uint64_t, std::uint32_t, int)> on_pred_irq;  // debugging
+  std::function<void(std::uint32_t, std::uint32_t, std::uint32_t)> on_gpu_write;  // gpu address, guest address, bytes (debugging)
   std::function<bool()> yield_wait;               // false = give up waiting
   std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
   std::function<void()> on_draw;                             // after a draw's state is set
@@ -232,6 +233,7 @@ class Machine {
     return gpu_swap(load_raw32(translate(gpu_address & ~3u)), gpu_address);
   }
   void write_mem(std::uint32_t gpu_address, std::uint32_t value) {
+    if (on_gpu_write) on_gpu_write(gpu_address, translate(gpu_address & ~3u), 4);
     store_raw32(translate(gpu_address & ~3u), gpu_swap(value, gpu_address));
   }
   static bool compare(std::uint32_t func, std::uint32_t value, std::uint32_t ref) {
@@ -313,6 +315,7 @@ class Machine {
         // The extents are 16-bit big-endian values in units of 8 pixels.
         if (count < 2) break;
         const std::uint32_t at = translate(d(2) & ~3u);
+        if (on_gpu_write) on_gpu_write(d(2), at, 12);
         const std::uint16_t ext[6] = {0, 8192 >> 3, 0, 8192 >> 3, 0, 1};
         for (int k = 0; k < 3; ++k) {
           const std::uint16_t a = ext[2 * k], b = ext[2 * k + 1];
