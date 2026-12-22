@@ -12,6 +12,10 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <cstdlib>
+#include <vector>
+#include <chrono>
+#include <thread>
 
 using namespace wos_kernel;
 
@@ -120,6 +124,35 @@ WOS_IMPORT(XMACreateContext) {
   std::memset(base + c, 0, 64);
   wr32(base, out, c);
   ctx.r3.u64 = 0;
+  // WOS_XMA_WATCH=1: show what the game puts in its XMA contexts every 5 s.
+  static const bool watch = std::getenv("WOS_XMA_WATCH") != nullptr;
+  if (watch) {
+    static std::mutex m;
+    static std::vector<std::uint32_t> contexts;
+    static bool started = false;
+    std::lock_guard<std::mutex> lock(m);
+    contexts.push_back(c);
+    if (!started) {
+      started = true;
+      std::thread([base] {
+        for (;;) {
+          std::this_thread::sleep_for(std::chrono::seconds(5));
+          std::lock_guard<std::mutex> lock(m);
+          unsigned active = 0;
+          for (std::uint32_t x : contexts) {
+            bool any = false;
+            for (int i = 0; i < 16; ++i) any |= rd32(base, x + 4 * i) != 0;
+            if (!any) continue;
+            if (++active > 6) continue;
+            std::fprintf(stderr, "[xma] %08X:", x);
+            for (int i = 0; i < 10; ++i) std::fprintf(stderr, " %08X", rd32(base, x + 4 * i));
+            std::fprintf(stderr, "\n");
+          }
+          std::fprintf(stderr, "[xma] %zu contexts, %u in use\n", contexts.size(), active);
+        }
+      }).detach();
+    }
+  }
 }
 
 // void XMAReleaseContext(u32 context)

@@ -863,3 +863,18 @@
 - Windows: VirtualAlloc2/MapViewOfFile3 procurados em kernelbase.dll; falhas pelo filtro de exceção
   não tratada (drivers tratam as próprias).
 
+
+## 2026-12-22 — Carregamento depois do New Game
+- Causa do travamento no carregamento (e, no Windows, logo após o New Game): o callback do D3D que fecha
+  cada quadro (escreve um scratch, `INTERRUPT`, espera a CPU zerar) é predicado para a primeira faixa
+  da tela. O probe rodava o `INTERRUPT` nas 3 faixas, a CPU enfileirava o mesmo quadro 3 vezes, as
+  cópias reescreviam uma fence antiga (0x13A7 voltando a 0x13A3) e a tarefa 45 do jogo esperava para
+  sempre. Agora `INTERRUPT` e `WAIT_REG_MEM` seguem as faixas (`WOS_PM4_IRQ_ALL_BINS=1` volta ao antigo).
+  Com isso o carregamento roda a 15 quadros/s e a fila da GPU não acumula.
+- Esperas da GPU giram com `yield` antes de dormir: dormir 100 µs por consulta custava um tick do
+  agendador por callback (até 15,6 ms no Windows).
+- Diagnóstico: `WOS_RING_LOG=1` (fences que voltam, buffers indiretos mais repetidos, duração das
+  esperas, interrupções predicadas), `WOS_RING_DUMP=pasta` (grava ring e buffers quando uma fence
+  volta), `WOS_PEEK`/`WOS_PEEK_TABLE`, `WOS_XMA_WATCH`, `WOS_SINK_TEST=2` (consumidor lento).
+- Próxima parada no Linux: o jogo pede `L08X1.XEPACK` e `Act1_Prelude_Intro.XEPACK`, que não estão na
+  cópia de teste, e espera por eles.

@@ -58,10 +58,11 @@ lê o arquivo. Uma gravação contém dados do jogo: fica só na pasta privada.
 A cena 1280x720 com MSAA 4x não cabe nos 10 MB de EDRAM, então o D3D do Xbox 360 desenha a tela em
 3 faixas (linhas 0–256, 256–512, 512–720), repetindo os comandos com `SET_BIN_SELECT` e pacotes
 predicados (bit 0 do cabeçalho type-3), e faz um resolve por faixa. `pm4.h` agora honra
-`SET_BIN_MASK`/`SET_BIN_SELECT` para estado de render e draws. Pacotes que a CPU enxerga (interrupt,
-escrita em memória, fences, waits, swap, IB) continuam sempre rodando: honrar a predicação também
-neles fez o jogo cair 4 de 4 vezes ~80 s depois (chamadas indiretas para lixo ao carregar a fase),
-e sem isso o caminho até a cidade volta ao normal. `WOS_PM4_NO_PREDICATION=1` desliga tudo.
+`SET_BIN_MASK`/`SET_BIN_SELECT` para estado de render, draws, `INTERRUPT` e `WAIT_REG_MEM` (o callback
+do fim do quadro roda só na primeira faixa; rodá-lo nas 3 repetia o quadro na fila e travava o
+carregamento depois do New Game). Escrita em memória, fences, swap e IB continuam sempre rodando:
+honrar a predicação em todos fez o jogo cair 4 de 4 vezes ~80 s depois (chamadas indiretas para lixo
+ao carregar a fase). `WOS_PM4_NO_PREDICATION=1` desliga tudo.
 Cada draw vem predicado com a máscara das faixas que ele toca, que o D3D calcula com os extents
 que a GPU escreve no `EVENT_WRITE_EXT` (opcode 0x5A) durante a primeira faixa; o probe informa
 tela inteira, então todo draw roda em todas as faixas.

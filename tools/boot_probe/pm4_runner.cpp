@@ -381,6 +381,7 @@ void gpu_thread() {
   g_cp.on_draw = on_draw;
   g_cp.on_swap = on_swap;
   if (std::getenv("WOS_PM4_NO_PREDICATION")) g_cp.honor_predication = false;
+  if (std::getenv("WOS_PM4_IRQ_ALL_BINS")) g_cp.predicate_interrupts = false;
   if (const char* tb = std::getenv("WOS_TRACE_BINS")) {  // packets of one frame after N seconds
     static const double after = std::strtod(tb, nullptr);
     static std::uint64_t frame = ~0ull;
@@ -441,19 +442,151 @@ void gpu_thread() {
     queue.emplace_back(source, cpu);
     cv.notify_one();
   };
+  // WOS_RING_LOG=1 also summarizes the indirect buffers the ring runs: how many,
+  // how many distinct, and the most repeated ones (debugging).
+  if (std::getenv("WOS_RING_LOG")) {
+    g_cp.on_ib = [](std::uint32_t at, std::uint32_t dwords, int depth) {
+      static std::map<std::uint64_t, std::uint32_t> seen;
+      static std::uint64_t n = 0;
+      ++seen[(std::uint64_t(at) << 24) | (std::uint64_t(depth) << 20) | dwords];
+      if (++n % 20000) return;
+      std::vector<std::pair<std::uint32_t, std::uint64_t>> top;
+      for (const auto& e : seen) top.emplace_back(e.second, e.first);
+      std::sort(top.rbegin(), top.rend());
+      std::fprintf(stderr, "[ib] %llu run, %zu distinct; most:", static_cast<unsigned long long>(n), seen.size());
+      for (std::size_t k = 0; k < top.size() && k < 6; ++k)
+        std::fprintf(stderr, " %08X/%u d%u x%u", unsigned(top[k].second >> 24), unsigned(top[k].second & 0xFFFFF),
+                     unsigned((top[k].second >> 20) & 15), top[k].first);
+      std::fprintf(stderr, "\n");
+      seen.clear();
+    };
+  }
+  if (std::getenv("WOS_RING_LOG")) {
+    g_cp.on_pred_irq = [](std::uint64_t mask, std::uint64_t select, std::uint32_t cpus, int depth) {
+      static unsigned n = 0;
+      if (n++ < 60)
+        std::fprintf(stderr, "[irq] predicated interrupt cpus 0x%X mask %016llX select %016llX depth %d buffers %08X %08X\n", cpus,
+                     (unsigned long long)mask, (unsigned long long)select, depth, g_cp.ib_stack[0], g_cp.ib_stack[1]);
+    };
+    g_cp.on_fence = [](std::uint32_t addr, std::uint32_t value, int depth) {
+      static std::map<std::uint32_t, std::uint32_t> last;
+      static unsigned printed = 0;
+      auto it = last.find(addr);
+      if (it != last.end() && static_cast<std::int32_t>(value - it->second) < 0 && printed < 40) {
+        ++printed;
+        std::fprintf(stderr, "[fence] 0x%08X goes back 0x%X -> 0x%X at depth %d, buffers", addr, it->second, value, depth);
+        for (int k = 0; k < depth && k < 8; ++k) std::fprintf(stderr, " %08X", g_cp.ib_stack[k]);
+        std::fprintf(stderr, " (rptr %u wptr %u)\n", g_rptr, g_wptr);
+        if (const char* dir = std::getenv("WOS_RING_DUMP")) {  // the buffers, as the GPU reads them
+          std::uint32_t ring, bytes, writeback;
+          wos_gpu_ring(&ring, &bytes, &writeback);
+          char rname[512];
+          std::snprintf(rname, sizeof rname, "%s/ring_%u.bin", dir, printed);
+          if (FILE* f = std::fopen(rname, "wb")) {
+            std::fwrite(g_base + ring, 1, bytes, f);
+            std::fclose(f);
+          }
+          for (int k = 0; k < depth && k < 8; ++k) {
+            char name[512];
+            std::snprintf(name, sizeof name, "%s/ib_%08X_%u.bin", dir, g_cp.ib_stack[k], printed);
+            if (FILE* f = std::fopen(name, "wb")) {
+              std::fwrite(g_base + wos_gpu_virt(g_cp.ib_stack[k] & ~3u), 4, g_cp.ib_size[k], f);
+              std::fclose(f);
+            }
+          }
+        }
+      }
+      last[addr] = value;
+    };
+  }
   g_cp.yield_wait = [] {
-    // A wait on memory the CPU has not written yet: give it up to ~2 s.
-    thread_local unsigned spins = 0;
-    thread_local std::uint64_t wait_no = 0;
+    // A wait on memory the CPU has not written yet: give it up to ~2 s. Most
+    // waits are D3D callbacks the CPU answers within microseconds (the command
+    // processor sets a scratch register, interrupts, and waits for the CPU to
+    // clear it), so spin with yields first and only then sleep. A fixed sleep
+    // per poll made every callback cost a scheduler tick: about 0.15 ms on
+    // Linux and up to 15.6 ms on Windows, where the queue of commands then
+    // fell so far behind that the game stopped right after Start.
+    using clock = std::chrono::steady_clock;
+    thread_local std::uint64_t wait_no = ~0ull;
+    thread_local clock::time_point began;
+    thread_local unsigned polls = 0;
     if (wait_no != g_cp.stats.waits) {  // a new wait starts a new budget
+      static const bool ring_log = std::getenv("WOS_RING_LOG") != nullptr;
+      if (ring_log) {  // how long the waits that needed polling took (debugging)
+        thread_local std::uint64_t hist[8] = {}, total_us = 0;
+        thread_local clock::time_point last_print = clock::now();
+        const auto now = clock::now();
+        if (wait_no != ~0ull) {
+          const auto us = std::chrono::duration_cast<std::chrono::microseconds>(now - began).count();
+          total_us += static_cast<std::uint64_t>(us);
+          int b = 0;
+          for (long long t = 10; b < 7 && us >= t; t *= 10) ++b;
+          ++hist[b];
+        }
+        if (now - last_print > std::chrono::seconds(10)) {
+          std::fprintf(stderr, "[waits] polled waits by length <10us %llu <100us %llu <1ms %llu <10ms %llu <100ms %llu more %llu, %.1f s waiting\n",
+                       (unsigned long long)hist[0], (unsigned long long)hist[1], (unsigned long long)hist[2],
+                       (unsigned long long)hist[3], (unsigned long long)hist[4],
+                       (unsigned long long)(hist[5] + hist[6] + hist[7]), total_us / 1e6);
+          for (auto& h : hist) h = 0;
+          total_us = 0;
+          last_print = now;
+        }
+      }
       wait_no = g_cp.stats.waits;
-      spins = 0;
+      began = clock::now();
+      polls = 0;
     }
+    if (++polls < 4096) {
+      std::this_thread::yield();
+      return true;
+    }
+    if (clock::now() - began > std::chrono::seconds(2)) return false;
     std::this_thread::sleep_for(std::chrono::microseconds(100));
-    if (++spins < 20000) return true;
-    spins = 0;
-    return false;
+    return true;
   };
+  // WOS_PEEK="addr:bytes,..." prints those guest bytes (big-endian words) every
+  // 10 s, and WOS_PEEK_TABLE="ptr_addr:entry_bytes:count" the entries of a table
+  // whose address is stored at ptr_addr that have a nonzero word (debugging).
+  if (std::getenv("WOS_PEEK") || std::getenv("WOS_PEEK_TABLE")) {
+    std::thread([] {
+      auto be32 = [](std::uint32_t a) {
+        const std::uint8_t* p = g_base + a;
+        return std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 | std::uint32_t(p[2]) << 8 | p[3];
+      };
+      for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(10));
+        if (!g_base) continue;
+        if (const char* e = std::getenv("WOS_PEEK")) {
+          for (const char* q = e; *q;) {
+            char* end = nullptr;
+            const std::uint32_t a = std::uint32_t(std::strtoul(q, &end, 16));
+            std::uint32_t n = 16;
+            if (*end == ':') n = std::uint32_t(std::strtoul(end + 1, &end, 10));
+            std::fprintf(stderr, "[peek] %08X:", a);
+            for (std::uint32_t i = 0; i < n; i += 4) std::fprintf(stderr, " %08X", be32(a + i));
+            std::fprintf(stderr, "\n");
+            q = *end ? end + 1 : end;
+          }
+        }
+        if (const char* e = std::getenv("WOS_PEEK_TABLE")) {
+          unsigned ptr = 0, size = 32, count = 64;
+          std::sscanf(e, "%x:%u:%u", &ptr, &size, &count);
+          const std::uint32_t table = be32(ptr);
+          std::fprintf(stderr, "[peek] table at %08X (from %08X)\n", table, ptr);
+          for (unsigned i = 0; table && i < count; ++i) {
+            bool any = false;
+            for (unsigned k = 0; k < size; k += 4) any |= be32(table + i * size + k) != 0;
+            if (!any) continue;
+            std::fprintf(stderr, "[peek]   %3u:", i);
+            for (unsigned k = 0; k < size; k += 4) std::fprintf(stderr, " %08X", be32(table + i * size + k));
+            std::fprintf(stderr, "\n");
+          }
+        }
+      }
+    }).detach();
+  }
   if (std::getenv("WOS_GPU_WATCH")) {  // every 5 s: where the command processor is
     std::thread([] {
       std::uint64_t last_swaps = ~0ull;
@@ -497,6 +630,13 @@ void gpu_thread() {
     std::uint32_t ring, bytes, writeback;
     wos_gpu_ring(&ring, &bytes, &writeback);
     if (!ring || !bytes) continue;
+    {
+      static const bool ring_log = std::getenv("WOS_RING_LOG") != nullptr;
+      const std::uint32_t size = bytes / 4;
+      const std::uint32_t back = (g_rptr + size - wptr % size) % size;
+      if (ring_log && back != 0 && back < size / 4)
+        std::fprintf(stderr, "[ring] cp rptr %u is %u dwords past the new wptr %u\n", g_rptr, back, wptr);
+    }
     g_rptr = g_cp.execute_ring(ring, bytes / 4, g_rptr, wptr);
     if (writeback) wr32(g_base, writeback, g_rptr);
   }
@@ -522,6 +662,12 @@ void wos_pm4_kick(unsigned wptr) {
       ++g_stale_wptr;
       return;
     }
+  }
+  static const bool ring_log = std::getenv("WOS_RING_LOG") != nullptr;
+  if (ring_log && size && g_started_wptr && wptr != g_wptr) {
+    const std::uint32_t ahead = (wptr + size - g_rptr) % size, had = (g_wptr + size - g_rptr) % size;
+    if (ahead < had)
+      std::fprintf(stderr, "[ring] wptr %u -> %u passes behind rptr %u (size %u)\n", g_wptr, wptr, g_rptr, size);
   }
   g_started_wptr = true;
   g_wptr = wptr;

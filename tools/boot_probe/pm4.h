@@ -88,6 +88,11 @@ class Machine {
   std::function<std::uint32_t(std::uint32_t)> load_raw32;
   std::function<void(std::uint32_t, std::uint32_t)> store_raw32;
   std::function<void(std::uint32_t, std::uint32_t)> interrupt;  // source, cpu
+  std::function<void(std::uint32_t, std::uint32_t, int)> on_ib;     // address, dwords, depth (debugging)
+  std::function<void(std::uint32_t, std::uint32_t, int)> on_fence;  // address, value, depth (debugging)
+  std::uint32_t ib_stack[8] = {};  // the indirect buffer running at each depth (debugging)
+  std::uint32_t ib_size[8] = {};
+  std::function<void(std::uint64_t, std::uint64_t, std::uint32_t, int)> on_pred_irq;  // debugging
   std::function<bool()> yield_wait;               // false = give up waiting
   std::function<std::uint32_t(std::uint32_t)> translate;  // GPU -> CPU address
   std::function<void()> on_draw;                             // after a draw's state is set
@@ -132,6 +137,12 @@ class Machine {
   // SET_BIN_MASK / SET_BIN_SELECT (predicated tiling); all bins until set.
   std::uint64_t bin_mask = ~0ull, bin_select = ~0ull;
   bool honor_predication = true;
+  // Predicated interrupts and waits run only in the bins they are meant for: the
+  // D3D callback that a frame ends with (scratch write, interrupt, wait for the
+  // CPU) runs once, in the first screen tile. Running it in all 3 tiles made
+  // the CPU queue the same frame 3 times; the copies rewrote an old fence and
+  // the game waited forever in the level load after New Game.
+  bool predicate_interrupts = true;
   std::uint32_t swap_counter = 0;
 
   // Executes the packets of a linear buffer of `dwords` at CPU address `at`.
@@ -265,14 +276,14 @@ class Machine {
     // Predicated tiling: a type-3 packet with bit 0 set runs only when the
     // current bin select shares a bit with the bin mask (D3D replays a scene
     // once per screen tile, each tile's state predicated on its bin).
-    // Packets the CPU can observe (interrupts, memory writes, waits, swaps) still
-    // run: the boot probe has no real tiles, and skipping them changed the
-    // game's timing enough to expose a crash during level loads (see
-    // docs/RENDER_PLAN.md). Rendering state and draws follow the bins.
+    // Rendering state, draws, interrupts and waits follow the bins. Memory
+    // writes, fences, swaps and indirect buffers still always run: skipping
+    // them too once exposed a crash during level loads (see docs/RENDER_PLAN.md).
     if (on_packet) on_packet(op, h, depth);
-    const bool cpu_visible = op == kInterrupt || op == kMemWrite || op == kEventWriteShd || op == kEventWriteExt ||
-                             op == kWaitRegMem || op == kCondWrite || op == kXeSwap || op == kIndirectBuffer ||
+    const bool cpu_visible = (op == kInterrupt && !predicate_interrupts) || op == kMemWrite || op == kEventWriteShd || op == kEventWriteExt ||
+                             (op == kWaitRegMem && !predicate_interrupts) || op == kCondWrite || op == kXeSwap || op == kIndirectBuffer ||
                              op == kIndirectBufferPfd;
+    if (on_pred_irq && op == kInterrupt && (h & 1u)) on_pred_irq(bin_mask, bin_select, d(1), depth);
     if ((h & 1u) && honor_predication && !cpu_visible && (bin_mask & bin_select) == 0) {
       ++stats.predicated_skips;
       ++stats.predicated_ops[op];
@@ -290,6 +301,7 @@ class Machine {
         if (count < 3) break;
         const std::uint32_t initiator = d(1), addr = d(2);
         const std::uint32_t value = (initiator >> 31) ? swap_counter : d(3);
+        if (on_fence) on_fence(addr, value, depth);
         write_mem(addr, value);
         ++stats.fences;
         break;
@@ -375,6 +387,8 @@ class Machine {
         }
         if (static_cast<std::uint64_t>(depth + 1) > stats.max_ib_depth) stats.max_ib_depth = depth + 1;
         ++stats.indirect;
+        if (on_ib) on_ib(d(1), d(2) & 0xFFFFFu, depth);
+        if (depth < 8) { ib_stack[depth] = d(1); ib_size[depth] = d(2) & 0xFFFFFu; }
         execute(translate(d(1) & ~3u), d(2) & 0xFFFFFu, depth + 1);
         break;
       }

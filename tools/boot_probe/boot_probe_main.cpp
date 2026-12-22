@@ -409,8 +409,20 @@ int wos_probe_main(int argc, char** argv) {
     };
     static Count count;
     WosFrameSink sink;
-    sink.want = [] { return true; };
+    // WOS_SINK_TEST=2: as the window host, a frame is taken only while the
+    // drawing side (a thread that takes 40 ms a frame) is idle.
+    static std::atomic<bool> busy{false};
+    static const bool slow = std::atoi(std::getenv("WOS_SINK_TEST")) == 2;
+    if (slow) sink.want = [] { return !busy.load(); };
+    else sink.want = [] { return true; };
     sink.frame = [](std::vector<std::uint8_t>&& f) {
+      if (slow) {
+        busy = true;
+        std::thread([] {
+          std::this_thread::sleep_for(std::chrono::milliseconds(40));
+          busy = false;
+        }).detach();
+      }
       count.bytes += f.size();
       const unsigned n = ++count.frames;
       const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - count.since).count();
