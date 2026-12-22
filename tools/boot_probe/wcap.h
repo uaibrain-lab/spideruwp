@@ -150,13 +150,11 @@ class Writer {
   }
 
   void draw(const std::uint32_t call[8], const std::vector<std::pair<std::uint32_t, std::uint32_t>>& changed) {
+    static_assert(sizeof(changed[0]) == 8, "written as it is");
     head(kDraw, 36 + 8 * std::uint32_t(changed.size()));
-    for (int i = 0; i < 8; ++i) u32(call[i]);
+    put(call, 32);
     u32(std::uint32_t(changed.size()));
-    for (const auto& c : changed) {
-      u32(c.first);
-      u32(c.second);
-    }
+    if (!changed.empty()) put(changed.data(), 8 * changed.size());
     ++draws_;
   }
 

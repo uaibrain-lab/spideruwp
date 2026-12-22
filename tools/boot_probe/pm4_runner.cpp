@@ -180,10 +180,29 @@ void cap_block(std::uint32_t gpu, std::uint32_t bytes) {
   }
 }
 
+// Microcode in guest memory already recorded in this frame. The game binds the
+// same few hundred shaders over and over: comparing beats copying and hashing.
+struct CapCode {
+  std::vector<std::uint8_t> code;
+  std::uint32_t id = 0;
+};
+std::map<std::tuple<int, std::uint32_t, std::uint32_t>, CapCode> g_cap_code;
+
 void cap_shader(int type) {
   const auto& b = g_cp.shader[type];
   if (b.serial == g_cap_serial[type]) return;
   g_cap_serial[type] = b.serial;
+  if (b.address && (b.address & 0x1FFFFFFFu) + std::uint64_t(b.dwords) * 4 <= 0x20000000ull) {
+    CapCode& known = g_cap_code[{type, b.address, b.dwords}];
+    const std::uint8_t* now = g_base + wos_gpu_virt(b.address & 0x1FFFFFFFu);
+    const std::size_t size = std::size_t(b.dwords) * 4;
+    if (known.code.empty() || known.code.size() != size || std::memcmp(known.code.data(), now, size) != 0) {
+      known.code.assign(now, now + size);
+      known.id = g_cap.shader(std::uint32_t(type), b.address, known.code);
+    }
+    g_cap_shader_id[type] = known.id;
+    return;
+  }
   std::vector<std::uint8_t> code;
   if (b.address) {
     code = cap_read(b.address, b.dwords * 4, false);
@@ -194,12 +213,79 @@ void cap_shader(int type) {
   g_cap_shader_id[type] = g_cap.shader(std::uint32_t(type), b.address, code);
 }
 
+// ---- Tiled scenes ----------------------------------------------------------
+// The console's EDRAM is too small for the scene with two samples per pixel, so
+// Direct3D sends it once per band of rows and resolves each band. A host's
+// renderer draws the first for all of them: the draws of the others need not be
+// recorded. A scene is first seen whole, and checked in every frame after.
+struct Bands {
+  bool scene = false;            // after the first band's resolve, before the last one's
+  std::uint32_t next = 0;        // the row the next band's resolve starts at
+  std::uint32_t surface = 0, size = 0;
+  bool known = false;            // the frame before had these bands, all alike
+  std::uint32_t known_surface = 0, known_size = 0, known_row = 0;
+  bool alike = true;
+  std::vector<std::uint64_t> first, draws;  // keys of the first band's draws; of the current one's
+};
+Bands g_bands;
+std::uint64_t g_bands_skipped = 0, g_bands_wrong = 0;
+
+// Whether this draw belongs to a band the first stands for.
+bool band_repeats() {
+  const auto& r = g_cp.regs;
+  Bands& b = g_bands;
+  const auto& dc = g_cp.draw;
+  constexpr std::uint32_t kMode = 0x2208, kSurface = 0x2000, kColor = 0x2001, kDepth = 0x2002, kScissorTl = 0x2081,
+                          kScissorBr = 0x2082, kCopyControl = 0x2318, kCopyPitch = 0x231A, kYScale = 0x2111;
+  const std::uint32_t mode = r[kMode] & 7u;
+  const bool points = (dc.initiator & 0x3Fu) == 1u;
+  std::uint64_t key = 0x9E3779B97F4A7C15ull;
+  for (std::uint32_t v : {dc.initiator, dc.index_base, dc.index_size, g_cp.shader[0].address, g_cp.shader[1].address, mode,
+                          r[kSurface], r[kColor], r[kDepth], points ? 0u : r[kYScale], points ? 0u : r[kYScale + 1]}) {
+    key = (key ^ v) * 0x94D049BB133111EBull;
+    key ^= key >> 29;
+  }
+  const bool colour_resolve = mode == 6u && (r[kCopyControl] & 7u) < 4u && ((r[kCopyControl] >> 20) & 3u) != 3u;
+  if (!colour_resolve) {
+    b.draws.push_back(key);
+    return b.scene && b.known;
+  }
+  const std::uint32_t y0 = (r[kScissorTl] >> 16) & 0x7FFFu, y1 = (r[kScissorBr] >> 16) & 0x7FFFu;
+  const std::uint32_t height = (r[kCopyPitch] >> 16) & 0x3FFFu;
+  if (b.scene) {
+    const bool goes_on = y0 == b.next && y1 > y0 && r[kSurface] == b.surface && r[kCopyPitch] == b.size;
+    b.alike = b.alike && goes_on && b.draws.size() <= b.first.size() &&
+              std::equal(b.draws.rbegin(), b.draws.rend(), b.first.rbegin());
+    b.next = y1;
+    if (!goes_on || y1 >= height) {
+      if (b.known && !b.alike && ++g_bands_wrong < 20)
+        std::fprintf(stderr, "[bands] a scene's bands were not alike: recording them all again\n");
+      b.known = b.alike;
+      b.scene = false;
+    }
+  } else if (y0 == 0 && y1 && y1 < height) {
+    b.known = b.known && b.known_surface == r[kSurface] && b.known_size == r[kCopyPitch] && b.known_row == y1;
+    b.scene = b.alike = true;
+    b.next = y1;
+    b.surface = b.known_surface = r[kSurface];
+    b.size = b.known_size = r[kCopyPitch];
+    b.known_row = y1;
+    b.first.swap(b.draws);
+  }
+  b.draws.clear();
+  return false;
+}
+
 void cap_draw() {
+  if (g_sink_set && !g_cap_to_file && band_repeats()) {
+    ++g_bands_skipped;
+    return;
+  }
   // Register changes since the previous draw.
-  std::vector<std::pair<std::uint32_t, std::uint32_t>> changed;
+  static std::vector<std::pair<std::uint32_t, std::uint32_t>> changed;
+  changed.clear();
   static std::vector<std::uint32_t> written;
   g_cp.take_dirty(written);
-  std::sort(written.begin(), written.end());
   for (std::uint32_t r : written)
     if (g_cp.regs[r] != g_cap_prev[r]) {
       changed.emplace_back(r, g_cp.regs[r]);
@@ -295,6 +381,9 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
   g_cap_slots = ~0u;
+  g_cap_code.clear();
+  g_bands.scene = false;
+  g_bands.draws.clear();
   std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
   {
     std::vector<std::uint32_t> drop;
@@ -352,6 +441,9 @@ void cap_swap(unsigned index, std::uint32_t front) {
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
   g_cap_slots = ~0u;
+  g_cap_code.clear();
+  g_bands.scene = false;
+  g_bands.draws.clear();
   std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
   {
     std::vector<std::uint32_t> drop;
@@ -365,6 +457,8 @@ void cap_swap(unsigned index, std::uint32_t front) {
 void on_draw() {
   ++g_frame_draws;
   if (g_cap.is_open()) cap_draw();
+  // The textures of each frame, for WOS_DUMP_DIR and the reports without a host.
+  if (g_sink_set && g_dump_dir.empty()) return;
   for (std::uint32_t slot = 0; slot < 32; ++slot) {
     std::uint32_t d[6];
     for (int k = 0; k < 6; ++k) d[k] = g_cp.regs[wos_pm4::kFetchConstantBase + slot * 6 + k];
