@@ -223,6 +223,16 @@ struct D3D12Renderer::Impl {
           else if (c.first - ALU_CONSTANTS < 0x800u) ps_const_at_ = 0;
           else if (c.first - FETCH_CONSTANTS < 192u) slots_dirty_ |= 1u << ((c.first - FETCH_CONSTANTS) / 6);
         }
+        if (i < bands_.size() && bands_[i].skip) continue;
+        if (i < bands_.size() && bands_[i].bottom) {  // the first band stands for all of them
+          const std::uint32_t br = regs[PA_SC_WINDOW_SCISSOR_BR], ctl = regs[RB_COPY_CONTROL];
+          regs[PA_SC_WINDOW_SCISSOR_BR] = (br & 0xFFFFu) | bands_[i].bottom << 16;
+          regs[RB_COPY_CONTROL] = ctl & ~0x300u;  // it clears for the next band
+          draw(d, regs);
+          regs[PA_SC_WINDOW_SCISSOR_BR] = br;
+          regs[RB_COPY_CONTROL] = ctl;
+          continue;
+        }
         draw(d, regs);
       }
       stats_.ms_draws += ms_since(t0) - (stats_.ms_textures - tex_before);
@@ -706,10 +716,68 @@ struct D3D12Renderer::Impl {
   }
 
   // ---- Render targets ---------------------------------------------------------------------
+  // The console's EDRAM cannot hold a 1280x720 picture with two samples, so the
+  // game draws the whole scene once per band of rows and resolves each band.
+  // Here a target has all the rows: when the bands' draws are the same, the
+  // first is drawn with the scissor of all of them and the others are skipped.
+  struct Band {
+    bool skip = false;
+    std::uint32_t bottom = 0;  // not 0: draw down to this row
+  };
+  struct BandDraw {  // what has to match between bands
+    std::uint32_t initiator, index_base, index_size, vs, ps, mode, surface, color, depth, yscale, yoffset, br;
+    bool same(const BandDraw& o) const {
+      return initiator == o.initiator && index_base == o.index_base && index_size == o.index_size && vs == o.vs &&
+             ps == o.ps && mode == o.mode && surface == o.surface && color == o.color && depth == o.depth &&
+             ((initiator & 0x3Fu) == 1u || (yscale == o.yscale && yoffset == o.yoffset));  // points are not drawn
+    }
+  };
+  struct BandEnd {  // a colour resolve
+    std::size_t at;
+    std::uint32_t surface, size, x0, x1, y0, y1;
+  };
+
+  void plan_bands(const std::vector<BandDraw>& draws, const std::vector<BandEnd>& ends) {
+    bands_.assign(draws.size(), Band{});
+    for (std::size_t first = 0; first < ends.size();) {
+      std::size_t last = first;
+      const BandEnd& f = ends[first];
+      while (f.y0 == 0 && last + 1 < ends.size()) {
+        const BandEnd &a = ends[last], &b = ends[last + 1];
+        if (b.surface != a.surface || b.size != a.size || b.x0 != a.x0 || b.x1 != a.x1 || b.y0 != a.y1 || b.y1 <= b.y0)
+          break;
+        const std::size_t n = b.at - a.at;  // draws of band b, with its resolve
+        if (n > f.at + 1 || (first && n > f.at - ends[first - 1].at)) break;
+        bool same = true;
+        for (std::size_t i = 0; i < n && same; ++i) same = draws[b.at - i].same(draws[f.at - i]);
+        if (!same) break;
+        ++last;
+      }
+      if (last > first) {
+        const std::size_t begin = first ? ends[first - 1].at + 1 : 0;
+        for (std::size_t i = begin; i <= f.at; ++i)
+          if (draws[i].surface == f.surface && ((draws[i].br >> 16) & 0x7FFFu) == f.y1) bands_[i].bottom = ends[last].y1;
+        for (std::size_t i = f.at + 1; i <= ends[last].at; ++i) bands_[i].skip = true;
+      }
+      first = last + 1;
+    }
+  }
+
   void plan_heights() {
     std::vector<std::uint32_t> r = cap_->regs0;
+    std::vector<BandDraw> draws;
+    std::vector<BandEnd> ends;
+    draws.reserve(cap_->draws.size());
     for (const Draw& d : cap_->draws) {
-      for (const auto& c : d.changes) r[c.first] = c.second;
+      for (const auto& c : d.changes)
+        if (c.first < r.size()) r[c.first] = c.second;
+      const std::uint32_t tl = r[PA_SC_WINDOW_SCISSOR_TL], br = r[PA_SC_WINDOW_SCISSOR_BR];
+      const bool copy = (r[RB_MODECONTROL] & 7u) == 6u;
+      draws.push_back({d.initiator, d.index_base, d.index_size, d.vs, d.ps, r[RB_MODECONTROL] & 7u, r[RB_SURFACE_INFO],
+                       r[RB_COLOR_INFO], r[RB_DEPTH_INFO], r[PA_CL_VPORT_XSCALE + 2], r[PA_CL_VPORT_XSCALE + 3], br});
+      if (copy && (r[RB_COPY_CONTROL] & 7u) < 4u && ((r[RB_COPY_CONTROL] >> 20) & 3u) != 3u)
+        ends.push_back({draws.size() - 1, r[RB_SURFACE_INFO], r[RB_COPY_DEST_PITCH], tl & 0x7FFFu, br & 0x7FFFu,
+                        (tl >> 16) & 0x7FFFu, (br >> 16) & 0x7FFFu});
       const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
       if (!pitch) continue;
       std::uint32_t bottom = (r[PA_SC_WINDOW_SCISSOR_BR] >> 16) & 0x7FFFu;
@@ -727,6 +795,8 @@ struct D3D12Renderer::Impl {
       auto& hz = planned_[std::make_tuple(1u, r[RB_DEPTH_INFO] & 0xFFFu, pitch, 0u)];
       hz = std::max(hz, bottom);
     }
+    if (diag_ != 4) plan_bands(draws, ends);
+    else bands_.clear();
   }
 
   using TargetKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
@@ -1134,11 +1204,11 @@ struct D3D12Renderer::Impl {
   }
 
   struct PipelineKey {
-    std::uint32_t vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl;
+    std::uint32_t vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl, cull;
     bool operator<(const PipelineKey& o) const {
-      return std::tie(vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl) <
+      return std::tie(vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl, cull) <
              std::tie(o.vs, o.ps, o.topology, o.restart, o.rect, o.color_format, o.depth, o.blend, o.mask,
-                      o.depthctl);
+                      o.depthctl, o.cull);
     }
   };
 
@@ -1165,8 +1235,12 @@ struct D3D12Renderer::Impl {
     b.RenderTargetWriteMask = UINT8(k.mask & 0xFu);
     pd.SampleMask = UINT_MAX;
     pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-    pd.RasterizerState.FrontCounterClockwise = TRUE;
+    // PA_SU_SC_MODE_CNTL: bit 0 culls front faces, bit 1 back faces, bit 2 set
+    // when clockwise triangles are the front ones.
+    pd.RasterizerState.CullMode = (k.cull & 1u)   ? D3D12_CULL_MODE_FRONT
+                                  : (k.cull & 2u) ? D3D12_CULL_MODE_BACK
+                                                  : D3D12_CULL_MODE_NONE;
+    pd.RasterizerState.FrontCounterClockwise = !(k.cull & 4u);
     pd.RasterizerState.DepthClipEnable = TRUE;
     pd.DepthStencilState.DepthEnable = (k.depthctl >> 1) & 1u;
     pd.DepthStencilState.DepthWriteMask =
@@ -1389,9 +1463,12 @@ struct D3D12Renderer::Impl {
     const D3D12_GPU_VIRTUAL_ADDRESS ib_at = upload(nullptr, idx.size() * 4, 4, &ib_map);
     std::memcpy(ib_map, idx.data(), idx.size() * 4);
 
+    // Only polygons have faces; rectangle lists are never culled.
+    const std::uint32_t cull = rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
+                                   ? 0u : r[PA_SU_SC_MODE_CNTL] & 7u;
     PipelineKey k{vs_index, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
                   color ? std::uint32_t(color->format) : 0u, depth ? 1u : 0u, r[RB_BLENDCONTROL0], mask,
-                  depthctl & 0x76u};
+                  depthctl & 0x76u, cull};
     ID3D12PipelineState* p = pipeline(k);
     if (!p) {
       ++stats_.missing_shader;
@@ -1425,12 +1502,13 @@ struct D3D12Renderer::Impl {
       x1 = target->width;
       y1 = target->height;
     }
+    if (diag_ == 1 || diag_ == 2) x1 = x0 + 1, y1 = y0 + 1;  // WOS_RENDER_DIAG=1: what is left is vertex work
     const D3D12_RECT sc{LONG(x0), LONG(y0), LONG(x1), LONG(y1)};
     list_->RSSetScissorRects(1, &sc);
     float bc[4];
     for (int i = 0; i < 4; ++i) bc[i] = as_float(r[RB_BLEND_RED + std::uint32_t(i)]);
     list_->OMSetBlendFactor(bc);
-    list_->DrawIndexedInstanced(UINT(idx.size()), 1, 0, 0, 0);
+    if (diag_ != 3) list_->DrawIndexedInstanced(diag_ == 2 ? 3u : UINT(idx.size()), 1, 0, 0, 0);
     ++stats_.drawn;
   }
 
@@ -1670,6 +1748,8 @@ struct D3D12Renderer::Impl {
   std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> block_hash_;
   std::vector<std::uint8_t> page_dirty_;  // pages of guest memory this frame changed
   std::uint32_t next_uid_ = 0;
+  std::vector<Band> bands_;  // per draw of this frame
+  int diag_ = std::getenv("WOS_RENDER_DIAG") ? std::atoi(std::getenv("WOS_RENDER_DIAG")) : 0;
   // What the last draw bound, for the next one to share.
   std::uint32_t slots_dirty_ = ~0u;  // fetch constant slots to look up again
   std::vector<Tex*> tex2d_ = std::vector<Tex*>(32), cubes_now_ = std::vector<Tex*>(32);
