@@ -382,7 +382,7 @@ class Replay {
   void setup() {
     shared_ = gpu_.buffer(kMemorySize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     std::memcpy(shared_.map, cap_.memory.data(), kMemorySize);
-    uniforms_ = gpu_.buffer(64u << 20, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    uniforms_ = gpu_.buffer(256u << 20, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     indices_ = gpu_.buffer(64u << 20, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     const VkImageUsageFlags tex = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     dummy1d_ = gpu_.image(VK_IMAGE_TYPE_1D, VK_IMAGE_VIEW_TYPE_1D, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, tex,
