@@ -364,6 +364,9 @@ extern "C" PPC_FUNC(__imp__sub_829F6408);
 PPC_FUNC(sub_829F6408) {
   const std::uint32_t playback = ctx.r3.u32;
   __imp__sub_829F6408(ctx, base);
+  // WOS_NO_XMA=1: contexts that never decode, as before there was a decoder (tests).
+  static const bool off = std::getenv("WOS_NO_XMA") != nullptr;
+  if (off) return;
   each_context(base, playback, [base](std::uint32_t i) { kick(base, i); });
 }
 
