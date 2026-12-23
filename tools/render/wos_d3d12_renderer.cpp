@@ -202,6 +202,43 @@ const char* kFlattenHlsl = R"(
 Texture2DMS<float> depth : register(t0);
 float ps(float4 pos : SV_Position) : SV_Depth { return depth.Load(int2(pos.xy), 0); }
 )";
+// Smoke at half the resolution (soft_begin()). `down`: a depth buffer at half size, the
+// nearest and the farthest of each four in turn, as on a chessboard. `up`: puts the
+// smoke over the picture, from the four texels around with a depth like the pixel's.
+const char* kSoftHlsl = R"(
+Texture2D<float> depth : register(t0);
+Texture2D<float4> smoke : register(t1);
+Texture2D<float> small_depth : register(t2);
+float down(float4 pos : SV_Position) : SV_Depth {
+  int2 p = int2(pos.xy), q = p * 2, last;
+  depth.GetDimensions(last.x, last.y);
+  last -= 1;
+  float a = depth.Load(int3(min(q, last), 0)), b = depth.Load(int3(min(q + int2(1, 0), last), 0));
+  float c = depth.Load(int3(min(q + int2(0, 1), last), 0)), d = depth.Load(int3(min(q + int2(1, 1), last), 0));
+  return ((p.x + p.y) & 1) ? min(min(a, b), min(c, d)) : max(max(a, b), max(c, d));
+}
+float4 up(float4 pos : SV_Position) : SV_Target {
+  float z = max(depth.Load(int3(pos.xy, 0)), 1e-7);
+  int2 last;
+  smoke.GetDimensions(last.x, last.y);
+  last -= 1;
+  float2 at = pos.xy * 0.5 - 0.5, f = frac(at);
+  int2 o = int2(floor(at));
+  float4 sum = 0;
+  float total = 0, any_there = 0;
+  for (int i = 0; i < 4; ++i) {
+    int2 k = int2(i & 1, i >> 1), t = clamp(o + k, int2(0, 0), last);
+    float w = (k.x ? f.x : 1 - f.x) * (k.y ? f.y : 1 - f.y) + 0.001;
+    w /= 0.01 + abs(small_depth.Load(int3(t, 0)) / z - 1);  // depth is 1 / distance
+    float4 c = smoke.Load(int3(t, 0));
+    any_there += dot(c, 1);
+    sum += c * w;
+    total += w;
+  }
+  if (any_there == 0) discard;
+  return sum / total;
+}
+)";
 
 }  // namespace
 
@@ -294,6 +331,7 @@ struct D3D12Renderer::Impl {
       }
       if (pass + 1 < passes) submit();  // keeps the upload rings small between passes
     }
+    soft_store();
     if (gpu_prof_) {
       mark("end");
       mark_label_.clear();
@@ -592,6 +630,8 @@ struct D3D12Renderer::Impl {
       HR(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_)));
       std::fprintf(stderr, "[replay] device WARP (software)\n");
     }
+    // For measuring: the GPU at one clock (needs Windows' developer mode).
+    if (std::getenv("WOS_RENDER_STABLE")) device_->SetStablePowerState(TRUE);
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     HR(device_->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue_)));
@@ -692,6 +732,7 @@ struct D3D12Renderer::Impl {
     Context& c = ctx();
     wait_for(c.fence);
     if (gpu_prof_) print_marks();
+    soft_judge();
     if (c.timed) {
       const D3D12_RANGE range{context_ * 16, context_ * 16 + 16};
       std::uint8_t* p = nullptr;
@@ -717,6 +758,7 @@ struct D3D12Renderer::Impl {
 
   // Runs what is recorded and waits for it; the upload ring starts over.
   void submit() {
+    soft_count_end();  // a query cannot stay open over a list's end
     wait_idle();
     HR(list_->Close());
     HR(ctx().allocator->Reset());
@@ -1191,6 +1233,195 @@ struct D3D12Renderer::Impl {
     list_->RSSetScissorRects(1, &sc);
     list_->DrawInstanced(3, 1, 0, 0);
   }
+  // ---- Smoke at half the resolution --------------------------------------------------------
+  // Smoke and dust are many large, blurred, transparent pictures one over the
+  // other: in fights they covered the screen up to ten times and took half of the
+  // GPU's time. When there is that much, a run of such draws goes to a target of
+  // half the size, which then goes over the picture once. That costs about a screen
+  // of its own, so each run is judged by the samples that the same run (by its order in
+  // the frame) had the last time they were counted.
+  static constexpr std::uint32_t kSoftRuns = 64;
+  bool soft_can(const std::vector<std::uint32_t>& r, const Tex* color, const Tex* depth, float grow, std::uint32_t mask,
+                bool triangles) const {
+    if (!soft_mode_ || !color || !depth || !triangles || grow != 1.0f || color->many || depth->many) return false;
+    if (color->format != DXGI_FORMAT_R16G16B16A16_FLOAT || color->width < 640 || (mask & 7u) != 7u) return false;
+    if (color->width != depth->width || color->height != depth->height || color->scale != depth->scale) return false;
+    if ((r[RB_DEPTHCONTROL] & 0x77u) != 0x62u) return false;  // tested (nearer or same), not written, no stencil
+    const std::uint32_t b = r[RB_BLENDCONTROL0], from = b & 0x1Fu, op = (b >> 5) & 7u, to = (b >> 8) & 0x1Fu;
+    return (from == 1u || from == 6u) && op == 0u && (to == 1u || to == 7u);  // (one | alpha), (one | 1 - alpha)
+  }
+  // The blend of such a draw into the small target: colours as the game has them,
+  // and in alpha how much of the picture behind is covered.
+  static std::uint32_t soft_blend(std::uint32_t b) {
+    const bool adds = ((b >> 8) & 0x1Fu) == 1u;
+    return (b & 0xFFFFu) | (adds ? 0u : 1u) << 16 | (adds ? 1u : 7u) << 24;
+  }
+  void soft_begin(Tex& color, Tex& depth) {
+    soft_color_of_ = color.uid;
+    soft_depth_of_ = depth.uid;
+    soft_run_ = true;
+    auto& n = soft_runs_[context_];
+    if (n < kSoftRuns) {
+      if (!soft_queries_) {
+        D3D12_QUERY_HEAP_DESC qh{};
+        qh.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
+        qh.Count = kSoftRuns * kContexts;
+        HR(device_->CreateQueryHeap(&qh, IID_PPV_ARGS(&soft_queries_)));
+        soft_data_ = buffer(kSoftRuns * kContexts * 8, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+      }
+      list_->BeginQuery(soft_queries_.Get(), D3D12_QUERY_TYPE_OCCLUSION, context_ * kSoftRuns + n);
+      soft_counting_ = true;
+    }
+    soft_small_ = soft_mode_ == 1 || (soft_counting_ && soft_on_[n]);
+    if (soft_counting_) soft_was_small_[context_][n] = soft_small_;
+    if (!soft_small_) return;
+    mark("smoke: depth at half size");
+    if (!soft_root_) init_soft();
+    const float scale = color.scale * 0.5f;
+    if (soft_color_.width != color.width || soft_color_.height != color.height || soft_color_.scale != scale) {
+      if (soft_color_.res) drop(soft_color_), drop(soft_depth_);
+      soft_color_ = pooled(Use::kColor, color.width, color.height, color.format, scale);
+      soft_depth_ = pooled(Use::kDepth, color.width, color.height, DXGI_FORMAT_R32_FLOAT, scale);
+      soft_color_.pooled = soft_depth_.pooled = false;
+    }
+    soft_pass(depth, nullptr, soft_depth_);
+    clear_target(soft_color_);
+  }
+  void soft_count_end() {
+    if (!soft_counting_) return;
+    list_->EndQuery(soft_queries_.Get(), D3D12_QUERY_TYPE_OCCLUSION, context_ * kSoftRuns + soft_runs_[context_]);
+    soft_counting_ = false;
+    ++soft_runs_[context_];
+  }
+  void soft_end() {
+    if (!soft_run_) return;
+    soft_run_ = false;
+    soft_count_end();
+    if (!soft_small_) return;
+    soft_small_ = false;
+    mark("smoke: over the picture");
+    Tex *color = nullptr, *depth = nullptr;
+    for (auto& kv : targets_) {
+      if (kv.second.uid == soft_color_of_) color = &kv.second;
+      if (kv.second.uid == soft_depth_of_) depth = &kv.second;
+    }
+    if (color && depth) {
+      soft_pass(*depth, color, soft_depth_);
+      ++color->writes;
+    }
+  }
+  // picture: the smoke goes over it; without one, `small` gets the depth at half size.
+  void soft_pass(Tex& depth, Tex* picture, Tex& small) {
+    const auto kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    if (gpu_srv_count_ + 4 > (context_ + 1) * (kGpuSrvs / kContexts)) return;
+    transition(depth, kRead);
+    if (picture) {
+      transition(soft_color_, kRead);
+      transition(small, kRead);
+      transition(*picture, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    } else {
+      transition(small, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    }
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = gpu_srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = gpu_srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += SIZE_T(gpu_srv_count_) * srv_size_;
+    gpu.ptr += UINT64(gpu_srv_count_) * srv_size_;
+    gpu_srv_count_ += 3;
+    const D3D12_CPU_DESCRIPTOR_HANDLE from[3] = {depth.srv, picture ? soft_color_.srv : depth.srv,
+                                                 picture ? small.srv : depth.srv};
+    for (int i = 0; i < 3; ++i, cpu.ptr += srv_size_)
+      device_->CopyDescriptorsSimple(1, cpu, from[i], D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get()};
+    list_->SetDescriptorHeaps(1, heaps);
+    bind_heaps_ = true;  // the next draw sets everything again
+    if (picture) list_->OMSetRenderTargets(1, &picture->rtv, FALSE, nullptr);
+    else list_->OMSetRenderTargets(0, nullptr, FALSE, &small.dsv);
+    list_->SetGraphicsRootSignature(soft_root_.Get());
+    list_->SetPipelineState(picture ? soft_up_.Get() : soft_down_.Get());
+    list_->SetGraphicsRootDescriptorTable(0, gpu);
+    list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const Tex& to = picture ? *picture : small;
+    const D3D12_VIEWPORT v{0, 0, float(to.px(to.width)), float(to.px(to.height)), 0.0f, 1.0f};
+    list_->RSSetViewports(1, &v);
+    const D3D12_RECT sc{0, 0, LONG(to.px(to.width)), LONG(to.px(to.height))};
+    list_->RSSetScissorRects(1, &sc);
+    list_->DrawInstanced(3, 1, 0, 0);
+  }
+  void init_soft() {
+    if (!present_root_) init_present();
+    D3D12_DESCRIPTOR_RANGE range{};
+    range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors = 3;
+    D3D12_ROOT_PARAMETER p{};
+    p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p.DescriptorTable.NumDescriptorRanges = 1;
+    p.DescriptorTable.pDescriptorRanges = &range;
+    p.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_ROOT_SIGNATURE_DESC rsd{};
+    rsd.NumParameters = 1;
+    rsd.pParameters = &p;
+    ComPtr<ID3DBlob> blob, error;
+    HR(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error));
+    HR(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&soft_root_)));
+    for (const bool up : {false, true}) {
+      ComPtr<ID3DBlob> ps, errors;
+      const HRESULT hr = D3DCompile(kSoftHlsl, std::strlen(kSoftHlsl), "soft", nullptr, nullptr, up ? "up" : "down",
+                                    "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+      if (FAILED(hr) && errors) std::fprintf(stderr, "%s\n", static_cast<const char*>(errors->GetBufferPointer()));
+      HR(hr);
+      D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+      pd.pRootSignature = soft_root_.Get();
+      pd.VS = {present_vs_->GetBufferPointer(), present_vs_->GetBufferSize()};
+      pd.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+      pd.SampleMask = UINT_MAX;
+      pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+      pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+      pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+      pd.SampleDesc.Count = 1;
+      if (up) {
+        auto& b = pd.BlendState.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = b.SrcBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlend = b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        b.RenderTargetWriteMask = 7;
+        pd.NumRenderTargets = 1;
+        pd.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+      } else {
+        pd.DepthStencilState.DepthEnable = TRUE;
+        pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+        pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+        pd.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+      }
+      HR(device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(up ? &soft_up_ : &soft_down_)));
+    }
+  }
+  // At the end of a frame's commands.
+  void soft_store() {
+    soft_end();
+    if (const std::uint32_t n = soft_runs_[context_])
+      list_->ResolveQueryData(soft_queries_.Get(), D3D12_QUERY_TYPE_OCCLUSION, context_ * kSoftRuns, n, soft_data_.Get(),
+                              context_ * kSoftRuns * 8);
+  }
+  // Once the GPU has done that context's: which runs have enough smoke to be worth it.
+  void soft_judge() {
+    const std::uint32_t n = soft_runs_[context_];
+    soft_runs_[context_] = 0;
+    for (std::uint32_t i = n; i < kSoftRuns; ++i) soft_on_[i] = false;
+    if (!n) return;
+    const D3D12_RANGE range{context_ * kSoftRuns * 8, (context_ * kSoftRuns + n) * 8}, none{};
+    std::uint8_t* p = nullptr;
+    if (FAILED(soft_data_->Map(0, &range, reinterpret_cast<void**>(&p)))) return;
+    const double screen = 1280.0 * 720.0 * double(scale_) * double(scale_);
+    for (std::uint32_t i = 0; i < n; ++i) {
+      std::uint64_t v;
+      std::memcpy(&v, p + range.Begin + i * 8, 8);
+      const double screens = double(v) * (soft_was_small_[context_][i] ? 4.0 : 1.0) / screen;
+      soft_on_[i] = screens > (soft_on_[i] ? 1.4 : 2.0);  // two limits, so that it does not go back and forth
+    }
+    soft_data_->Unmap(0, &none);
+  }
+
   void clear_target(Tex& target) {
     ++target.writes;
     Tex& t = drawn(target);
@@ -2046,6 +2277,7 @@ struct D3D12Renderer::Impl {
   void draw(const Draw& d, const std::vector<std::uint32_t>& r) {
     const std::uint32_t mode = r[RB_MODECONTROL] & 7u;
     if (mode == 6) {
+      soft_end();
       if (gpu_prof_) {
         char b[160];
         std::snprintf(b, sizeof b, "resolve %u: control %08X dest %08X %ux%u pitch %u", stats_.resolves, r[RB_COPY_CONTROL],
@@ -2126,6 +2358,8 @@ struct D3D12Renderer::Impl {
       ++stats_.skipped_other;
       return;
     }
+    const bool soft = soft_can(r, color, depth, grow, mask, type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE && !rect);
+    if (soft_run_ && (!soft || color->uid != soft_color_of_ || depth->uid != soft_depth_of_)) soft_end();
     // Textures (may record copies, so before the draw's own commands).
     // Only the slots whose fetch constant changed since the last draw are looked up.
     const std::uint32_t slots = slots_dirty_;
@@ -2174,6 +2408,15 @@ struct D3D12Renderer::Impl {
       srv_now_ = texture_table(tex2d_, cubes_now_);
     }
     if (samplers_changed) sampler_now_ = sampler_table(samp_);
+
+    if (soft && !soft_run_) soft_begin(*color, *depth);
+    std::uint32_t blend = r[RB_BLENDCONTROL0], write = mask;
+    if (soft && soft_small_) {  // it goes to the small target from here on
+      color = &soft_color_;
+      depth = &soft_depth_;
+      blend = soft_blend(blend);
+      write = 0xFu;
+    }
 
     // Constants and state, shared with the last draw where they are the same.
     WosState st{};
@@ -2234,7 +2477,7 @@ struct D3D12Renderer::Impl {
     const std::uint32_t cull = diag_ == 5 || rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
                                    ? 0u : r[PA_SU_SC_MODE_CNTL] & 7u;
     PipelineKey k{vs_index, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
-                  color ? std::uint32_t(color->format) : 0u, (depth ? 1u : 0u) | (pitch >> 16) << 4, r[RB_BLENDCONTROL0], mask,
+                  color ? std::uint32_t(color->format) : 0u, (depth ? 1u : 0u) | (pitch >> 16) << 4, blend, write,
                   depthctl & 0x76u, cull};
     if (!color && !(st.spec & 2u) && !no_depth_only_ && !shapes_depth(ps_index, d.ps)) k.ps = kNoShader;
     if (!pipeline_now_ || pipeline_by_ < k || k < pipeline_by_) {
@@ -2571,6 +2814,17 @@ struct D3D12Renderer::Impl {
   std::uint32_t next_uid_ = 0;
   std::vector<Band> bands_;  // per draw of this frame
   int diag_ = std::getenv("WOS_RENDER_DIAG") ? std::atoi(std::getenv("WOS_RENDER_DIAG")) : 0;
+  // WOS_RENDER_SOFT=0: smoke always at full size, 1: always at half, otherwise when there is much.
+  const int soft_mode_ = std::getenv("WOS_RENDER_SOFT") ? std::atoi(std::getenv("WOS_RENDER_SOFT")) : 2;
+  bool soft_on_[kSoftRuns]{}, soft_run_ = false, soft_small_ = false, soft_counting_ = false;
+  std::uint32_t soft_color_of_ = 0, soft_depth_of_ = 0;
+  std::uint32_t soft_runs_[kContexts]{};
+  bool soft_was_small_[kContexts][kSoftRuns]{};
+  Tex soft_color_, soft_depth_;
+  ComPtr<ID3D12RootSignature> soft_root_;
+  ComPtr<ID3D12PipelineState> soft_up_, soft_down_;
+  ComPtr<ID3D12QueryHeap> soft_queries_;
+  ComPtr<ID3D12Resource> soft_data_;
   const bool no_solid_ = std::getenv("WOS_RENDER_NO_SOLID") != nullptr;
   int gpu_prof_ = std::getenv("WOS_RENDER_GPUPROF") ? std::atoi(std::getenv("WOS_RENDER_GPUPROF")) : 0;
   ComPtr<ID3D12QueryHeap> mark_heap_, work_heap_;
