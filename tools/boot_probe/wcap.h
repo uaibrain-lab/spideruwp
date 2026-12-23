@@ -112,7 +112,12 @@ class Writer {
 
   // Returns the id of this microcode, writing it once per distinct content.
   std::uint32_t shader(std::uint32_t type, std::uint32_t address, const std::vector<std::uint8_t>& be_code) {
-    const auto key = std::make_tuple(type, address, fnv1a(be_code.data(), be_code.size()));
+    return shader(type, address, be_code, hash64(be_code.data(), be_code.size()));
+  }
+  // The same for a caller that remembers hash64 of the code.
+  std::uint32_t shader(std::uint32_t type, std::uint32_t address, const std::vector<std::uint8_t>& be_code,
+                       std::uint64_t hash) {
+    const auto key = std::make_tuple(type, address, hash);
     auto it = shaders_.find(key);
     if (it != shaders_.end()) return it->second;
     const std::uint32_t id = std::uint32_t(shaders_.size());

@@ -57,7 +57,6 @@ class Bell {
     CloseHandle(event_);
     if (timer_) CloseHandle(timer_);
   }
-  void quiet() { ResetEvent(event_); }
   void ring() { SetEvent(event_); }
   void wait(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds t) {
     lock.unlock();
@@ -75,7 +74,6 @@ class Bell {
  private:
   HANDLE event_, timer_;
 #else
-  void quiet() {}
   void ring() { cv_.notify_one(); }
   void wait(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds t) { cv_.wait_for(lock, t); }
 
@@ -86,7 +84,7 @@ class Bell {
 struct Waiter {
   Bell bell;
   const std::vector<std::uint32_t>* objs = nullptr;
-  bool woken = false;  // told since it last looked
+  bool woken = false;  // told since it last looked (a call left over from before means one look too many)
 };
 std::list<Waiter*> g_waiters;
 std::map<std::uint32_t, std::uint32_t> g_handles;   // handle -> guest object
@@ -105,6 +103,7 @@ void wake(std::uint32_t obj, std::int32_t count = 0) {
     const bool counts = !everyone && w->objs->size() == 1;
     if (counts && (w->woken || count == 0)) continue;
     if (counts) --count;
+    if (w->woken) continue;  // called already and not looked yet: the game pulses its workers for every job
     w->woken = true;
     w->bell.ring();
   }
@@ -311,7 +310,6 @@ std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all
       listed.on = true;
     }
     self.woken = false;
-    self.bell.quiet();
     // A look now and then even when nobody calls, should the game ever signal
     // an object by writing to it. (At the deadline there is one last look too.)
     std::chrono::nanoseconds nap = std::chrono::milliseconds(50);

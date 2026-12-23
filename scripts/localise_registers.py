@@ -23,7 +23,11 @@ F loads livein(F) at entry and stores demand(F) at each return. In code that
 follows the convention all of these are empty and nothing is emitted.
 
 Argument and result registers (r1-r10, r13, f1-f13, v1-v13), the seldom used CR fields, LR,
-MSR and FPSCR stay in the context. The output is game code: never commit it."""
+MSR and FPSCR stay in the context.
+
+Calls also go straight to the function's body instead of the weak name a host
+may replace, except for the functions the host does replace (PPC_FUNC(sub_...)
+in tools/): the compiler can then inline them. The output is game code: never commit it."""
 import re
 import shutil
 import sys
@@ -355,6 +359,10 @@ class Program:
     def __init__(self):
         self.functions = {}
         self.strange = defaultdict(int)
+        self.hooked = set()
+        for path in (Path(__file__).resolve().parent.parent / "tools").rglob("*.cpp"):
+            self.hooked.update(re.findall(r"PPC_FUNC\((sub_[0-9A-F]+)\)",
+                                          path.read_text(encoding="utf-8", errors="replace")))
 
     def out(self):
         """Registers each function may leave changed, through the calls it makes."""
@@ -485,7 +493,7 @@ class Program:
                 work.append(x)
         return rounds
 
-    def emit(self, f):
+    def emit(self, f, declared):
         order, ends, text = f.at
         lines = f.lines
         used = f.livein | f.demand
@@ -517,7 +525,11 @@ class Program:
                     if f.calls[i] is None and back:
                         self.strange["indirect calls read back (check)"] += 1
                 out += [indent + s for s in give(passed)]
-                out.append(local(line))
+                line = local(line)
+                if f.calls[i] in self.functions and f.calls[i] not in self.hooked:
+                    line = line.replace(f.calls[i] + "(", "__imp__" + f.calls[i] + "(")
+                    declared.add(f.calls[i])
+                out.append(line)
                 out += [indent + s for s in take(back)]
                 used |= effect(t)[0]
                 continue
@@ -577,12 +589,14 @@ def main():
           f"({sum(1 for f in fs if f.livein & KEPT)} of the kept ones), give some back: "
           f"{sum(1 for f in fs if f.demand)} ({sum(1 for f in fs if f.demand & KEPT)})", flush=True)
     for name, (lines, found) in units.items():
-        out, at = [], 0
+        out, at, declared = [], 0, set()
         for f in found:
             out += lines[at:f.first]
-            out += program.emit(f)
+            out += program.emit(f, declared)
             at = f.last
         out += lines[at:]
+        first = next(i for i, line in enumerate(out) if line.startswith("__attribute__"))
+        out[first:first] = [f'extern "C" PPC_FUNC(__imp__{n});' for n in sorted(declared)] + [""]
         text = "\n".join(out)
         path = target / name
         if not path.exists() or path.read_text(encoding="utf-8") != text:

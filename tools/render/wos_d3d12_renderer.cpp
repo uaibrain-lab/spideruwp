@@ -1642,6 +1642,13 @@ struct D3D12Renderer::Impl {
     auto it = shader_ids_.find(k);
     if (it != shader_ids_.end()) return it->second;
     auto sh = cap_->shaders.find(id);
+    // Ids are of one frame only; the microcode at an address is mostly the same
+    // for as long as a scene lasts, and comparing it is much cheaper than the rest.
+    SeenShader* seen = nullptr;
+    if (sh != cap_->shaders.end()) {
+      seen = &seen_shaders_[std::uint64_t(interp | (pixel ? 1u << 31 : 0u)) << 32 | sh->second.address];
+      if (seen->index != ~0u && seen->code == sh->second.code) return shader_ids_[k] = seen->index;
+    }
     std::string key;
     std::vector<std::uint8_t> dxil;
     std::uint32_t index = ~0u;
@@ -1649,8 +1656,17 @@ struct D3D12Renderer::Impl {
       auto g = blob_ids_.find(key);
       index = g != blob_ids_.end() ? g->second : add_blob(key, std::move(dxil));
     }
+    if (seen) {
+      seen->index = index;
+      if (index != ~0u) seen->code = sh->second.code;
+    }
     return shader_ids_[k] = index;
   }
+  struct SeenShader {
+    std::vector<std::uint8_t> code;
+    std::uint32_t index = ~0u;
+  };
+  std::unordered_map<std::uint64_t, SeenShader> seen_shaders_;
 
   // The same, through a small table for the ones this frame already looked up.
   struct KnownShader {

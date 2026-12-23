@@ -20,6 +20,7 @@
 
 #include "wos_log_thread.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #if defined(_WIN32)
@@ -240,6 +241,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   unsigned w_decoded = 0;
   double w_block_mb = 0;
   auto last_shown = std::chrono::steady_clock::now();
+  std::vector<float> times;  // between the pictures of the last report window
   while (frames.take(bytes)) {
     frames.set_phase(1);
     auto t0 = std::chrono::steady_clock::now();
@@ -287,6 +289,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       const auto shown = std::chrono::steady_clock::now();
       const double whole = std::chrono::duration<double, std::milli>(shown - last_shown).count();
       last_shown = shown;
+      times.push_back(float(whole));
       if (whole > 60 && drawn > 2) {
         const auto& fs = renderer.stats();
         std::fprintf(stderr,
@@ -315,6 +318,13 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
                      "draws %.1f, gpu wait %.1f (busy %.1f), show %.1f; memory in use %u MB\n",
                      w_parse / n, w_upload / n, w_block_mb / n, w_tex / n, w_decoded / n, w_draws / n, w_gpu / n,
                      w_gpu_busy / n, w_present / n, wos_play_memory_mb());
+      }
+      if (!times.empty()) {  // drops hide in an average: how even the pictures came
+        std::sort(times.begin(), times.end());
+        const auto late = times.end() - std::upper_bound(times.begin(), times.end(), 20.0f);
+        std::fprintf(stderr, "[pace] of %zu pictures %d later than 20 ms; half within %.1f, 95%% within %.1f, worst %.1f\n",
+                     times.size(), int(late), times[times.size() / 2], times[times.size() * 95 / 100], times.back());
+        times.clear();
       }
       w_parse = w_upload = w_tex = w_draws = w_gpu = w_present = w_gpu_busy = 0;
       w_decoded = 0;

@@ -38,6 +38,12 @@ target_include_directories(wos_ppc PUBLIC "${WOS_PPC_DIR}" "${CMAKE_CURRENT_SOUR
 # Optimised for the console's processor (Zen 2) whatever the build type says;
 # x86-64-v3 keeps other computers working.
 set(WOS_OPTIMIZE "-O2" CACHE STRING "Optimisation of the recompiled game and of the host around it")
+# Inlining across the 300 generated files.
+option(WOS_LTO "Link-time optimisation (ThinLTO; needs lld)" OFF)
+if(WOS_LTO)
+  target_compile_options(wos_ppc PUBLIC -flto=thin)
+  target_link_options(wos_ppc PUBLIC -flto=thin -fuse-ld=lld ${WOS_OPTIMIZE})
+endif()
 # Profile-guided build: "generate" makes a program that writes how often each
 # piece of code runs (LLVM_PROFILE_FILE), a .profdata file made from that by
 # llvm-profdata is used. Profiles come from the game: keep them out of Git.

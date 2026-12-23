@@ -237,8 +237,10 @@ void cap_block(std::uint32_t gpu, std::uint32_t bytes) {
 // same few hundred shaders over and over: comparing beats copying and hashing.
 struct CapCode {
   std::vector<std::uint8_t> code;
+  std::uint64_t hash = 0, frame = 0;  // frame: the recorded frame `id` is of
   std::uint32_t id = 0;
 };
+std::uint64_t g_cap_code_frame = 1;
 std::map<std::tuple<int, std::uint32_t, std::uint32_t>, CapCode> g_cap_code;
 
 void cap_shader(int type) {
@@ -251,7 +253,12 @@ void cap_shader(int type) {
     const std::size_t size = std::size_t(b.dwords) * 4;
     if (known.code.empty() || known.code.size() != size || std::memcmp(known.code.data(), now, size) != 0) {
       known.code.assign(now, now + size);
-      known.id = g_cap.shader(std::uint32_t(type), b.address, known.code);
+      known.hash = wcap::hash64(known.code.data(), size);
+      known.frame = 0;
+    }
+    if (known.frame != g_cap_code_frame) {  // new to this frame
+      known.id = g_cap.shader(std::uint32_t(type), b.address, known.code, known.hash);
+      known.frame = g_cap_code_frame;
     }
     g_cap_shader_id[type] = known.id;
     return;
@@ -358,8 +365,11 @@ void cap_draw() {
   const std::uint32_t slots = g_cap_slots;
   g_cap_slots = 0;
   // Vertex buffers: every vertex fetch constant (3 per 6-dword slot) of type 3.
-  for (std::uint32_t i = 0; i < 96; ++i) {
-    if (!((slots >> (i / 3)) & 1u)) continue;
+  for (std::uint32_t i = 0; slots && i < 96; ++i) {
+    if (!((slots >> (i / 3)) & 1u)) {
+      i += 2;  // the slot's other two
+      continue;
+    }
     if ((g_cp.regs[wos_pm4::kFetchConstantBase + i / 3 * 6] & 3u) == 2u) continue;  // the slot is a texture's
     const std::uint32_t d0 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2];
     const std::uint32_t d1 = g_cp.regs[wos_pm4::kFetchConstantBase + i * 2 + 1];
@@ -368,7 +378,7 @@ void cap_draw() {
     cap_block(addr, bytes);
   }
   // Textures: mip 0 of every texture fetch constant (type 2), tiled size rounded up.
-  for (std::uint32_t slot = 0; slot < 32; ++slot) {
+  for (std::uint32_t slot = 0; slot < 32 && slots >> slot; ++slot) {
     const std::uint32_t* d = &g_cp.regs[wos_pm4::kFetchConstantBase + slot * 6];
     if (!((slots >> slot) & 1u) || (d[0] & 3u) != 2u) continue;
     const std::uint32_t format = d[1] & 0x3Fu, base = d[1] & 0xFFFFF000u;
@@ -435,7 +445,8 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
   g_cap_slots = ~0u;
-  g_cap_code.clear();
+  ++g_cap_code_frame;
+  if (g_cap_code.size() > 8192) g_cap_code.clear();
   g_bands.scene = false;
   g_bands.draws.clear();
   std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
@@ -496,7 +507,8 @@ void cap_swap(unsigned index, std::uint32_t front) {
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
   g_cap_slots = ~0u;
-  g_cap_code.clear();
+  ++g_cap_code_frame;
+  if (g_cap_code.size() > 8192) g_cap_code.clear();
   g_bands.scene = false;
   g_bands.draws.clear();
   std::fill(g_page_seen.begin(), g_page_seen.end(), 0);
