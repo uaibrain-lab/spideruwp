@@ -34,14 +34,18 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -197,6 +201,12 @@ struct D3D12Renderer::Impl {
     submit();
   }
   ~Impl() {
+    {
+      std::lock_guard<std::mutex> g(jobs_lock_);
+      jobs_stop_ = true;
+    }
+    jobs_ready_.notify_all();
+    for (auto& w : job_workers_) w.join();
     wait_idle();  // the GPU may still use what goes away here
     CloseHandle(event_);
   }
@@ -243,6 +253,7 @@ struct D3D12Renderer::Impl {
       if (pass + 1 < passes) {
         Stats keep = stats_;
         stats_ = Stats{};
+    pipeline_wait_ = kPipelineWaitMs;
         stats_.textures = keep.textures;
         stats_.texture_fallbacks = keep.texture_fallbacks;
         stats_.blocks = keep.blocks;
@@ -1428,18 +1439,70 @@ struct D3D12Renderer::Impl {
   ID3D12PipelineState* pipeline(const PipelineKey& k) {
     auto it = pipelines_.find(k);
     if (it != pipelines_.end()) return it->second.Get();
+    if (background_) return ordered_pipeline(k);
     ComPtr<ID3D12PipelineState> p = create_pipeline(k);
     if (p) list_pipeline(k);
     return (pipelines_[k] = p).Get();
   }
 
+  // Background mode: threads create the pipelines. The first draws that need
+  // one wait for it, all together at most kPipelineWaitMs per frame (most take
+  // less); after that they are left out until it is ready.
+  static constexpr double kPipelineWaitMs = 8.0;
+  struct Job {
+    PipelineKey k;
+    const std::vector<std::uint8_t>*vs, *ps;
+  };
+  ID3D12PipelineState* ordered_pipeline(const PipelineKey& k) {
+    std::unique_lock<std::mutex> g(jobs_lock_);
+    if (ordered_.insert(k).second) {
+      ++stats_.new_pipelines;
+      jobs_.push_back({k, &blobs_[k.vs], k.ps == kNoShader ? nullptr : &blobs_[k.ps]});
+      if (job_workers_.empty())
+        for (int i = 0; i < 2; ++i) job_workers_.emplace_back([this] { make_pipelines(); });
+      jobs_ready_.notify_one();
+    }
+    auto done = made_.find(k);
+    if (done == made_.end() && pipeline_wait_ > 0) {
+      const auto t0 = std::chrono::steady_clock::now();
+      jobs_done_.wait_for(g, std::chrono::duration<double, std::milli>(pipeline_wait_),
+                          [&] { return (done = made_.find(k)) != made_.end(); });
+      pipeline_wait_ -= std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    if (done == made_.end()) return nullptr;
+    const ComPtr<ID3D12PipelineState> p = done->second;
+    made_.erase(done);
+    ordered_.erase(k);
+    g.unlock();
+    if (p) list_pipeline(k);
+    return (pipelines_[k] = p).Get();
+  }
+  void make_pipelines() {
+    std::unique_lock<std::mutex> g(jobs_lock_);
+    for (;;) {
+      jobs_ready_.wait(g, [&] { return jobs_stop_ || !jobs_.empty(); });
+      if (jobs_stop_) return;
+      const Job j = jobs_.front();
+      jobs_.pop_front();
+      g.unlock();
+      ComPtr<ID3D12PipelineState> p = create_pipeline(j.k, j.vs, j.ps);
+      g.lock();
+      made_[j.k] = p;
+      jobs_done_.notify_all();
+    }
+  }
+
   // Only reads the renderer's state: preload() calls it from several threads.
   ComPtr<ID3D12PipelineState> create_pipeline(const PipelineKey& k) const {
-    const auto& vs = blobs_[k.vs];
+    return create_pipeline(k, &blobs_[k.vs], k.ps == kNoShader ? nullptr : &blobs_[k.ps]);
+  }
+  ComPtr<ID3D12PipelineState> create_pipeline(const PipelineKey& k, const std::vector<std::uint8_t>* vs_code,
+                                              const std::vector<std::uint8_t>* ps_code) const {
+    const auto& vs = *vs_code;
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = root_.Get();
     pd.VS = {vs.data(), vs.size()};
-    if (k.ps != kNoShader) pd.PS = {blobs_[k.ps].data(), blobs_[k.ps].size()};
+    if (ps_code) pd.PS = {ps_code->data(), ps_code->size()};
     if (k.rect) pd.GS = {rect_gs_.data(), rect_gs_.size()};
     D3D12_RENDER_TARGET_BLEND_DESC& b = pd.BlendState.RenderTarget[0];
     const std::uint32_t cs = k.blend & 0x1Fu, co = (k.blend >> 5) & 7u, cd = (k.blend >> 8) & 0x1Fu;
@@ -2032,7 +2095,16 @@ struct D3D12Renderer::Impl {
   bool no_depth_only_ = std::getenv("WOS_RENDER_KEEP_PS") != nullptr;  // WOS_RENDER_KEEP_PS=1: never drop one
   std::map<std::tuple<bool, std::uint32_t, std::uint32_t>, std::uint32_t> shader_ids_;  // this frame's
   std::map<std::string, std::uint32_t> blob_ids_;
-  std::vector<std::vector<std::uint8_t>> blobs_;
+  std::deque<std::vector<std::uint8_t>> blobs_;  // a deque: the background threads keep references
+  bool background_ = false;
+  double pipeline_wait_ = 0;  // ms this frame may still wait for pipelines
+  std::mutex jobs_lock_;
+  std::condition_variable jobs_ready_, jobs_done_;
+  std::deque<Job> jobs_;
+  std::set<PipelineKey> ordered_;
+  std::map<PipelineKey, ComPtr<ID3D12PipelineState>> made_;
+  std::vector<std::thread> job_workers_;
+  bool jobs_stop_ = false;
   std::vector<std::string> blob_names_;  // their cache keys
   std::map<PipelineKey, ComPtr<ID3D12PipelineState>> pipelines_;
   std::map<std::uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE> samplers_;
@@ -2088,6 +2160,72 @@ bool ShaderDirectory::get(bool pixel, std::uint32_t id, const CapShader*, std::u
 
 std::vector<std::uint8_t> ShaderDirectory::rectlist_gs() { return read_file(dir_ + "/rectlist_gs.dxil"); }
 
+ShaderCache::~ShaderCache() {
+  {
+    std::lock_guard<std::mutex> g(lock_);
+    stop_ = true;
+  }
+  ready_.notify_all();
+  for (auto& w : workers_) w.join();
+}
+
+void ShaderCache::set_translator(Translator t) {
+  translator_ = std::move(t);
+  if (!translator_) return;
+  // What earlier runs left untranslated.
+  std::error_code ec;
+  for (const auto& e : std::filesystem::directory_iterator(root_ + "/pending", ec)) {
+    const std::string name = e.path().stem().string();
+    if (e.path().extension() != ".bin" || name.size() < 4) continue;
+    const auto text = read_file(root_ + "/pending/" + name + ".interp");
+    const unsigned interp = text.empty() ? 16u : unsigned(std::atoi(std::string(text.begin(), text.end()).c_str()));
+    order(name, name[0] == 'p', interp, read_file(e.path().string()));
+  }
+}
+
+void ShaderCache::order(const std::string& key, bool pixel, std::uint32_t interp, std::vector<std::uint8_t> code) {
+  std::lock_guard<std::mutex> g(lock_);
+  if (code.empty() || !ordered_.insert(key).second) return;
+  jobs_.push_back({key, pixel, interp, std::move(code)});
+  if (workers_.empty())
+    for (int i = 0; i < 2; ++i) workers_.emplace_back([this] { translate(); });
+  ready_.notify_one();
+}
+
+void ShaderCache::translate() {
+  std::unique_lock<std::mutex> g(lock_);
+  for (;;) {
+    ready_.wait(g, [&] { return stop_ || !jobs_.empty(); });
+    if (stop_) return;
+    const Job j = std::move(jobs_.front());
+    jobs_.pop_front();
+    g.unlock();
+    const auto t0 = std::chrono::steady_clock::now();
+    std::string error;
+    std::vector<std::uint8_t> dxil = translator_(j.pixel, j.code, j.interp, error);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::error_code ec;
+    if (dxil.empty()) {
+      std::fprintf(stderr, "[shaders] %s cannot be translated: %.300s\n", j.key.c_str(), error.c_str());
+    } else {
+      std::fprintf(stderr, "[shaders] %s translated in %.0f ms\n", j.key.c_str(), ms);
+      const std::string path = root_ + "/" + j.key + ".dxil";
+      if (std::FILE* f = std::fopen((path + ".tmp").c_str(), "wb")) {
+        const bool whole = std::fwrite(dxil.data(), 1, dxil.size(), f) == dxil.size();
+        std::fclose(f);
+        if (whole) std::filesystem::rename(path + ".tmp", path, ec);
+      }
+      std::filesystem::remove(root_ + "/pending/" + j.key + ".bin", ec);
+      std::filesystem::remove(root_ + "/pending/" + j.key + ".interp", ec);
+    }
+    g.lock();
+    if (!dxil.empty()) {
+      done_[j.key] = std::move(dxil);
+      ++translated_;
+    }
+  }
+}
+
 bool ShaderCache::get(bool pixel, std::uint32_t, const CapShader* shader, std::uint32_t interp, std::string& key,
                       std::vector<std::uint8_t>& dxil) {
   if (!shader || shader->code.empty()) return false;
@@ -2097,6 +2235,12 @@ bool ShaderCache::get(bool pixel, std::uint32_t, const CapShader* shader, std::u
                                  (std::uint64_t(interp) << 1) ^ (pixel ? 1ull : 0ull);
   auto m = memo_.find(memo_key);
   if (m != memo_.end() && m->second.code == shader->code) {
+    if (m->second.dxil.empty() && translated_ != m->second.asked) {
+      std::lock_guard<std::mutex> g(lock_);
+      m->second.asked = translated_;
+      auto d = done_.find(m->second.key);
+      if (d != done_.end()) m->second.dxil = d->second;
+    }
     key = m->second.key;
     dxil = m->second.dxil;
     return !dxil.empty();
@@ -2122,6 +2266,7 @@ bool ShaderCache::get(bool pixel, std::uint32_t, const CapShader* shader, std::u
     }
     ++pending_;
   }
+  if (translator_) order(key, pixel, interp, shader->code);
   return false;
 }
 
@@ -2144,6 +2289,7 @@ const FrameStats& D3D12Renderer::stats() const { return impl_->stats_; }
 unsigned D3D12Renderer::preload(const std::function<void(unsigned, unsigned)>& progress) {
   return impl_->preload(progress);
 }
+void D3D12Renderer::set_background(bool on) { impl_->background_ = on; }
 void D3D12Renderer::wait_idle() { impl_->wait_idle(); }
 
 bool D3D12Renderer::picture(std::uint32_t& address, std::uint32_t& width, std::uint32_t& height) const {

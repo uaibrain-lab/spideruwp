@@ -27,6 +27,13 @@
 #include <string>
 #include <functional>
 #include <unordered_map>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <set>
+#include <thread>
 #include <vector>
 
 namespace wos_render {
@@ -67,6 +74,12 @@ class ShaderDirectory : public ShaderSource {
 class ShaderCache : public ShaderSource {
  public:
   explicit ShaderCache(std::string root) : root_(std::move(root)) {}
+  ~ShaderCache() override;
+  // Translates shaders met for the first time while the game runs, on threads of
+  // their own (and those in <root>/pending now); get() gives them once ready.
+  using Translator = std::function<std::vector<std::uint8_t>(bool pixel, const std::vector<std::uint8_t>& code,
+                                                             std::uint32_t interp, std::string& error)>;
+  void set_translator(Translator t);
   bool get(bool pixel, std::uint32_t id, const wos_replay::CapShader* shader, std::uint32_t interp,
            std::string& key, std::vector<std::uint8_t>& dxil) override;
   std::vector<std::uint8_t> rectlist_gs() override;
@@ -81,8 +94,26 @@ class ShaderCache : public ShaderSource {
     std::vector<std::uint8_t> code;  // the microcode, to rule out hash collisions
     std::string key;
     std::vector<std::uint8_t> dxil;  // empty: not translated yet
+    unsigned asked = 0;              // translated_ when last looked for
   };
   std::unordered_map<std::uint64_t, Memo> memo_;
+  struct Job {
+    std::string key;
+    bool pixel;
+    std::uint32_t interp;
+    std::vector<std::uint8_t> code;
+  };
+  void order(const std::string& key, bool pixel, std::uint32_t interp, std::vector<std::uint8_t> code);
+  void translate();
+  Translator translator_;
+  std::mutex lock_;
+  std::condition_variable ready_;
+  std::deque<Job> jobs_;
+  std::set<std::string> ordered_;
+  std::map<std::string, std::vector<std::uint8_t>> done_;
+  std::atomic<unsigned> translated_{0};
+  std::vector<std::thread> workers_;
+  bool stop_ = false;
 };
 
 struct FrameStats {
@@ -93,6 +124,7 @@ struct FrameStats {
   // spent waiting for the GPU, ms_gpu_busy how long the GPU itself took for the
   // last frame it finished (timestamps).
   double ms_upload = 0, ms_textures = 0, ms_draws = 0, ms_gpu = 0, ms_gpu_busy = 0;
+  unsigned new_pipelines = 0;  // ordered this frame (background mode)
   unsigned decoded = 0;  // textures decoded on the CPU this frame
 };
 
@@ -107,6 +139,11 @@ class D3D12Renderer {
 
   ID3D12Device* device();
   ID3D12CommandQueue* queue();
+
+  // on: pipelines met for the first time are made on other threads, and their
+  // draws are left out until then if that takes long (a live game). off: every
+  // draw waits for its pipeline (a replay).
+  void set_background(bool on);
 
   // Creates, on all processor threads, the pipelines earlier runs met (the
   // shader source's pipeline list), so that they do not stop the game at first

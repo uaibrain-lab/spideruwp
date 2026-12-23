@@ -14,6 +14,9 @@ New-Item -ItemType Directory -Force $Out, "$Out\shader-cache" | Out-Null
 Copy-Item $Exe "$Out\wos_play_uwp.exe" -Force
 Copy-Item "$repo\uwp\PlayAppxManifest.xml" "$Out\AppxManifest.xml" -Force
 Copy-Item "$kits\Redist\D3D\x64\d3dcompiler_47.dll" $Out -Force
+# Compiles the shaders the package does not have yet, while the game runs.
+$dxc = Get-ChildItem "$kits\bin\10.*\x64\dxcompiler.dll" | Sort-Object FullName | Select-Object -Last 1
+Copy-Item $dxc.FullName $Out -Force
 python "$repo\scripts\generate_launcher_assets.py" "$Out\Assets"
 robocopy $Shaders "$Out\shader-cache" *.dxil pipelines.txt /NJH /NJS /NDL /NFL /NP | Out-Null
 if ($WithGame) {

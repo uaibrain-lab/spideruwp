@@ -14,6 +14,9 @@
 #include "../boot_probe/wos_frames.h"
 #include "../boot_probe/xenos_texture.h"
 #include "../render/wos_d3d12_renderer.h"
+#if defined(WOS_TRANSLATOR)
+#include "../render/wos_translator.h"
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -155,11 +158,45 @@ struct RenderOptions {
   std::string png;          // test: last picture
 };
 
+// A translator for new shaders, or none when this build or this machine has no
+// dxcompiler.dll (beside the program; in the app package).
+inline wos_render::ShaderCache::Translator shader_translator() {
+#if defined(WOS_TRANSLATOR)
+#if WINAPI_FAMILY == WINAPI_FAMILY_APP
+  const HMODULE dll = LoadPackagedLibrary(L"dxcompiler.dll", 0);
+#else
+  const HMODULE dll = LoadLibraryW(L"dxcompiler.dll");
+#endif
+  void* create = dll ? reinterpret_cast<void*>(GetProcAddress(dll, "DxcCreateInstance")) : nullptr;
+  if (!create) {
+    std::fprintf(stderr, "[shaders] no dxcompiler.dll (error %lu): new shaders stay for wos_live.py\n", GetLastError());
+    return {};
+  }
+  return [create](bool pixel, const std::vector<std::uint8_t>& code, std::uint32_t interp, std::string& error) {
+    char why[400] = "";
+    std::size_t size = 0;
+    void* p = wos_translate_shader(create, pixel, code.data(), code.size(), interp, &size, why, sizeof why);
+    std::vector<std::uint8_t> dxil;
+    if (p) dxil.assign(static_cast<std::uint8_t*>(p), static_cast<std::uint8_t*>(p) + size);
+    wos_translator_free(p);
+    error = why;
+    return dxil;
+  };
+#else
+  return {};
+#endif
+}
+
 inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTarget* target) {
   std::unique_ptr<wos_render::ShaderSource> shaders;
-  if (o.cache) shaders = std::make_unique<wos_render::ShaderCache>(o.shader_dir);
+  if (o.cache) {
+    auto cache = std::make_unique<wos_render::ShaderCache>(o.shader_dir);
+    if (!o.stop_after) cache->set_translator(shader_translator());
+    shaders = std::move(cache);
+  }
   else shaders = std::make_unique<wos_render::ShaderDirectory>(o.shader_dir);
   wos_render::D3D12Renderer renderer(*shaders, o.warp);
+  renderer.set_background(!o.stop_after);
 #if !defined(WOS_PLAY_NO_GAME)
   wos_frames_resend_all();  // a new renderer has none of the game's memory yet
 #endif
@@ -200,9 +237,11 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   double w_parse = 0, w_upload = 0, w_tex = 0, w_draws = 0, w_gpu = 0, w_present = 0, w_gpu_busy = 0;
   unsigned w_decoded = 0;
   double w_block_mb = 0;
+  auto last_shown = std::chrono::steady_clock::now();
   while (frames.take(bytes)) {
     frames.set_phase(1);
     auto t0 = std::chrono::steady_clock::now();
+    const double waited = std::chrono::duration<double, std::milli>(t0 - last_shown).count();
     const bool ok = wos_replay::parse_capture(std::move(bytes), cap, false);
     w_parse += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (ok) {
@@ -242,6 +281,18 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       w_present += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
       ++drawn;
       ++since_drawn;
+      // A stutter: say where the time went.
+      const auto shown = std::chrono::steady_clock::now();
+      const double whole = std::chrono::duration<double, std::milli>(shown - last_shown).count();
+      last_shown = shown;
+      if (whole > 60 && drawn > 2) {
+        const auto& fs = renderer.stats();
+        std::fprintf(stderr,
+                     "[slow] frame %u took %.0f ms: waited %.0f for the game, memory %.0f, textures %.0f (%u decoded), "
+                     "draws %.0f (%u new pipelines, %u draws left out), gpu wait %.0f, show %.0f\n",
+                     drawn, whole, waited, fs.ms_upload, fs.ms_textures, fs.decoded, fs.ms_draws, fs.new_pipelines,
+                     fs.missing_shader, fs.ms_gpu, std::chrono::duration<double, std::milli>(shown - t0).count());
+      }
     }
     bytes.clear();
     frames.set_phase(0);

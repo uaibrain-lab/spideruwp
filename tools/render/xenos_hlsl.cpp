@@ -201,6 +201,23 @@ void structure_flow(std::string& s) {
   s.replace(at, end + tail.size() - at, "\n" + flat);
 }
 
+// Bare microcode to HLSL. `include`: text put at its start.
+std::string translate_ucode(bool pixel, const std::vector<uint8_t>& ucode, uint32_t interp, uint32_t pos,
+                            std::string_view include) {
+  // Pixel outputs: all four colours; depth too if the first pass writes it.
+  std::vector<uint8_t> bin = wrap_ucode(pixel, ucode, interp, pos, 0xF);
+  if (pixel) {
+    ShaderRecompiler probe;
+    probe.recompile(bin.data(), "");
+    if (probe.out.find("oDepth") != std::string::npos) bin = wrap_ucode(pixel, ucode, interp, pos, 0x1F);
+  }
+  ShaderRecompiler r;
+  r.recompile(bin.data(), include);
+  structure_flow(r.out);
+  return std::move(r.out);
+}
+
+#if !defined(WOS_TRANSLATOR_LIBRARY)
 int main(int argc, char** argv) {
   std::vector<uint8_t> bin;
   const char *out_path = nullptr, *inc_path = nullptr;
@@ -215,13 +232,17 @@ int main(int argc, char** argv) {
     const uint32_t pos = argc > 7 ? uint32_t(std::strtoul(argv[7], nullptr, 0)) : 0xFFu;
     out_path = argv[4];
     inc_path = argv[5];
-    // Pixel outputs: all four colours; depth too if the first pass writes it.
-    bin = wrap_ucode(pixel, ucode, interp, pos, 0xF);
-    if (pixel) {
-      ShaderRecompiler probe;
-      probe.recompile(bin.data(), "");
-      if (probe.out.find("oDepth") != std::string::npos) bin = wrap_ucode(pixel, ucode, interp, pos, 0x1F);
+    const auto inc = read_file(inc_path);
+    if (inc.empty()) {
+      std::fprintf(stderr, "cannot read input\n");
+      return 1;
     }
+    const std::string hlsl = translate_ucode(pixel, ucode, interp, pos, {reinterpret_cast<const char*>(inc.data()), inc.size()});
+    FILE* o = std::fopen(out_path, "wb");
+    if (!o) return 1;
+    std::fwrite(hlsl.data(), 1, hlsl.size(), o);
+    std::fclose(o);
+    return 0;
   } else if (argc >= 4) {
     bin = read_file(argv[1]);
     out_path = argv[2];
@@ -248,3 +269,4 @@ int main(int argc, char** argv) {
   std::printf("%s %s %zu\n", out_path, r.isPixelShader ? "pixel" : "vertex", r.out.size());
   return 0;
 }
+#endif  // WOS_TRANSLATOR_LIBRARY

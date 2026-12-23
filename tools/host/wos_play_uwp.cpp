@@ -18,6 +18,7 @@
 #include "wos_play_common.h"
 #include "wos_launcher.h"
 
+#include <set>
 #include <winrt/Windows.ApplicationModel.Activation.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.h>
@@ -79,7 +80,16 @@ void copy_shaders(const std::string& from, const std::string& to) {
   std::filesystem::create_directories(to, ec);
   for (const auto& e : std::filesystem::directory_iterator(from, ec)) {
     std::error_code each;
-    if (e.is_regular_file(each))
+    if (e.path().filename() == "pipelines.txt") {
+      // Both lists: the app adds what it meets to its own.
+      const std::filesystem::path mine = std::filesystem::path(to) / "pipelines.txt";
+      std::set<std::string> known;
+      std::string line;
+      for (std::ifstream in(mine); std::getline(in, line);) known.insert(line);
+      std::ofstream out(mine, std::ios::app);
+      for (std::ifstream in(e.path()); std::getline(in, line);)
+        if (known.insert(line).second) out << line << "\n";
+    } else if (e.is_regular_file(each))
       std::filesystem::copy_file(e.path(), std::filesystem::path(to) / e.path().filename(),
                                  std::filesystem::copy_options::update_existing, each);
   }
