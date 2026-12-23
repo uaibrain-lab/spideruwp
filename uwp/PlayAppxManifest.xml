@@ -4,7 +4,7 @@
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap rescap">
-  <Identity Name="SpiderUWP.Play" Publisher="CN=SpiderUWPDev" Version="0.4.1.0" ProcessorArchitecture="x64"/>
+  <Identity Name="SpiderUWP.Play" Publisher="CN=SpiderUWPDev" Version="0.5.0.0" ProcessorArchitecture="x64"/>
   <Properties>
     <DisplayName>Spider UWP</DisplayName>
     <PublisherDisplayName>SpiderUWP Contributors</PublisherDisplayName>
