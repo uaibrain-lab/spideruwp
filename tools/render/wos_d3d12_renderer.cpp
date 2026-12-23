@@ -149,6 +149,10 @@ struct Tex {
   bool pooled = false;  // from pooled(): dropped, it is used again
   std::uint32_t writes = 0;  // targets: counts what may have changed the contents
   std::uint32_t from_uid = 0, from_writes = 0;  // resolved ones: the target and contents they are a copy of
+  // Targets with several samples per pixel are drawn into `many`; `res` gets one per
+  // pixel when it is read (flatten()), and then holds the contents as of `flat_writes`.
+  Tex* many = nullptr;
+  std::uint32_t flat_writes = 0;
 };
 
 // Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64).
@@ -192,6 +196,11 @@ V vs(uint id : SV_VertexID) {
   return v;
 }
 float4 ps(V v) : SV_Target { return float4(saturate(picture.Sample(linear_clamp, v.uv).rgb * exposure), 1); }
+)";
+// The first sample of a depth buffer with several, as the console's depth resolves take.
+const char* kFlattenHlsl = R"(
+Texture2DMS<float> depth : register(t0);
+float ps(float4 pos : SV_Position) : SV_Depth { return depth.Load(int2(pos.xy), 0); }
 )";
 
 }  // namespace
@@ -490,6 +499,7 @@ struct D3D12Renderer::Impl {
       Tex t = p;
       pool_.erase(pool_.begin() + std::ptrdiff_t(i));
       t.from_uid = 0;
+      t.many = nullptr;
       return t;
     }
     Tex t;
@@ -736,7 +746,7 @@ struct D3D12Renderer::Impl {
 
   Tex texture(std::uint32_t w, std::uint32_t h, DXGI_FORMAT resource_format, DXGI_FORMAT view_format,
               D3D12_RESOURCE_FLAGS flags, const D3D12_CLEAR_VALUE* clear = nullptr, std::uint32_t mips = 1,
-              float scale = 1.0f) {
+              float scale = 1.0f, UINT samples = 1) {
     Tex t;
     t.width = w;
     t.height = h;
@@ -750,7 +760,7 @@ struct D3D12Renderer::Impl {
     rd.DepthOrArraySize = 1;
     rd.MipLevels = UINT16(mips);
     rd.Format = resource_format;
-    rd.SampleDesc.Count = 1;
+    rd.SampleDesc.Count = samples;
     rd.Flags = flags;
     t.format = view_format;
     t.state = D3D12_RESOURCE_STATE_COMMON;
@@ -758,9 +768,9 @@ struct D3D12Renderer::Impl {
     HR(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, t.state, clear, IID_PPV_ARGS(&t.res)));
     D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
     sd.Format = view_format;
-    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    sd.ViewDimension = samples > 1 ? D3D12_SRV_DIMENSION_TEXTURE2DMS : D3D12_SRV_DIMENSION_TEXTURE2D;
     sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    sd.Texture2D.MipLevels = mips;
+    if (samples == 1) sd.Texture2D.MipLevels = mips;
     if (!free_slots_.empty()) {
       t.slot = int(free_slots_.back());
       free_slots_.pop_back();
@@ -967,7 +977,7 @@ struct D3D12Renderer::Impl {
       if (copy && (r[RB_COPY_CONTROL] & 7u) < 4u && ((r[RB_COPY_CONTROL] >> 20) & 3u) != 3u)
         ends.push_back({draws.size() - 1, r[RB_SURFACE_INFO], r[RB_COPY_DEST_PITCH], tl & 0x7FFFu, br & 0x7FFFu,
                         (tl >> 16) & 0x7FFFu, (br >> 16) & 0x7FFFu});
-      const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
+      const std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
       if (!pitch) continue;
       const std::uint32_t source = copy ? r[RB_COPY_CONTROL] & 7u : 0u;
       std::vector<TargetKey>& now = plan_keys_;
@@ -982,7 +992,7 @@ struct D3D12Renderer::Impl {
         right = std::min(br & 0x7FFFu, r[RB_COPY_DEST_PITCH] & 0x3FFFu);
       } else if ((r[PA_CL_VTE_CNTL] & 3u) == 3u) {
         const float xs = std::fabs(as_float(r[PA_CL_VPORT_XSCALE])), xo = as_float(r[PA_CL_VPORT_XSCALE + 1]);
-        if (std::isfinite(xs) && std::isfinite(xo) && xs + xo >= 1.0f && xs + xo <= float(pitch))
+        if (std::isfinite(xs) && std::isfinite(xo) && xs + xo >= 1.0f && xs + xo <= float(pitch & 0x3FFFu))
           right = std::uint32_t(std::ceil(xs + xo));
       }
       for (const TargetKey& k : now) {
@@ -1034,13 +1044,20 @@ struct D3D12Renderer::Impl {
   // multiple of 80): a resolve of all of it can then take the texture itself.
   std::uint32_t planned_width(const TargetKey& key) const {
     auto it = planned_width_.find(key);
-    const std::uint32_t pitch = std::get<2>(key);
+    const std::uint32_t pitch = std::get<2>(key) & 0x3FFFu;
     return it != planned_width_.end() ? std::min(it->second, pitch) : pitch;
   }
 
   // The picture's own targets are drawn larger (set_scale); shadow maps, the
   // glow's and other small ones keep the game's size.
-  float pitch_scale(std::uint32_t pitch) const { return pitch == 1280u ? scale_ : 1.0f; }
+  float pitch_scale(std::uint32_t pitch) const { return (pitch & 0x3FFFu) == 1280u ? scale_ : 1.0f; }
+  // The row length of the targets, as in RB_SURFACE_INFO, and above it the samples per
+  // pixel to draw with where the game uses several (WOS_RENDER_AA): the picture's
+  // targets only. The same EDRAM with and without them is two targets.
+  std::uint32_t target_pitch(std::uint32_t surface_info) const {
+    const std::uint32_t pitch = surface_info & 0x3FFFu;
+    return aa_ > 1 && pitch == 1280u && ((surface_info >> 16) & 3u) ? pitch | aa_ << 16 : pitch;
+  }
 
   Tex& target(const TargetKey& key, Use use, DXGI_FORMAT f, std::uint32_t height) {
     auto it = targets_.find(key);
@@ -1053,11 +1070,99 @@ struct D3D12Renderer::Impl {
       targets_.erase(it);
     }
     Tex& out = targets_[key] = pooled(use, width, height, f, pitch_scale(std::get<2>(key)));
+    if (const UINT samples = std::get<2>(key) >> 16) out.many = &many_samples(key, out, samples);
     clear_target(out);
     return out;
   }
-  void clear_target(Tex& t) {
-    ++t.writes;
+  // The texture with several samples per pixel that a target is drawn into.
+  Tex& many_samples(const TargetKey& key, const Tex& one, UINT samples) {
+    Tex& t = many_[key];
+    if (t.res && t.width == one.width && t.height == one.height) return t;
+    if (t.res) drop(t);
+    D3D12_CLEAR_VALUE cv{};
+    if (one.depth) {
+      cv.Format = DXGI_FORMAT_D32_FLOAT;
+      cv.DepthStencil.Depth = depth_start();
+      t = texture(one.width, one.height, DXGI_FORMAT_R32_TYPELESS, one.format, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+                  &cv, 1, one.scale, samples);
+      t.depth = true;
+      t.dsv = view_slot(dsv_heap_.Get(), dsv_count_, dsv_size_, free_dsvs_);
+      D3D12_DEPTH_STENCIL_VIEW_DESC dd{};
+      dd.Format = DXGI_FORMAT_D32_FLOAT;
+      dd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMS;
+      device_->CreateDepthStencilView(t.res.Get(), &dd, t.dsv);
+    } else {
+      cv.Format = one.format;
+      t = texture(one.width, one.height, one.format, one.format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cv, 1,
+                  one.scale, samples);
+      t.rtv = view_slot(rtv_heap_.Get(), rtv_count_, rtv_size_, free_rtvs_);
+      device_->CreateRenderTargetView(t.res.Get(), nullptr, t.rtv);
+    }
+    return t;
+  }
+  // What a target is drawn into.
+  static Tex& drawn(Tex& t) { return t.many ? *t.many : t; }
+  // Brings a target's own texture up to date with its samples, before it is read:
+  // their average for colours, the first one for depth.
+  void flatten(Tex& t) {
+    if (!t.many || t.flat_writes == t.writes) return;
+    t.flat_writes = t.writes;
+    Tex& m = *t.many;
+    if (!t.depth) {
+      transition(m, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+      transition(t, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+      list_->ResolveSubresource(t.res.Get(), 0, m.res.Get(), 0, t.format);
+      return;
+    }
+    if (!present_root_) init_present();
+    if (!flatten_pso_) {
+      ComPtr<ID3DBlob> ps, errors;
+      HR(D3DCompile(kFlattenHlsl, std::strlen(kFlattenHlsl), "flatten", nullptr, nullptr, "ps", "ps_5_0",
+                    D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors));
+      D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+      pd.pRootSignature = present_root_.Get();
+      pd.VS = {present_vs_->GetBufferPointer(), present_vs_->GetBufferSize()};
+      pd.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+      pd.SampleMask = UINT_MAX;
+      pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+      pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+      pd.DepthStencilState.DepthEnable = TRUE;
+      pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+      pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+      pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+      pd.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+      pd.SampleDesc.Count = 1;
+      HR(device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&flatten_pso_)));
+    }
+    if (gpu_srv_count_ + 2 > (context_ + 1) * (kGpuSrvs / kContexts)) {  // one more for present()
+      std::fprintf(stderr, "descriptor heap full\n");
+      std::exit(1);
+    }
+    transition(m, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = gpu_srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = gpu_srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += SIZE_T(gpu_srv_count_) * srv_size_;
+    gpu.ptr += UINT64(gpu_srv_count_) * srv_size_;
+    ++gpu_srv_count_;
+    device_->CopyDescriptorsSimple(1, cpu, m.srv, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get()};
+    list_->SetDescriptorHeaps(1, heaps);
+    bind_heaps_ = true;  // the next draw sets everything again
+    list_->OMSetRenderTargets(0, nullptr, FALSE, &t.dsv);
+    list_->SetGraphicsRootSignature(present_root_.Get());
+    list_->SetPipelineState(flatten_pso_.Get());
+    list_->SetGraphicsRootDescriptorTable(1, gpu);
+    list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const D3D12_VIEWPORT v{0, 0, float(t.px(t.width)), float(t.px(t.height)), 0.0f, 1.0f};
+    list_->RSSetViewports(1, &v);
+    const D3D12_RECT sc{0, 0, LONG(t.px(t.width)), LONG(t.px(t.height))};
+    list_->RSSetScissorRects(1, &sc);
+    list_->DrawInstanced(3, 1, 0, 0);
+  }
+  void clear_target(Tex& target) {
+    ++target.writes;
+    Tex& t = drawn(target);
     if (t.depth) {
       transition(t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
       list_->ClearDepthStencilView(t.dsv, D3D12_CLEAR_FLAG_DEPTH, depth_start(), 0, 0, nullptr);
@@ -1085,7 +1190,9 @@ struct D3D12Renderer::Impl {
     if (no_take_ || t.width != w || t.height != h) return false;
     auto last = last_use_.find(key);
     if (last == last_use_.end() || last->second != draw_no_) return false;
+    flatten(t);
     Tex other = pooled(use_of(t), t.width, t.height, t.format, t.scale);
+    std::swap(other.many, t.many);
     set_resolved(dest, t);
     resolved_[dest].from_uid = 0;
     t = other;  // its contents do not matter: begin_frame() clears it
@@ -1095,6 +1202,7 @@ struct D3D12Renderer::Impl {
 
   void copy_rect(Tex& src, Tex& dst, std::uint32_t x0, std::uint32_t y0, std::uint32_t x1, std::uint32_t y1,
                  std::uint32_t dx, std::uint32_t dy) {
+    flatten(src);
     if (src.depth && (x0 || y0 || x1 != src.width || y1 != src.height || dst.width != x1 || dst.height != y1)) {
       // Direct3D 12 copies a depth buffer only whole: copy it to a same-size R32
       // texture first, then the rectangle from there.
@@ -1131,7 +1239,7 @@ struct D3D12Renderer::Impl {
     ++lookups_;
     const std::uint32_t ctl = r[RB_COPY_CONTROL];
     const std::uint32_t src = ctl & 7u, command = (ctl >> 20) & 3u;
-    const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
+    const std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
     const std::uint32_t dest = r[RB_COPY_DEST_BASE] & 0x1FFFF000u;
     const std::uint32_t dw = r[RB_COPY_DEST_PITCH] & 0x3FFFu, dh = (r[RB_COPY_DEST_PITCH] >> 16) & 0x3FFFu;
     const std::uint32_t dfmt = (r[RB_COPY_DEST_INFO] >> 7) & 0x3Fu;
@@ -1158,7 +1266,7 @@ struct D3D12Renderer::Impl {
         out.from_writes = z.writes;
         ++resolve_generation_[dest];
       }
-      transition(z, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+      transition(drawn(z), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     }
     if (src < 4 && command != 3 && dw && dh && pitch) {
       const std::uint32_t info = src == 0 ? r[RB_COLOR_INFO] : r[RB_COLOR1_INFO + src - 1];
@@ -1196,20 +1304,20 @@ struct D3D12Renderer::Impl {
       ++resolve_generation_[key];
       resolve_frame_[key] = frame_no_;
       last_resolve_ = key;
-      transition(rt, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      transition(drawn(rt), D3D12_RESOURCE_STATE_RENDER_TARGET);
       if ((ctl >> 8) & 1u) {  // colour clear, RB_COLOR_CLEAR read as A8R8G8B8
         const std::uint32_t c = r[RB_COLOR_CLEAR];
         const float cv[4] = {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
                              (c >> 24) / 255.0f};
-        list_->ClearRenderTargetView(rt.rtv, cv, 0, nullptr);
+        list_->ClearRenderTargetView(drawn(rt).rtv, cv, 0, nullptr);
         ++rt.writes;
       }
     }
     if ((ctl >> 9) & 1u && pitch) {  // depth clear, D24S8 value in RB_DEPTH_CLEAR
       Tex& z = depth_target(r[RB_DEPTH_INFO], pitch, std::max(y1, 16u));
       ++z.writes;
-      transition(z, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-      list_->ClearDepthStencilView(z.dsv, D3D12_CLEAR_FLAG_DEPTH, float(r[RB_DEPTH_CLEAR] >> 8) / 16777215.0f, 0, 0,
+      transition(drawn(z), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+      list_->ClearDepthStencilView(drawn(z).dsv, D3D12_CLEAR_FLAG_DEPTH, float(r[RB_DEPTH_CLEAR] >> 8) / 16777215.0f, 0, 0,
                                    nullptr);
     }
   }
@@ -1567,6 +1675,7 @@ struct D3D12Renderer::Impl {
 
   struct PipelineKey {
     std::uint32_t vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl, cull;
+    // depth: bit 0, there is a depth buffer; from bit 4, the samples per pixel when several
     bool operator<(const PipelineKey& o) const {
       return std::tie(vs, ps, topology, restart, rect, color_format, depth, blend, mask, depthctl, cull) <
              std::tie(o.vs, o.ps, o.topology, o.restart, o.rect, o.color_format, o.depth, o.blend, o.mask,
@@ -1667,7 +1776,7 @@ struct D3D12Renderer::Impl {
         ((k.depthctl >> 2) & 1u) ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
     // Xenos and Direct3D share the order of the compare functions (Never ... Always).
     pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC(((k.depthctl >> 4) & 7u) + 1);
-    if (k.depth && !pd.DepthStencilState.DepthEnable && pd.DepthStencilState.DepthWriteMask) {
+    if ((k.depth & 1u) && !pd.DepthStencilState.DepthEnable && pd.DepthStencilState.DepthWriteMask) {
       pd.DepthStencilState.DepthEnable = TRUE;  // write without test: always pass
       pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     }
@@ -1676,8 +1785,8 @@ struct D3D12Renderer::Impl {
     pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE(k.topology);
     pd.NumRenderTargets = k.color_format ? 1 : 0;
     pd.RTVFormats[0] = DXGI_FORMAT(k.color_format);
-    pd.DSVFormat = k.depth ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_UNKNOWN;
-    pd.SampleDesc.Count = 1;
+    pd.DSVFormat = (k.depth & 1u) ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_UNKNOWN;
+    pd.SampleDesc.Count = std::max(1u, k.depth >> 4);
     ComPtr<ID3D12PipelineState> p;
     const HRESULT hr = device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&p));
     if (FAILED(hr)) {
@@ -1718,11 +1827,21 @@ struct D3D12Renderer::Impl {
       if (std::sscanf(line, "%63s %63s %x %x %x %x %x %x %x %x %x", vs, ps, &k.topology, &k.restart, &k.rect,
                       &k.color_format, &k.depth, &k.blend, &k.mask, &k.depthctl, &k.cull) != 11)
         continue;
+      const std::uint32_t samples = k.depth >> 4;
+      if (samples > 1 && samples != aa_) continue;  // of another setting
       k.vs = blob(vs);
       k.ps = std::strcmp(ps, "-") == 0 ? kNoShader : blob(ps);
-      if (k.vs != ~0u && k.ps != ~0u && !(k.rect && rect_gs_.empty()) && !pipelines_.count(k)) {
-        pipelines_[k] = nullptr;
-        keys.push_back(k);
+      auto add = [&] {
+        if (k.vs != ~0u && k.ps != ~0u && !(k.rect && rect_gs_.empty()) && !pipelines_.count(k)) {
+          pipelines_[k] = nullptr;
+          keys.push_back(k);
+        }
+      };
+      add();
+      // A pipeline met without several samples may be needed with them now.
+      if (aa_ > 1 && !samples && (k.color_format == DXGI_FORMAT_R16G16B16A16_FLOAT || !k.color_format)) {
+        k.depth |= aa_ << 4;
+        add();
       }
     }
     std::fclose(f);
@@ -1919,7 +2038,7 @@ struct D3D12Renderer::Impl {
       ++stats_.missing_shader;
       return;
     }
-    const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
+    const std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
     if (!pitch) {
       ++stats_.skipped_other;
       return;
@@ -2055,7 +2174,7 @@ struct D3D12Renderer::Impl {
     const std::uint32_t cull = diag_ == 5 || rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
                                    ? 0u : r[PA_SU_SC_MODE_CNTL] & 7u;
     PipelineKey k{vs_index, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
-                  color ? std::uint32_t(color->format) : 0u, depth ? 1u : 0u, r[RB_BLENDCONTROL0], mask,
+                  color ? std::uint32_t(color->format) : 0u, (depth ? 1u : 0u) | (pitch >> 16) << 4, r[RB_BLENDCONTROL0], mask,
                   depthctl & 0x76u, cull};
     if (!color && !(st.spec & 2u) && !no_depth_only_ && !shapes_depth(ps_index, d.ps)) k.ps = kNoShader;
     if (!pipeline_now_ || pipeline_by_ < k || k < pipeline_by_) {
@@ -2067,8 +2186,9 @@ struct D3D12Renderer::Impl {
       ++stats_.missing_shader;
       return;
     }
-    if (color) transition(*color, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    if (depth) transition(*depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    const Tex *color_view = color ? &drawn(*color) : nullptr, *depth_view = depth ? &drawn(*depth) : nullptr;
+    if (color) transition(drawn(*color), D3D12_RESOURCE_STATE_RENDER_TARGET);
+    if (depth) transition(drawn(*depth), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     if (color) ++color->writes;
     if (depth && (depthctl & 6u) == 6u && ((depthctl >> 4) & 7u) != 0) ++depth->writes;  // tested, written, not "never"
     if (gpu_prof_) {
@@ -2094,9 +2214,9 @@ struct D3D12Renderer::Impl {
       std::memcpy(&was, &now, sizeof was);
       return true;
     };
-    const std::uint32_t color_uid = color ? color->uid : 0u, depth_uid = depth ? depth->uid : 0u;
+    const std::uint32_t color_uid = color ? color_view->uid : 0u, depth_uid = depth ? depth_view->uid : 0u;
     if (differs(n.color, color_uid) | differs(n.depth, depth_uid))
-      list_->OMSetRenderTargets(color ? 1 : 0, color ? &color->rtv : nullptr, FALSE, depth ? &depth->dsv : nullptr);
+      list_->OMSetRenderTargets(color ? 1 : 0, color ? &color_view->rtv : nullptr, FALSE, depth ? &depth_view->dsv : nullptr);
     if (differs(n.pso, p)) list_->SetPipelineState(p);
     if (differs(n.vs, vs_const_at_)) list_->SetGraphicsRootConstantBufferView(0, vs_const_at_);
     if (differs(n.ps, ps_const_at_)) list_->SetGraphicsRootConstantBufferView(1, ps_const_at_);
@@ -2367,6 +2487,14 @@ struct D3D12Renderer::Impl {
   std::size_t draw_no_ = 0;
   bool no_take_ = std::getenv("WOS_RENDER_COPY") != nullptr;  // WOS_RENDER_COPY=1: resolves always copy
   std::map<TargetKey, Tex> targets_;
+  std::map<TargetKey, Tex> many_;  // what those with several samples per pixel are drawn into
+  // WOS_RENDER_AA=2 or 4: samples per pixel where the game itself draws with four.
+  std::uint32_t aa_ = [] {
+    const char* v = std::getenv("WOS_RENDER_AA");
+    const int n = v ? std::atoi(v) : 1;
+    return n == 2 || n == 4 ? std::uint32_t(n) : 1u;
+  }();
+  ComPtr<ID3D12PipelineState> flatten_pso_;
   std::map<std::uint32_t, Tex> resolved_;
   std::vector<std::pair<std::uint64_t, Tex>> pool_;  // copy_texture()'s, and the frame they were dropped in
   std::map<std::uint32_t, std::uint32_t> resolve_frame_;

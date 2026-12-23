@@ -159,6 +159,7 @@ std::string choose_game(const SwapTarget& target, const std::string& local, cons
   wos_launcher::save(file, s);
   if (s.fps == 60 && !std::getenv("WOS_VBLANK_HZ")) _putenv_s("WOS_VBLANK_HZ", "120");
   if (s.lines == 1080 && !std::getenv("WOS_RENDER_SCALE")) _putenv_s("WOS_RENDER_SCALE", "1.5");
+  if (s.smooth && !std::getenv("WOS_RENDER_AA")) _putenv_s("WOS_RENDER_AA", std::to_string(s.smooth).c_str());
   return s.game;
 }
 

@@ -221,6 +221,7 @@ struct Settings {
   std::string game;
   int fps = 30;
   int lines = 1080;  // of the picture: 720 (the game's own) or 1080
+  int smooth = 0;    // samples per pixel for smooth edges: 0, 2 or 4 (the console's)
 };
 inline Settings load(const std::string& path) {
   Settings s;
@@ -230,11 +231,15 @@ inline Settings load(const std::string& path) {
     if (line.rfind("game=", 0) == 0) s.game = line.substr(5);
     if (line.rfind("fps=", 0) == 0) s.fps = std::atoi(line.c_str() + 4) == 60 ? 60 : 30;
     if (line.rfind("lines=", 0) == 0) s.lines = std::atoi(line.c_str() + 6) == 720 ? 720 : 1080;
+    if (line.rfind("smooth=", 0) == 0) {
+      const int n = std::atoi(line.c_str() + 7);
+      s.smooth = n == 2 || n == 4 ? n : 0;
+    }
   }
   return s;
 }
 inline void save(const std::string& path, const Settings& s) {
-  std::ofstream(path) << "game=" << s.game << "\nfps=" << s.fps << "\nlines=" << s.lines << "\n";
+  std::ofstream(path) << "game=" << s.game << "\nfps=" << s.fps << "\nlines=" << s.lines << "\nsmooth=" << s.smooth << "\n";
 }
 
 inline bool same(std::string a, const char* b) {
@@ -296,7 +301,7 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
   Screen screen(target);
   if (!screen.ok()) return false;
 
-  enum class Do { play, open_folder, up, browse, fps, lines, search, use };
+  enum class Do { play, open_folder, up, browse, fps, lines, smooth, search, use };
   struct Item {
     std::string label, value;
     Do act;
@@ -338,6 +343,8 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
     items.push_back({"Escolher a pasta do jogo", ">", Do::browse, ""});
     items.push_back({"Quadros por segundo", settings.fps == 60 ? "60 (em teste)" : "30", Do::fps, ""});
     items.push_back({"Resolução", settings.lines == 720 ? "720p" : "1080p", Do::lines, ""});
+    items.push_back({"Suavização de bordas", settings.smooth == 4 ? "4x (como no Xbox 360)" : settings.smooth == 2 ? "2x" : "desligada",
+                     Do::smooth, ""});
     pick = 0;
   };
   auto browse = [&](const std::string& to) {
@@ -432,7 +439,9 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
         case Do::open_folder: message.clear(); browse(it.path); break;
         case Do::fps:
         case Do::lines:
+        case Do::smooth:
           if (it.act == Do::fps) settings.fps = settings.fps == 60 ? 30 : 60;
+          else if (it.act == Do::smooth) settings.smooth = settings.smooth == 0 ? 2 : settings.smooth == 2 ? 4 : 0;
           else settings.lines = settings.lines == 720 ? 1080 : 720;
           {
             const int keep = pick;
