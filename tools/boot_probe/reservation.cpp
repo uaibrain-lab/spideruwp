@@ -8,11 +8,11 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <x86intrin.h>
 
 namespace {
 constexpr std::uint32_t kBuckets = 1u << 16;
-std::atomic<std::uint32_t> g_version[kBuckets];
-std::atomic<bool> g_lock[kBuckets];
+std::atomic<std::uint32_t> g_version[kBuckets];  // odd: a conditional store is in progress
 thread_local std::uint32_t t_addr = 1;  // reserved doubleword; 1 = none
 thread_local std::uint32_t t_version = 0;
 
@@ -20,23 +20,22 @@ std::uint32_t bucket(std::uint32_t ea) { return ((ea >> 3) ^ (ea >> 19)) & (kBuc
 
 void reserve(std::uint32_t ea) {
   t_addr = ea & ~7u;
-  t_version = g_version[bucket(ea)].load(std::memory_order_acquire);
+  const auto& version = g_version[bucket(ea)];
+  while ((t_version = version.load(std::memory_order_acquire)) & 1) _mm_pause();
 }
 
 template <typename T>
 bool store_conditional(std::uint8_t* base, std::uint32_t ea, T expected, T value) {
   if ((ea & ~7u) != t_addr) return false;
   t_addr = 1;
-  const std::uint32_t b = bucket(ea);
-  while (g_lock[b].exchange(true, std::memory_order_acquire)) {
-  }
-  bool ok = false;
-  if (g_version[b].load(std::memory_order_relaxed) == t_version) {
-    ok = __atomic_compare_exchange_n(reinterpret_cast<T*>(base + ea), &expected, value, false, __ATOMIC_SEQ_CST,
-                                     __ATOMIC_SEQ_CST);
-    if (ok) g_version[b].fetch_add(1, std::memory_order_release);
-  }
-  g_lock[b].store(false, std::memory_order_release);
+  auto& version = g_version[bucket(ea)];
+  std::uint32_t seen = t_version;
+  // Taken or changed by another store since the load: the reservation is lost.
+  if (!version.compare_exchange_strong(seen, t_version + 1, std::memory_order_acquire)) return false;
+  // (Plain stores by other threads do not go through here, hence the compare.)
+  const bool ok = __atomic_compare_exchange_n(reinterpret_cast<T*>(base + ea), &expected, value, false,
+                                              __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+  version.store(ok ? t_version + 2 : t_version, std::memory_order_release);
   return ok;
 }
 }  // namespace

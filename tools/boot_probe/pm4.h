@@ -19,6 +19,9 @@
 #include <mutex>
 #include <type_traits>
 #include <vector>
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
 
 namespace wos_pm4 {
 
@@ -224,6 +227,23 @@ class Machine {
     if (reg + std::uint64_t(count) > regs.size() || (reg < kScratchReg0 + 8 && reg + count > kScratchReg0)) return false;
     std::uint32_t* to = regs.data() + reg;
     std::uint32_t k = 0;
+#ifdef __AVX2__
+    // Most of a block is as it was: pass over the equal part 8 at a time.
+    const __m256i swap = _mm256_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12,
+                                          3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
+    for (; k + 8 <= count; k += 8) {
+      const __m256i v = _mm256_shuffle_epi8(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(from + 4 * std::size_t(k))), swap);
+      const __m256i differs = _mm256_xor_si256(v, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(to + k)));
+      if (_mm256_testz_si256(differs, differs)) continue;
+      _mm256_storeu_si256(reinterpret_cast<__m256i*>(to + k), v);
+      if (!track_dirty) continue;
+      const int same = _mm256_movemask_epi8(_mm256_cmpeq_epi64(differs, _mm256_setzero_si256()));
+      for (std::uint32_t half = 0; half < 2; ++half)  // noted by fours, as below
+        if (((same >> (16 * half)) & 0xFFFF) != 0xFFFF)
+          for (std::uint32_t r = reg + k + 4 * half, e = r + 4; r < e; ++r) note_dirty(r);
+    }
+#endif
     for (; k + 4 <= count; k += 4) {
       std::uint32_t v[4];
       std::memcpy(v, from + 4 * std::size_t(k), 16);

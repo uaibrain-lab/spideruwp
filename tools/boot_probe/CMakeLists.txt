@@ -35,7 +35,21 @@ file(GLOB WOS_PPC_SOURCES "${WOS_PPC_DIR}/ppc_recomp.*.cpp")
 add_library(wos_ppc STATIC ${WOS_PPC_SOURCES} "${WOS_PPC_DIR}/ppc_func_mapping.cpp")
 target_include_directories(wos_ppc PUBLIC "${WOS_PPC_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}"
                            "${WOS_XENONRECOMP_ROOT}/thirdparty/simde")
-target_compile_options(wos_ppc PUBLIC -march=x86-64-v3 -Wno-unused-label -Wno-unused-variable)
+# Optimised for the console's processor (Zen 2) whatever the build type says;
+# x86-64-v3 keeps other computers working.
+set(WOS_OPTIMIZE "-O2" CACHE STRING "Optimisation of the recompiled game and of the host around it")
+# Profile-guided build: "generate" makes a program that writes how often each
+# piece of code runs (LLVM_PROFILE_FILE), a .profdata file made from that by
+# llvm-profdata is used. Profiles come from the game: keep them out of Git.
+set(WOS_PROFILE "" CACHE STRING "Empty, generate, or the path of a .profdata file")
+if(WOS_PROFILE STREQUAL "generate")
+  target_compile_options(wos_ppc PUBLIC -fprofile-generate -mllvm -disable-vp)
+  target_link_options(wos_ppc PUBLIC -fprofile-generate)
+elseif(WOS_PROFILE)
+  target_compile_options(wos_ppc PUBLIC "-fprofile-use=${WOS_PROFILE}" -Wno-profile-instr-unprofiled
+                         -Wno-profile-instr-out-of-date -Wno-backend-plugin)
+endif()
+target_compile_options(wos_ppc PUBLIC ${WOS_OPTIMIZE} -mtune=znver2 -march=x86-64-v3 -Wno-unused-label -Wno-unused-variable)
 # Route XenonRecomp's MMIO loads/stores to the probe's GPU register model.
 target_compile_options(wos_ppc PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/wos_mmio.h")
 
@@ -88,6 +102,9 @@ foreach(host wos_play wos_play_uwp)
   endif()
 endforeach()
 foreach(host wos_boot_probe wos_play wos_play_uwp)
+  if(TARGET ${host} AND WOS_PROFILE STREQUAL "generate")
+    target_sources(${host} PRIVATE profile_write.cpp)
+  endif()
   if(TARGET ${host} AND WOS_XMA_LIBRARY)
     target_compile_definitions(${host} PRIVATE WOS_XMA)
     target_link_libraries(${host} PRIVATE "${WOS_XMA_LIBRARY}")
