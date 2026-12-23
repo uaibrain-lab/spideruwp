@@ -32,6 +32,13 @@ unsigned g_tls_next = 0;
 std::mutex g_tls_lock;
 thread_local std::uint32_t t_tls[64];
 
+// Neither allocator takes memory back, so the log shows how far each has come.
+void note_use(const char* what, std::uint32_t before, std::uint32_t after, std::uint32_t begin, std::uint32_t end) {
+  constexpr std::uint32_t kStep = 32u << 20;
+  if ((before - begin) / kStep != (after - begin) / kStep)
+    std::fprintf(stderr, "[memory] %s: %u of %u MB handed out\n", what, (after - begin) >> 20, (end - begin) >> 20);
+}
+
 }  // namespace
 
 std::uint32_t wos_kernel::guest_alloc(std::uint32_t size, std::uint32_t align) {
@@ -39,6 +46,7 @@ std::uint32_t wos_kernel::guest_alloc(std::uint32_t size, std::uint32_t align) {
   if (align == 0 || (align & (align - 1))) align = 16;
   const std::uint32_t at = (g_heap + align - 1) & ~(align - 1);
   if (at < g_heap || size > kHeapEnd - at) return 0;
+  note_use("game heap", g_heap, at + size, kHeapBase, kHeapEnd);
   g_heap = at + size;
   return at;
 }
@@ -171,6 +179,7 @@ WOS_IMPORT(MmAllocatePhysicalMemoryEx) {
     ctx.r3.u64 = 0;
     return;
   }
+  note_use("physical memory", g_phys, at + size, kPhysBase, kPhysEnd);
   g_phys = at + size;
   ctx.r3.u64 = at;
   if (std::getenv("WOS_VM_LOG"))

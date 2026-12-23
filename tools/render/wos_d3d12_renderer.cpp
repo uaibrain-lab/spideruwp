@@ -2029,8 +2029,8 @@ struct D3D12Renderer::Impl {
     st.pos_offset[0] = 2.0f * xo / W - 1.0f;
     st.pos_offset[1] = 1.0f - 2.0f * yo / H;
     if (!(r[PA_SU_VTX_CNTL] & 1u)) {  // pixel centres at whole numbers, as in Direct3D 9: here they are at .5
-      st.pos_offset[0] += 1.0f / W;
-      st.pos_offset[1] -= 1.0f / H;
+      st.pos_offset[0] += 1.0f / (W * (color ? color : depth)->scale);
+      st.pos_offset[1] -= 1.0f / (H * (color ? color : depth)->scale);
     }
     st.pos_offset[2] = zo;
     // A full ring starts over and forgets the shared ones: make room for all first.
