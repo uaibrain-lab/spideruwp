@@ -352,7 +352,10 @@ void wos_import_called(unsigned index, PPCContext& ctx, unsigned char* base) {
   std::lock_guard<std::mutex> lock(g_log);
   trace_import(index, ctx, base);
   if (index < g_counts.size()) {
-    if (g_counts[index]++ == 0 && g_order_len < kMaxOrder) g_order[g_order_len++] = index;
+    if (g_counts[index]++ == 0) {
+      if (g_order_len < kMaxOrder) g_order[g_order_len++] = index;
+      if (!g_budget) std::fprintf(stderr, "[import] %s is not implemented\n", kWosImportNames[index]);  // a game host's log
+    }
     g_last = static_cast<int>(index);
   }
   ctx.r3.u64 = 0;

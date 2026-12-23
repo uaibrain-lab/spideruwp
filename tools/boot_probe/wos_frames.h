@@ -33,6 +33,8 @@ struct WosPad {
   std::int16_t lx = 0, ly = 0, rx = 0, ry = 0;
 };
 void wos_set_input_source(std::function<bool(WosPad&)> source);
+// The motors as the game last set them: left (low) << 16 | right (high), 0..65535 each.
+std::uint32_t wos_rumble();
 // Called after the last report and before the process ends on an error, if set.
 extern void (*wos_before_exit)();
 // WOS_PAD_FILE: buttons a test program writes, over the ones in `pad`.

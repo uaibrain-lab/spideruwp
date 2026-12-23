@@ -56,9 +56,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       g_quit = true;
       DestroyWindow(hwnd);
       return 0;
-    case WM_DESTROY:
+    case WM_DESTROY: {
+      XINPUT_VIBRATION still{};
+      XInputSetState(0, &still);
       PostQuitMessage(0);
       return 0;
+    }
     default:
       return DefWindowProcW(hwnd, msg, wp, lp);
   }
@@ -69,8 +72,17 @@ bool read_pad(WosPad& pad) {
   pad = WosPad{};
   XINPUT_STATE xs{};
   bool any = false;
-  const bool connected = XInputGetState(0, &xs) == ERROR_SUCCESS;
   static int was = -1;
+  // Looking for a controller that is not there is slow: once in two seconds.
+  static ULONGLONG look = 0;
+  const bool connected = (was == 1 || GetTickCount64() >= look) && XInputGetState(0, &xs) == ERROR_SUCCESS;
+  if (!connected && GetTickCount64() >= look) look = GetTickCount64() + 2000;
+  static std::uint32_t rumble = 0;
+  if (connected && (rumble != wos_rumble() || was != 1)) {
+    rumble = wos_rumble();
+    XINPUT_VIBRATION v{WORD(rumble >> 16), WORD(rumble)};
+    XInputSetState(0, &v);
+  }
   if (int(connected) != was) {
     was = int(connected);
     std::fprintf(stderr, "[play] controller %s\n", connected ? "connected" : "not found (keyboard works in the window)");

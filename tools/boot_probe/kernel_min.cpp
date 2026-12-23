@@ -390,6 +390,7 @@ std::uint16_t buttons_now() {
   return mask;
 }
 std::atomic<std::uint32_t> g_input_packet{0};
+std::atomic<std::uint32_t> g_rumble{0};  // left motor << 16 | right motor
 std::mutex g_input_lock;
 std::function<bool(WosPad&)> g_input_source;
 }  // namespace
@@ -468,6 +469,19 @@ WOS_IMPORT(XamInputGetState) {
     wr32(base, state, g_input_packet.load());
     std::memcpy(&base[state + 4], now, sizeof now);
   }
+  ctx.r3.u64 = 0;
+}
+
+std::uint32_t wos_rumble() { return g_rumble.load(std::memory_order_relaxed); }
+
+// u32 XamInputSetState(u32 user, u32 flags, XINPUT_VIBRATION*, ...)
+WOS_IMPORT(XamInputSetState) {
+  const std::uint32_t user = ctx.r3.u32, vibration = ctx.r5.u32;
+  if (user != 0 && user != 0xFF) {
+    ctx.r3.u64 = 1167;  // ERROR_DEVICE_NOT_CONNECTED
+    return;
+  }
+  if (vibration) g_rumble.store(rd32(base, vibration), std::memory_order_relaxed);
   ctx.r3.u64 = 0;
 }
 

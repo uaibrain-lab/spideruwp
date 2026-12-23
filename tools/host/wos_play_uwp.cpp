@@ -102,7 +102,16 @@ bool read_pad(WosPad& pad) {
   keys_to_pad(g_keys, pad);
   const auto pads = Gamepad::Gamepads();
   if (pads.Size() == 0) return true;  // the keyboard counts as a controller
-  const GamepadReading r = pads.GetAt(0).GetCurrentReading();
+  const Gamepad gamepad = pads.GetAt(0);
+  const GamepadReading r = gamepad.GetCurrentReading();
+  static std::uint32_t rumble = 0;
+  if (rumble != wos_rumble()) {
+    rumble = wos_rumble();
+    GamepadVibration v{};
+    v.LeftMotor = (rumble >> 16) / 65535.0;
+    v.RightMotor = (rumble & 0xFFFF) / 65535.0;
+    gamepad.Vibration(v);
+  }
   const auto b = static_cast<unsigned>(r.Buttons);
   const struct { GamepadButtons from; std::uint16_t to; } map[] = {
       {GamepadButtons::DPadUp, 0x0001},         {GamepadButtons::DPadDown, 0x0002},
