@@ -144,7 +144,9 @@ struct Tex {
   std::uint32_t uid = 0;  // a new one per resource: tables are looked up by it
   std::uint32_t guest_base = 0, guest_bytes = 0;  // the memory it was decoded from
   std::uint32_t mips_base = 0, mips_bytes = 0;
-  bool pooled = false;  // from copy_texture(): dropped, it is used again
+  bool pooled = false;  // from pooled(): dropped, it is used again
+  std::uint32_t writes = 0;  // targets: counts what may have changed the contents
+  std::uint32_t from_uid = 0, from_writes = 0;  // resolved ones: the target and contents they are a copy of
 };
 
 // Fast 64-bit hash, eight bytes at a time (same mix as wcap.h's hash64).
@@ -238,6 +240,8 @@ struct D3D12Renderer::Impl {
     begin_frame();
     stats_.ms_upload = ms_since(t0) - stats_.ms_gpu;  // it also waits for a free context
     for (int pass = 0; pass < passes; ++pass) {
+      if (pass)  // as a new frame starts (begin_frame)
+        for (auto& kv : targets_) clear_target(kv.second);
       std::vector<std::uint32_t> regs = cap.regs0;
       t0 = std::chrono::steady_clock::now();
       const double tex_before = stats_.ms_textures;
@@ -245,6 +249,7 @@ struct D3D12Renderer::Impl {
       vs_const_at_ = ps_const_at_ = state_at_ = 0;
       for (std::size_t i = 0; i < cap.draws.size() && i < stop; ++i) {
         const Draw& d = cap.draws[i];
+        draw_no_ = i;
         for (const auto& c : d.changes) {
           if (c.first >= regs.size() || regs[c.first] == c.second) continue;
           regs[c.first] = c.second;
@@ -308,22 +313,13 @@ struct D3D12Renderer::Impl {
     last_resolve_ = 0;
     planned_.clear();
     planned_loose_.clear();
+    planned_width_.clear();
+    last_use_.clear();
     plan_heights();
     // Every frame starts from cleared targets, as a capture replayed alone does:
     // the console's EDRAM keeps its contents, but clears the game makes in ways
     // not reproduced yet would otherwise leave earlier frames showing through.
-    for (auto& kv : targets_) {
-      Tex& t = kv.second;
-      if (t.depth) {
-        transition(t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-        list_->ClearDepthStencilView(t.dsv, D3D12_CLEAR_FLAG_DEPTH, float(cap_->regs0[RB_DEPTH_CLEAR] >> 8) / 16777215.0f,
-                                     0, 0, nullptr);
-      } else {
-        transition(t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        const float zero[4] = {0, 0, 0, 0};
-        list_->ClearRenderTargetView(t.rtv, zero, 0, nullptr);
-      }
-    }
+    for (auto& kv : targets_) clear_target(kv.second);
     for (auto it = resolved_.begin(); it != resolved_.end();) {
       if (resolve_frame_[it->first] + 2 < frame_no_) {
         drop_subs(it->first);
@@ -466,6 +462,15 @@ struct D3D12Renderer::Impl {
     }
     if (t.slot >= 0) free_slots_.push_back(std::uint32_t(t.slot));
     t.slot = -1;
+    if (t.rtv.ptr) free_rtvs_.push_back(t.rtv);
+    if (t.dsv.ptr) free_dsvs_.push_back(t.dsv);
+    t.rtv = t.dsv = {};
+    auto whole = depth_copies_.find(t.res.Get());
+    if (t.res && whole != depth_copies_.end()) {
+      Tex w = whole->second;
+      depth_copies_.erase(whole);
+      drop(w);
+    }
     if (t.res) ctx().retired.push_back(t.res);
     t.res.Reset();
   }
@@ -473,18 +478,60 @@ struct D3D12Renderer::Impl {
   // the same addresses in turn, every frame: making new ones each time cost
   // milliseconds of both processors. All work goes to one queue in order, so a
   // dropped one can be written again at once.
-  Tex copy_texture(std::uint32_t w, std::uint32_t h, DXGI_FORMAT view) {
+  // Targets come from here too: a resolve can take a target's texture (resolve()).
+  enum class Use { kCopy, kColor, kDepth };
+  static Use use_of(const Tex& t) { return t.rtv.ptr ? Use::kColor : t.dsv.ptr ? Use::kDepth : Use::kCopy; }
+  Tex pooled(Use use, std::uint32_t w, std::uint32_t h, DXGI_FORMAT view) {
     for (std::size_t i = pool_.size(); i-- > 0;) {
       const Tex& p = pool_[i].second;
-      if (p.width != w || p.height != h || p.format != view) continue;
+      if (p.width != w || p.height != h || p.format != view || use_of(p) != use) continue;
       Tex t = p;
       pool_.erase(pool_.begin() + std::ptrdiff_t(i));
+      t.from_uid = 0;
       return t;
     }
-    Tex t = texture(w, h, view == DXGI_FORMAT_R32_FLOAT ? DXGI_FORMAT_R32_TYPELESS : view, view, D3D12_RESOURCE_FLAG_NONE);
+    Tex t;
+    if (use == Use::kCopy) {
+      t = texture(w, h, view == DXGI_FORMAT_R32_FLOAT ? DXGI_FORMAT_R32_TYPELESS : view, view, D3D12_RESOURCE_FLAG_NONE);
+    } else if (use == Use::kColor) {
+      D3D12_CLEAR_VALUE cv{};
+      cv.Format = view;
+      t = texture(w, h, view, view, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cv);
+      t.rtv = view_slot(rtv_heap_.Get(), rtv_count_, rtv_size_, free_rtvs_);
+      device_->CreateRenderTargetView(t.res.Get(), nullptr, t.rtv);
+    } else {
+      D3D12_CLEAR_VALUE cv{};
+      cv.Format = DXGI_FORMAT_D32_FLOAT;
+      cv.DepthStencil.Depth = depth_start();
+      t = texture(w, h, DXGI_FORMAT_R32_TYPELESS, view, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, &cv);
+      t.depth = true;
+      t.dsv = view_slot(dsv_heap_.Get(), dsv_count_, dsv_size_, free_dsvs_);
+      D3D12_DEPTH_STENCIL_VIEW_DESC dd{};
+      dd.Format = DXGI_FORMAT_D32_FLOAT;
+      dd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+      device_->CreateDepthStencilView(t.res.Get(), &dd, t.dsv);
+    }
     t.pooled = true;
     return t;
   }
+  Tex copy_texture(std::uint32_t w, std::uint32_t h, DXGI_FORMAT view) { return pooled(Use::kCopy, w, h, view); }
+  static D3D12_CPU_DESCRIPTOR_HANDLE view_slot(ID3D12DescriptorHeap* heap, UINT& count, UINT size,
+                                               std::vector<D3D12_CPU_DESCRIPTOR_HANDLE>& free) {
+    if (!free.empty()) {
+      const D3D12_CPU_DESCRIPTOR_HANDLE h = free.back();
+      free.pop_back();
+      return h;
+    }
+    if (count >= kRtvs) {
+      std::fprintf(stderr, "too many render targets\n");
+      std::exit(1);
+    }
+    D3D12_CPU_DESCRIPTOR_HANDLE h = heap->GetCPUDescriptorHandleForHeapStart();
+    h.ptr += SIZE_T(count++) * size;
+    return h;
+  }
+  // The depth the frame began with (the previous frame's resolve cleared to it).
+  float depth_start() const { return float(cap_->regs0[RB_DEPTH_CLEAR] >> 8) / 16777215.0f; }
   void trim_pool() {
     for (std::size_t i = pool_.size(); i-- > 0;)
       if (pool_[i].first + 60 < frame_no_) {
@@ -837,6 +884,8 @@ struct D3D12Renderer::Impl {
     bool skip = false;
     std::uint32_t bottom = 0;  // not 0: draw down to this row
   };
+  using TargetKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
+  std::vector<TargetKey> plan_keys_;
   struct BandDraw {  // what has to match between bands
     std::uint32_t initiator, index_base, index_size, vs, ps, mode, surface, color, depth, yscale, yoffset, br;
     bool same(const BandDraw& o) const {
@@ -900,6 +949,7 @@ struct D3D12Renderer::Impl {
     std::vector<BandDraw> draws;
     std::vector<BandEnd> ends;
     draws.reserve(cap_->draws.size());
+    std::vector<std::pair<TargetKey, std::size_t>> uses;
     for (const Draw& d : cap_->draws) {
       for (const auto& c : d.changes)
         if (c.first < r.size()) r[c.first] = c.second;
@@ -912,6 +962,32 @@ struct D3D12Renderer::Impl {
                         (tl >> 16) & 0x7FFFu, (br >> 16) & 0x7FFFu});
       const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
       if (!pitch) continue;
+      const std::uint32_t source = copy ? r[RB_COPY_CONTROL] & 7u : 0u;
+      std::vector<TargetKey>& now = plan_keys_;
+      now.clear();
+      if (source < 4) now.push_back(color_key(source ? r[RB_COLOR1_INFO + source - 1] : r[RB_COLOR_INFO], pitch));
+      if (copy ? source == 4 : (r[RB_DEPTHCONTROL] & 2u) != 0) now.push_back(depth_key(r[RB_DEPTH_INFO], pitch));
+      if (!copy && (d.initiator & 0x3Fu) == 1u) now.clear();  // points are not drawn
+      // How far right the draw or resolve reaches; 0: it does not say (screen
+      // rectangles, such as clears), and what is resolved counts.
+      std::uint32_t right = 0;
+      if (copy) {
+        right = std::min(br & 0x7FFFu, r[RB_COPY_DEST_PITCH] & 0x3FFFu);
+      } else if ((r[PA_CL_VTE_CNTL] & 3u) == 3u) {
+        const float xs = std::fabs(as_float(r[PA_CL_VPORT_XSCALE])), xo = as_float(r[PA_CL_VPORT_XSCALE + 1]);
+        if (std::isfinite(xs) && std::isfinite(xo) && xs + xo >= 1.0f && xs + xo <= float(pitch))
+          right = std::uint32_t(std::ceil(xs + xo));
+      }
+      for (const TargetKey& k : now) {
+        uses.push_back({k, draws.size() - 1});
+        if (!right) continue;
+        auto& w = planned_width_[k];
+        w = std::max(w, right);
+      }
+      if (!copy && right && !(r[RB_DEPTHCONTROL] & 2u)) {  // bound, though not tested
+        auto& w = planned_width_[depth_key(r[RB_DEPTH_INFO], pitch)];
+        w = std::max(w, right);
+      }
       std::uint32_t bottom = (r[PA_SC_WINDOW_SCISSOR_BR] >> 16) & 0x7FFFu;
       const std::uint32_t screen = (r[PA_SC_SCREEN_SCISSOR_BR] >> 16) & 0x7FFFu;
       if (screen) bottom = std::min(bottom, screen);
@@ -936,9 +1012,10 @@ struct D3D12Renderer::Impl {
     }
     if (diag_ != 4) plan_bands(draws, ends);
     else bands_.clear();
+    for (const auto& u : uses)
+      if (u.second >= bands_.size() || !bands_[u.second].skip) last_use_[u.first] = u.second;
   }
 
-  using TargetKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
   std::uint32_t planned(const TargetKey& key, std::uint32_t fallback) const {
     auto it = planned_.find(key);
     if (it != planned_.end()) return (it->second + 15u) & ~15u;
@@ -946,75 +1023,85 @@ struct D3D12Renderer::Impl {
     return it != planned_loose_.end() ? std::max(it->second, fallback) : fallback;
   }
 
-  Tex& color_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
-    const std::uint32_t fmt = edram_format((info >> 16) & 0xFu);
-    const TargetKey key{0u, info & 0xFFFu, pitch, fmt};
-    auto it = targets_.find(key);
-    height = planned(key, height);
-    D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
-    if (it != targets_.end()) {
-      if (it->second.height >= height) return it->second;
-      rtv = it->second.rtv;  // taller than any frame before: a new texture, same view slot
-      drop(it->second);
-      targets_.erase(it);
-    }
-    const DXGI_FORMAT f = color_format(fmt);
-    D3D12_CLEAR_VALUE cv{};
-    cv.Format = f;
-    Tex t = texture(pitch, height, f, f, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cv);
-    if (rtv.ptr) {
-      t.rtv = rtv;
-    } else {
-      t.rtv = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
-      t.rtv.ptr += SIZE_T(rtv_count_++) * rtv_size_;
-    }
-    device_->CreateRenderTargetView(t.res.Get(), nullptr, t.rtv);
-    Tex& out = targets_[key] = t;
-    transition(out, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    const float zero[4] = {0, 0, 0, 0};
-    list_->ClearRenderTargetView(out.rtv, zero, 0, nullptr);
-    return out;
+  // As wide as what is drawn and resolved, not as the row length in EDRAM (a
+  // multiple of 80): a resolve of all of it can then take the texture itself.
+  std::uint32_t planned_width(const TargetKey& key) const {
+    auto it = planned_width_.find(key);
+    const std::uint32_t pitch = std::get<2>(key);
+    return it != planned_width_.end() ? std::min(it->second, pitch) : pitch;
   }
 
-  Tex& depth_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
-    const TargetKey key{1u, info & 0xFFFu, pitch, 0u};
+  Tex& target(const TargetKey& key, Use use, DXGI_FORMAT f, std::uint32_t height) {
     auto it = targets_.find(key);
     height = planned(key, height);
-    D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
+    const std::uint32_t width = planned_width(key);
     if (it != targets_.end()) {
-      if (it->second.height >= height) return it->second;
-      dsv = it->second.dsv;
-      depth_copies_.erase(it->second.res.Get());
-      drop(it->second);
+      if (it->second.height >= height && it->second.width == width) return it->second;
+      height = std::max(height, it->second.height);
+      drop(it->second);  // larger than any frame before: a new texture
       targets_.erase(it);
     }
-    D3D12_CLEAR_VALUE cv{};
-    cv.Format = DXGI_FORMAT_D32_FLOAT;
-    // Start from the clear value the frame began with (the previous frame's resolve).
-    cv.DepthStencil.Depth = float(cap_->regs0[RB_DEPTH_CLEAR] >> 8) / 16777215.0f;
-    Tex t = texture(pitch, height, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT,
-                    D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, &cv);
-    t.depth = true;
-    if (dsv.ptr) {
-      t.dsv = dsv;
-    } else {
-      t.dsv = dsv_heap_->GetCPUDescriptorHandleForHeapStart();
-      t.dsv.ptr += SIZE_T(dsv_count_++) * dsv_size_;
-    }
-    D3D12_DEPTH_STENCIL_VIEW_DESC dd{};
-    dd.Format = DXGI_FORMAT_D32_FLOAT;
-    dd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-    device_->CreateDepthStencilView(t.res.Get(), &dd, t.dsv);
-    Tex& out = targets_[key] = t;
-    transition(out, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    list_->ClearDepthStencilView(out.dsv, D3D12_CLEAR_FLAG_DEPTH, cv.DepthStencil.Depth, 0, 0, nullptr);
+    Tex& out = targets_[key] = pooled(use, width, height, f);
+    clear_target(out);
     return out;
+  }
+  void clear_target(Tex& t) {
+    ++t.writes;
+    if (t.depth) {
+      transition(t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+      list_->ClearDepthStencilView(t.dsv, D3D12_CLEAR_FLAG_DEPTH, depth_start(), 0, 0, nullptr);
+    } else {
+      transition(t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      const float zero[4] = {0, 0, 0, 0};
+      list_->ClearRenderTargetView(t.rtv, zero, 0, nullptr);
+    }
+  }
+  static TargetKey color_key(std::uint32_t info, std::uint32_t pitch) {
+    return TargetKey{0u, info & 0xFFFu, pitch, edram_format((info >> 16) & 0xFu)};
+  }
+  static TargetKey depth_key(std::uint32_t info, std::uint32_t pitch) { return TargetKey{1u, info & 0xFFFu, pitch, 0u}; }
+  Tex& color_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
+    const TargetKey key = color_key(info, pitch);
+    return target(key, Use::kColor, color_format(std::get<3>(key)), height);
+  }
+  Tex& depth_target(std::uint32_t info, std::uint32_t pitch, std::uint32_t height) {
+    return target(depth_key(info, pitch), Use::kDepth, DXGI_FORMAT_R32_FLOAT, height);
+  }
+
+  // A resolve of a whole target the frame does not come back to: its texture
+  // becomes the resolved one, and the target gets another. Nothing is copied.
+  bool take_target(const TargetKey& key, Tex& t, std::uint32_t dest, std::uint32_t w, std::uint32_t h) {
+    if (no_take_ || t.width != w || t.height != h) return false;
+    auto last = last_use_.find(key);
+    if (last == last_use_.end() || last->second != draw_no_) return false;
+    Tex other = pooled(use_of(t), t.width, t.height, t.format);
+    set_resolved(dest, t);
+    resolved_[dest].from_uid = 0;
+    t = other;  // its contents do not matter: begin_frame() clears it
+    ++t.writes;
+    return true;
   }
 
   void copy_rect(Tex& src, Tex& dst, std::uint32_t x0, std::uint32_t y0, std::uint32_t x1, std::uint32_t y1,
                  std::uint32_t dx, std::uint32_t dy) {
+    if (src.depth && (x0 || y0 || x1 != src.width || y1 != src.height || dst.width != x1 || dst.height != y1)) {
+      // Direct3D 12 copies a depth buffer only whole: copy it to a same-size R32
+      // texture first, then the rectangle from there.
+      Tex& whole = depth_copies_[src.res.Get()];
+      if (!whole.res) whole = texture(src.width, src.height, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT,
+                                      D3D12_RESOURCE_FLAG_NONE);
+      transition(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+      transition(whole, D3D12_RESOURCE_STATE_COPY_DEST);
+      list_->CopyResource(whole.res.Get(), src.res.Get());
+      copy_rect(whole, dst, x0, y0, x1, y1, dx, dy);
+      return;
+    }
     transition(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
     transition(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+    if (src.depth) {
+      list_->CopyResource(dst.res.Get(), src.res.Get());
+      return;
+    }
     D3D12_TEXTURE_COPY_LOCATION s{}, d{};
     s.pResource = src.res.Get();
     s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -1040,26 +1127,24 @@ struct D3D12Renderer::Impl {
     ++stats_.resolves;
     if (src == 4 && command != 3 && dw && dh && pitch) {  // depth: kept as an R32 texture
       Tex& z = depth_target(r[RB_DEPTH_INFO], pitch, std::max(y1, dh));
-      auto it = resolved_.find(dest);
-      if (it == resolved_.end() || it->second.width != dw || it->second.height != dh ||
-          it->second.format != DXGI_FORMAT_R32_FLOAT) {
-        set_resolved(dest, copy_texture(dw, dh, DXGI_FORMAT_R32_FLOAT));
-      }
       const std::uint32_t w = std::min({x1, z.width, dw}), h = std::min({y1, z.height, dh});
-      if (w && h) {
-        // Direct3D 12 copies a depth buffer only whole: copy it to a same-size R32
-        // texture first, then the rectangle from there.
-        Tex& whole = depth_copies_[z.res.Get()];
-        if (!whole.res) whole = texture(z.width, z.height, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT,
-                                        D3D12_RESOURCE_FLAG_NONE);
-        transition(z, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        transition(whole, D3D12_RESOURCE_STATE_COPY_DEST);
-        list_->CopyResource(whole.res.Get(), z.res.Get());
-        copy_rect(whole, resolved_[dest], 0, 0, w, h, 0, 0);
+      auto it = resolved_.find(dest);
+      const bool fits = it != resolved_.end() && it->second.width == dw && it->second.height == dh &&
+                        it->second.format == DXGI_FORMAT_R32_FLOAT;
+      resolve_frame_[dest] = frame_no_;
+      if (fits && w == dw && h == dh && it->second.from_uid == z.uid && it->second.from_writes == z.writes) {
+        // Nothing was drawn into it since the last copy.
+      } else if (w == dw && h == dh && take_target(depth_key(r[RB_DEPTH_INFO], pitch), z, dest, dw, dh)) {
+        ++resolve_generation_[dest];
+      } else {
+        if (!fits || it->second.depth) set_resolved(dest, copy_texture(dw, dh, DXGI_FORMAT_R32_FLOAT));
+        Tex& out = resolved_[dest];
+        if (w && h) copy_rect(z, out, 0, 0, w, h, 0, 0);
+        out.from_uid = w == dw && h == dh ? z.uid : 0u;
+        out.from_writes = z.writes;
+        ++resolve_generation_[dest];
       }
       transition(z, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-      ++resolve_generation_[dest];
-      resolve_frame_[dest] = frame_no_;
     }
     if (src < 4 && command != 3 && dw && dh && pitch) {
       const std::uint32_t info = src == 0 ? r[RB_COLOR_INFO] : r[RB_COLOR1_INFO + src - 1];
@@ -1082,15 +1167,17 @@ struct D3D12Renderer::Impl {
         dy = int(off / row) + woff_y;
         break;
       }
-      auto it = resolved_.find(key);
-      if (it == resolved_.end() || it->second.width != dw || it->second.height < dh || it->second.format != f) {
-        set_resolved(key, copy_texture(dw, dh, f));
-      }
-      Tex& dst = resolved_[key];
       x1 = std::min({x1, rt.width, dw});
       y1 = std::min({y1, rt.height, dh});
-      if (x1 > x0 && y1 > y0 && int(y0) + dy >= 0 && std::uint32_t(int(y1) + dy) <= dst.height)
-        copy_rect(rt, dst, x0, y0, x1, y1, x0, std::uint32_t(int(y0) + dy));
+      const bool whole = key == dest && !x0 && !y0 && !dy && x1 == dw && y1 == dh;
+      if (!whole || !take_target(color_key(info, pitch), rt, key, dw, dh)) {
+        auto it = resolved_.find(key);
+        if (it == resolved_.end() || it->second.width != dw || it->second.height < dh || it->second.format != f)
+          set_resolved(key, copy_texture(dw, dh, f));
+        Tex& dst = resolved_[key];
+        if (x1 > x0 && y1 > y0 && int(y0) + dy >= 0 && std::uint32_t(int(y1) + dy) <= dst.height)
+          copy_rect(rt, dst, x0, y0, x1, y1, x0, std::uint32_t(int(y0) + dy));
+      }
       ++resolve_generation_[key];
       resolve_frame_[key] = frame_no_;
       last_resolve_ = key;
@@ -1100,10 +1187,12 @@ struct D3D12Renderer::Impl {
         const float cv[4] = {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
                              (c >> 24) / 255.0f};
         list_->ClearRenderTargetView(rt.rtv, cv, 0, nullptr);
+        ++rt.writes;
       }
     }
     if ((ctl >> 9) & 1u && pitch) {  // depth clear, D24S8 value in RB_DEPTH_CLEAR
       Tex& z = depth_target(r[RB_DEPTH_INFO], pitch, std::max(y1, 16u));
+      ++z.writes;
       transition(z, D3D12_RESOURCE_STATE_DEPTH_WRITE);
       list_->ClearDepthStencilView(z.dsv, D3D12_CLEAR_FLAG_DEPTH, float(r[RB_DEPTH_CLEAR] >> 8) / 16777215.0f, 0, 0,
                                    nullptr);
@@ -1960,6 +2049,8 @@ struct D3D12Renderer::Impl {
     }
     if (color) transition(*color, D3D12_RESOURCE_STATE_RENDER_TARGET);
     if (depth) transition(*depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    if (color) ++color->writes;
+    if (depth && (depthctl & 6u) == 6u && ((depthctl >> 4) & 7u) != 0) ++depth->writes;  // tested, written, not "never"
     if (gpu_prof_) {
       char b[200];
       std::snprintf(b, sizeof b, "draws into %s %ux%u fmt %u depth %s blend %d z %X mask %X%s", color ? "colour" : "-",
@@ -2223,6 +2314,7 @@ struct D3D12Renderer::Impl {
   UINT srv_size_ = 0, sampler_size_ = 0, rtv_size_ = 0, dsv_size_ = 0;
   std::uint32_t srv_count_ = 0, gpu_srv_count_ = 0, gpu_sampler_count_ = 0, rtv_count_ = 0, dsv_count_ = 0;
   std::vector<std::uint32_t> free_slots_;
+  std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> free_rtvs_, free_dsvs_;
   D3D12_CPU_DESCRIPTOR_HANDLE null_srv_[3]{};
   ComPtr<ID3D12Resource> shared_;
   std::uint64_t upload_at_ = 0;
@@ -2248,7 +2340,10 @@ struct D3D12Renderer::Impl {
   std::map<std::uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE> samplers_;
   std::unordered_map<TableKey<32>, D3D12_GPU_DESCRIPTOR_HANDLE, TableHash> sampler_tables_;
   std::unordered_map<TableKey<64>, D3D12_GPU_DESCRIPTOR_HANDLE, TableHash> srv_tables_;
-  std::map<TargetKey, std::uint32_t> planned_, planned_loose_;
+  std::map<TargetKey, std::uint32_t> planned_, planned_loose_, planned_width_;
+  std::map<TargetKey, std::size_t> last_use_;  // the last draw or resolve that needs a target's contents
+  std::size_t draw_no_ = 0;
+  bool no_take_ = std::getenv("WOS_RENDER_COPY") != nullptr;  // WOS_RENDER_COPY=1: resolves always copy
   std::map<TargetKey, Tex> targets_;
   std::map<std::uint32_t, Tex> resolved_;
   std::vector<std::pair<std::uint64_t, Tex>> pool_;  // copy_texture()'s, and the frame they were dropped in
