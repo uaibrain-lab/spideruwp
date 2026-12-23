@@ -42,7 +42,8 @@ cbuffer WosAluConstants : register(b0)
     float g_AlphaThreshold;
     uint g_SpecConstantBits;
     float g_VertexIndexOffset;  // VGT_INDX_OFFSET
-    uint g_Pad0, g_Pad1, g_Pad2;
+    float g_PixelShrink;        // 1 - 1 / scale of a target drawn larger than the game's (0: the same)
+    uint g_Pad1, g_Pad2;
     float4 g_PosScale;          // Xenos viewport (PA_CL_VPORT_*, PA_CL_VTE_CNTL) folded
     float4 g_PosOffset;         // into clip space by the host: pos.xyz = pos.xyz * scale + offset * w
 };
@@ -52,6 +53,9 @@ float4 wos_position(float4 p)
     p.xyz = p.xyz * g_PosScale.xyz + g_PosOffset.xyz * p.w;
     return p;
 }
+
+// SV_Position as the console's pixel position, in pixels of the game's size.
+float2 wos_pixel(float2 p) { return p * (1.0 - g_PixelShrink) - 0.5; }
 
 uint g_SpecConstants() { return g_SpecConstantBits; }
 
@@ -210,11 +214,12 @@ float4 tfetch1D(uint tex, uint samp, float texCoord)
     return g_Texture1D[tex].Sample(g_Sampler[samp], texCoord);
 }
 
-uint2 wos_dimensions(Texture2D<float4> t)
+// The size the game gave the texture, from its fetch constant: one resolved from
+// a target drawn larger has more texels than that.
+uint2 wos_dimensions(uint tex)
 {
-    uint2 d;
-    t.GetDimensions(d.x, d.y);
-    return d;
+    uint v = wos_fetch_dword(tex * 6 + 2);
+    return uint2(v & 0x1FFFu, (v >> 13) & 0x1FFFu) + 1u;
 }
 
 // Texel coordinates (tx_coord_denorm) as normalised ones. The small bias keeps
@@ -228,7 +233,7 @@ float wos_texels1D(uint tex, float c)
 
 float2 wos_texels2D(uint tex, float2 c)
 {
-    return (c + 1.0 / 256.0) / float2(wos_dimensions(g_Texture2D[tex]));
+    return (c + 1.0 / 256.0) / float2(wos_dimensions(tex));
 }
 
 float3 wos_texels3D(uint tex, float3 c)
@@ -241,7 +246,7 @@ float3 wos_texels3D(uint tex, float3 c)
 float4 tfetch2D(uint tex, uint samp, float2 texCoord, float2 offset)
 {
     Texture2D<float4> t = g_Texture2D[tex];
-    return t.Sample(g_Sampler[samp], texCoord + offset / float2(wos_dimensions(t)));
+    return t.Sample(g_Sampler[samp], texCoord + offset / float2(wos_dimensions(tex)));
 }
 
 float4 tfetch2DBicubic(uint tex, uint samp, float2 texCoord, float2 offset)
@@ -258,7 +263,7 @@ float getWeights1D(uint tex, uint samp, float texCoord)
 
 float2 getWeights2D(uint tex, uint samp, float2 texCoord, float2 offset)
 {
-    return select(isnan(texCoord), 0.0, frac(texCoord * float2(wos_dimensions(g_Texture2D[tex])) + offset - 0.5));
+    return select(isnan(texCoord), 0.0, frac(texCoord * float2(wos_dimensions(tex)) + offset - 0.5));
 }
 
 float4 tfetch3D(uint tex, uint samp, float3 texCoord)

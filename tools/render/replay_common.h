@@ -34,6 +34,7 @@ enum : std::uint32_t {
   VGT_INDX_OFFSET = 0x2102, VGT_MULTI_PRIM_IB_RESET_INDX = 0x2103, RB_COLOR_MASK = 0x2104,
   RB_BLEND_RED = 0x2105, RB_ALPHA_REF = 0x210E, PA_CL_VPORT_XSCALE = 0x210F,
   RB_DEPTHCONTROL = 0x2200, RB_BLENDCONTROL0 = 0x2201, RB_COLORCONTROL = 0x2202,
+  PA_SU_VTX_CNTL = 0x2302,
   PA_SU_SC_MODE_CNTL = 0x2205, PA_CL_VTE_CNTL = 0x2206, RB_MODECONTROL = 0x2208,
   RB_COPY_CONTROL = 0x2318, RB_COPY_DEST_BASE = 0x2319, RB_COPY_DEST_PITCH = 0x231A,
   RB_COPY_DEST_INFO = 0x231B, RB_DEPTH_CLEAR = 0x231D, RB_COLOR_CLEAR = 0x231E,
@@ -197,7 +198,8 @@ struct WosState {
   float alpha_threshold;
   std::uint32_t spec;
   float vertex_index_offset;
-  std::uint32_t pad[3];
+  float pixel_shrink;  // 1 - 1 / scale of the target
+  std::uint32_t pad[2];
   float pos_scale[4];
   float pos_offset[4];
 };

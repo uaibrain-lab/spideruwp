@@ -220,6 +220,7 @@ class Screen {
 struct Settings {
   std::string game;
   int fps = 30;
+  int lines = 1080;  // of the picture: 720 (the game's own) or 1080
 };
 inline Settings load(const std::string& path) {
   Settings s;
@@ -228,11 +229,12 @@ inline Settings load(const std::string& path) {
     while (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("game=", 0) == 0) s.game = line.substr(5);
     if (line.rfind("fps=", 0) == 0) s.fps = std::atoi(line.c_str() + 4) == 60 ? 60 : 30;
+    if (line.rfind("lines=", 0) == 0) s.lines = std::atoi(line.c_str() + 6) == 720 ? 720 : 1080;
   }
   return s;
 }
 inline void save(const std::string& path, const Settings& s) {
-  std::ofstream(path) << "game=" << s.game << "\nfps=" << s.fps << "\n";
+  std::ofstream(path) << "game=" << s.game << "\nfps=" << s.fps << "\nlines=" << s.lines << "\n";
 }
 
 inline bool same(std::string a, const char* b) {
@@ -294,7 +296,7 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
   Screen screen(target);
   if (!screen.ok()) return false;
 
-  enum class Do { play, open_folder, up, browse, fps, search, use };
+  enum class Do { play, open_folder, up, browse, fps, lines, search, use };
   struct Item {
     std::string label, value;
     Do act;
@@ -335,6 +337,7 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
       if (g != settings.game) items.push_back({"Jogar: " + g, "", Do::play, g});
     items.push_back({"Escolher a pasta do jogo", ">", Do::browse, ""});
     items.push_back({"Quadros por segundo", settings.fps == 60 ? "60 (em teste)" : "30", Do::fps, ""});
+    items.push_back({"Resolução", settings.lines == 720 ? "720p" : "1080p", Do::lines, ""});
     pick = 0;
   };
   auto browse = [&](const std::string& to) {
@@ -428,7 +431,9 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
         case Do::browse: message.clear(); browse(""); break;
         case Do::open_folder: message.clear(); browse(it.path); break;
         case Do::fps:
-          settings.fps = settings.fps == 60 ? 30 : 60;
+        case Do::lines:
+          if (it.act == Do::fps) settings.fps = settings.fps == 60 ? 30 : 60;
+          else settings.lines = settings.lines == 720 ? 1080 : 720;
           {
             const int keep = pick;
             home();

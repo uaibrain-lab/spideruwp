@@ -37,6 +37,9 @@ sys.path.insert(0, HERE)
 import wcap  # noqa: E402
 
 
+DXIL = '.2.dxil'  # with the version of the translation (kDxil in wos_d3d12_renderer.cpp)
+
+
 def shader_key(kind, code, interp):
     h = hashlib.sha1()
     h.update(kind.encode())
@@ -59,7 +62,7 @@ class ShaderCache:
         """Returns the cached SPIR-V path (the DXIL with dxil_only) for one shader, translating it on first sight."""
         key = shader_key(kind, code, interp)
         base = os.path.join(self.root, '%s_%s' % (kind, key))
-        out = base + ('.dxil' if self.dxil_only else '.spv')
+        out = base + (DXIL if self.dxil_only else '.spv')
         if os.path.exists(out):
             self.hits += 1
             return out
@@ -74,7 +77,7 @@ class ShaderCache:
         # Above the count: 1 + the register that receives the pixel position (param gen), or 0.
         args = [str(interp & 0xFF)] + ([str((interp >> 8) - 1)] if interp >> 8 else [])
         ok = subprocess.run([self.xenos_hlsl, '--ucode', kind, base + '.bin', base + '.hlsl', self.include] + args, stdout=log, stderr=log).returncode == 0
-        outputs = [['-Fo', base + '.dxil']]
+        outputs = [['-Fo', base + DXIL]]
         if not self.dxil_only:
             outputs.insert(0, ['-spirv', '-fspv-target-env=vulkan1.1', '-Fo', base + '.spv'])
         for args in outputs:
@@ -85,7 +88,7 @@ class ShaderCache:
         if not ok:
             self.failed += 1
             open(base + '.failed', 'w').close()
-            for ext in ('.spv', '.dxil'):
+            for ext in ('.spv', DXIL):
                 if os.path.exists(base + ext):
                     os.remove(base + ext)
             return None

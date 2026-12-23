@@ -214,6 +214,9 @@ std::string translate_ucode(bool pixel, const std::vector<uint8_t>& ucode, uint3
   ShaderRecompiler r;
   r.recompile(bin.data(), include);
   structure_flow(r.out);
+  // The pixel position in the game's pixels, however large the target is (wos_pixel).
+  const std::string position = "(iPos.xy - 0.5)";
+  for (std::size_t at = 0; (at = r.out.find(position, at)) != std::string::npos;) r.out.replace(at, position.size(), "wos_pixel(iPos.xy)");
   return std::move(r.out);
 }
 
