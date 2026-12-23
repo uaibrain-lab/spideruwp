@@ -32,6 +32,7 @@
 #include "sha1.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -49,6 +50,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -195,6 +197,20 @@ namespace wos_render {
 using Stats = FrameStats;
 
 struct D3D12Renderer::Impl {
+  template <std::size_t N>
+  using TableKey = std::array<std::uint32_t, N>;
+  struct TableHash {
+    template <std::size_t N>
+    std::size_t operator()(const std::array<std::uint32_t, N>& k) const {
+      std::uint64_t h = 0;
+      for (std::size_t i = 0; i < N; i += 2) {
+        h = (h ^ (k[i] | std::uint64_t(i + 1 < N ? k[i + 1] : 0u) << 32)) * 0x9E3779B97F4A7C15ull;
+        h ^= h >> 32;
+      }
+      return std::size_t(h);
+    }
+  };
+
   Impl(ShaderSource& src, bool warp) : src_(src), warp_(warp) {
     init_device();
     setup();
@@ -230,7 +246,7 @@ struct D3D12Renderer::Impl {
       for (std::size_t i = 0; i < cap.draws.size() && i < stop; ++i) {
         const Draw& d = cap.draws[i];
         for (const auto& c : d.changes) {
-          if (c.first >= regs.size()) continue;
+          if (c.first >= regs.size() || regs[c.first] == c.second) continue;
           regs[c.first] = c.second;
           // What the last draw set up and this one can no longer share.
           if (c.first - ALU_CONSTANTS < 0x400u) vs_const_at_ = 0;
@@ -322,6 +338,8 @@ struct D3D12Renderer::Impl {
     mem_index_.clear();
     bool copying = false;
     page_dirty_.assign(kMemorySize >> 12, 0);
+    page_changed_.resize(kMemorySize >> 12);
+    ++lookups_;  // textures and targets of the last frame may be gone
     for (const Block& b : cap_->blocks) {
       if (!b.size) continue;
       mem_index_[b.address] = &b;
@@ -336,6 +354,8 @@ struct D3D12Renderer::Impl {
       stats_.block_bytes += b.size;
       std::fill(page_dirty_.begin() + (b.address >> 12), page_dirty_.begin() + ((b.address + b.size - 1) >> 12) + 1,
                 std::uint8_t(1));
+      std::fill(page_changed_.begin() + (b.address >> 12), page_changed_.begin() + ((b.address + b.size - 1) >> 12) + 1,
+                frame_no_);
       if (!copying) {
         barrier(shared_.Get(), kSharedState, D3D12_RESOURCE_STATE_COPY_DEST);
         copying = true;
@@ -1007,6 +1027,7 @@ struct D3D12Renderer::Impl {
   // ---- Resolves ---------------------------------------------------------------------------
   void resolve(const std::vector<std::uint32_t>& r) {
     slots_dirty_ = ~0u;  // it can replace what a fetch constant's address stands for
+    ++lookups_;
     const std::uint32_t ctl = r[RB_COPY_CONTROL];
     const std::uint32_t src = ctl & 7u, command = (ctl >> 20) & 3u;
     const std::uint32_t pitch = r[RB_SURFACE_INFO] & 0x3FFFu;
@@ -1286,11 +1307,7 @@ struct D3D12Renderer::Impl {
   // A shader-visible table of 128 texture views (1D, 2D, 3D, cube), shared by draws
   // that bind the same 2D textures.
   D3D12_GPU_DESCRIPTOR_HANDLE texture_table(const std::vector<Tex*>& tex2d, const std::vector<Tex*>& cubes) {
-    std::vector<std::uint32_t> key(64);
-    for (std::size_t i = 0; i < 32; ++i) {
-      key[i] = tex2d[i]->uid;
-      key[32 + i] = cubes[i] ? cubes[i]->uid : 0u;
-    }
+    const TableKey<64>& key = srv_key_;  // their uids
     auto it = srv_tables_.find(key);
     if (it != srv_tables_.end()) return it->second;
     if (gpu_srv_count_ + 129 > (context_ + 1) * (kGpuSrvs / kContexts)) {  // one more for present()
@@ -1354,7 +1371,7 @@ struct D3D12Renderer::Impl {
     return samplers_[key] = h;
   }
 
-  D3D12_GPU_DESCRIPTOR_HANDLE sampler_table(const std::vector<std::uint32_t>& keys) {
+  D3D12_GPU_DESCRIPTOR_HANDLE sampler_table(const TableKey<32>& keys) {
     auto it = sampler_tables_.find(keys);
     if (it != sampler_tables_.end()) return it->second;
     if (gpu_sampler_count_ + 32 > kGpuSamplers) {  // tables are kept across frames: start over
@@ -1390,6 +1407,23 @@ struct D3D12Renderer::Impl {
       index = g != blob_ids_.end() ? g->second : add_blob(key, std::move(dxil));
     }
     return shader_ids_[k] = index;
+  }
+
+  // The same, through a small table for the ones this frame already looked up.
+  struct KnownShader {
+    std::uint32_t when = 0, id, interp, index;
+  };
+  std::vector<KnownShader> known_shaders_ = std::vector<KnownShader>(2048);
+  std::uint32_t known_shader(bool pixel, std::uint32_t id, std::uint32_t interp) {
+    KnownShader& k = known_shaders_[(id * 2 + pixel) % known_shaders_.size()];
+    if (k.when != frame_no_ + 1 || k.id != id || k.interp != interp) {
+      const std::uint32_t index = shader_index(pixel, id, interp);
+      k.when = frame_no_ + 1;
+      k.id = id;
+      k.interp = interp;
+      k.index = index;
+    }
+    return k.index;
   }
 
   std::uint32_t add_blob(const std::string& key, std::vector<std::uint8_t>&& dxil) {
@@ -1677,6 +1711,64 @@ struct D3D12Renderer::Impl {
     return true;
   }
 
+  // The draw's indices as a 32-bit list on the GPU. Ones that stay the same are
+  // kept from their second use on; ones the game rewrites go through the ring.
+  bool draw_indices(const Draw& d, const std::vector<std::uint32_t>& r, std::uint32_t prim,
+                    D3D12_GPU_VIRTUAL_ADDRESS& at, std::uint32_t& count, bool& restart) {
+    const std::uint32_t n = d.initiator >> 16, source = (d.initiator >> 6) & 3u;
+    const bool reset = (r[PA_SU_SC_MODE_CNTL] >> 21) & 1u;
+    const TableKey<5> key{d.initiator, source ? 0u : d.index_base, d.index_size >> 30, reset,
+                          reset ? r[VGT_MULTI_PRIM_IB_RESET_INDX] : 0u};
+    if (indices_.size() > 100000) indices_.clear();
+    auto found = indices_.try_emplace(key, Indices{frame_no_, frame_no_, 0, false, 0});
+    Indices& e = found.first->second;
+    bool keep = !found.second;
+    if (keep && e.checked != frame_no_) {
+      e.checked = frame_no_;
+      const std::uint32_t base = d.index_base & 0x1FFFFFFFu, bytes = n * (((d.initiator >> 11) & 1u) ? 4u : 2u);
+      if (!source && bytes) {
+        const std::uint32_t last = std::min(base + bytes - 1, kMemorySize - 1) >> 12;
+        for (std::uint32_t p = base >> 12; p <= last && keep; ++p) keep = page_changed_[p] <= e.built;
+      }
+      if (!keep) {
+        e.built = frame_no_;
+        e.at = 0;
+      }
+    }
+    if (keep && e.at) {
+      at = e.at;
+      count = e.count;
+      restart = e.restart;
+      return true;
+    }
+    std::vector<std::uint32_t>& idx = index_out_;
+    idx.clear();
+    if (!build_indices(d, r, prim, idx, restart) || idx.empty()) return false;
+    count = std::uint32_t(idx.size());
+    const std::size_t bytes = idx.size() * 4;
+    if (keep && bytes <= kIndexPool / 4) {
+      if (!index_pool_ || index_pool_at_ + bytes > kIndexPool) {  // full: start over in a new one
+        if (index_pool_) ctx().retired.push_back(index_pool_);
+        index_pool_ = buffer(kIndexPool, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        const D3D12_RANGE none{0, 0};
+        HR(index_pool_->Map(0, &none, reinterpret_cast<void**>(&index_pool_map_)));
+        index_pool_at_ = 0;
+        indices_.clear();
+        indices_[key] = Indices{frame_no_, frame_no_, 0, false, 0};
+      }
+      Indices& kept = indices_[key];
+      std::memcpy(index_pool_map_ + index_pool_at_, idx.data(), bytes);
+      kept.at = at = index_pool_->GetGPUVirtualAddress() + index_pool_at_;
+      kept.built = frame_no_;
+      kept.count = count;
+      kept.restart = restart;
+      index_pool_at_ += bytes;
+      return true;
+    }
+    at = upload(idx.data(), bytes, 4);
+    return true;
+  }
+
   void draw(const Draw& d, const std::vector<std::uint32_t>& r) {
     const std::uint32_t mode = r[RB_MODECONTROL] & 7u;
     if (mode == 6) {
@@ -1714,12 +1806,11 @@ struct D3D12Renderer::Impl {
       ++stats_.skipped_other;
       return;
     }
-    const std::uint32_t vs_index = shader_index(false, d.vs, 16);
     // Interpolator count; above it, 1 + the register that receives the pixel
     // position when the shader asks for it (param gen).
     std::uint32_t ps_inputs = ((r[SQ_PROGRAM_CNTL] >> 20) & 0xFu) + 1;
     if (r[SQ_PROGRAM_CNTL] & (1u << 18)) ps_inputs |= (((r[SQ_CONTEXT_MISC] >> 8) & 0xFFu) + 1) << 8;
-    const std::uint32_t ps_index = shader_index(true, d.ps, ps_inputs);
+    const std::uint32_t vs_index = known_shader(false, d.vs, 16), ps_index = known_shader(true, d.ps, ps_inputs);
     if (vs_index == ~0u || ps_index == ~0u) {
       ++stats_.missing_shader;
       return;
@@ -1736,40 +1827,67 @@ struct D3D12Renderer::Impl {
     const std::uint32_t height = std::clamp(y1, 16u, 2048u);
     const std::uint32_t mask = r[RB_COLOR_MASK] & 0xFu;
     const std::uint32_t depthctl = r[RB_DEPTHCONTROL];
-    Tex* color = (mode == 4) ? &color_target(r[RB_COLOR_INFO], pitch, height) : nullptr;
-    Tex* depth = ((depthctl & 6u) || mode == 5) ? &depth_target(r[RB_DEPTH_INFO], pitch, height) : nullptr;
+    const bool wants_depth = (depthctl & 6u) || mode == 5;
+    const std::uint32_t by[5] = {r[RB_COLOR_INFO], r[RB_DEPTH_INFO], pitch, height, mode | (wants_depth ? 8u : 0u)};
+    if (target_when_ != lookups_ || std::memcmp(by, target_by_, sizeof by) != 0) {
+      color_now_ = mode == 4 ? &color_target(by[0], pitch, height) : nullptr;
+      depth_now_ = wants_depth ? &depth_target(by[1], pitch, height) : nullptr;
+      target_when_ = lookups_;
+      std::memcpy(target_by_, by, sizeof by);
+    }
+    Tex *color = color_now_, *depth = depth_now_;
     if (!color && !depth) {
       ++stats_.skipped_other;
       return;
     }
-    std::vector<std::uint32_t>& idx = index_out_;
-    idx.clear();
-    bool restart = false;
-    if (!build_indices(d, r, prim, idx, restart) || idx.empty()) {
-      ++stats_.skipped_other;
-      return;
-    }
-    if (prim != 6 && prim != 3) restart = false;
-
     // Textures (may record copies, so before the draw's own commands).
     // Only the slots whose fetch constant changed since the last draw are looked up.
     const std::uint32_t slots = slots_dirty_;
     slots_dirty_ = 0;
+    // All of them after a resolve and at the start: what they are may have changed in place.
+    bool bind_all = slots == ~0u, samplers_changed = bind_all;
+    std::uint32_t changed = 0;
     for (std::uint32_t s = 0; s < 32; ++s) {
       if (!((slots >> s) & 1u)) continue;
       const std::uint32_t* f = &r[FETCH_CONSTANTS + s * 6];
-      samp_[s] = sampler_key(f);
-      tex2d_[s] = (f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 1u ? texture2d(f) : &dummy2d_;
-      cubes_now_[s] = (f[0] & 3u) == 2u && ((f[5] >> 9) & 3u) == 3u ? texture_cube(f) : nullptr;
+      std::uint32_t sampler = 0;
+      Tex *tex = &dummy2d_, *cube = nullptr;
+      if ((f[0] & 3u) == 2u) {  // a texture, not vertex buffers
+        std::uint32_t h = 0;
+        for (int i = 0; i < 6; ++i) h = (h ^ f[i]) * 0x9E3779B1u, h ^= h >> 15;
+        Fetched& e = fetched_[h % fetched_.size()];
+        if (e.when != lookups_ || std::memcmp(e.d, f, sizeof e.d) != 0) {
+          const std::uint32_t kind = (f[5] >> 9) & 3u;
+          std::memcpy(e.d, f, sizeof e.d);
+          e.sampler = sampler_key(f);
+          e.tex = kind == 1u ? texture2d(f) : &dummy2d_;
+          e.cube = kind == 3u ? texture_cube(f) : nullptr;
+          e.when = lookups_;
+          bind_all = true;  // it may have copied from one that is bound
+        }
+        sampler = e.sampler;
+        tex = e.tex;
+        cube = e.cube;
+      }
+      if (samp_[s] != sampler) samplers_changed = true;
+      samp_[s] = sampler;
+      if (tex2d_[s] != tex || cubes_now_[s] != cube) changed |= 1u << s;
+      tex2d_[s] = tex;
+      cubes_now_[s] = cube;
     }
-    for (Tex* t : cubes_now_)
-      if (t) transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    for (Tex* t : tex2d_)
-      transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    if (slots) {
-      sampler_now_ = sampler_table(samp_);
+    if (bind_all) changed = ~0u;
+    if (changed) {
+      const auto kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+      for (std::uint32_t s = 0; s < 32; ++s) {
+        if (!((changed >> s) & 1u)) continue;
+        transition(*tex2d_[s], kRead);
+        if (cubes_now_[s]) transition(*cubes_now_[s], kRead);
+        srv_key_[s] = tex2d_[s]->uid;
+        srv_key_[32 + s] = cubes_now_[s] ? cubes_now_[s]->uid : 0u;
+      }
       srv_now_ = texture_table(tex2d_, cubes_now_);
     }
+    if (samplers_changed) sampler_now_ = sampler_table(samp_);
 
     // Constants and state, shared with the last draw where they are the same.
     WosState st{};
@@ -1807,16 +1925,22 @@ struct D3D12Renderer::Impl {
     st.pos_offset[1] = 1.0f - 2.0f * yo / H;
     st.pos_offset[2] = zo;
     // A full ring starts over and forgets the shared ones: make room for all first.
-    if (upload_at_ + 2 * 4096 + sizeof st + idx.size() * 4 + 1024 > kUploadSize) submit();
+    // (A quad list's six 32-bit indices per four are the most a draw has.)
+    if (upload_at_ + 2 * 4096 + sizeof st + std::size_t(d.initiator >> 16) * 12 + 1024 > kUploadSize) submit();
+    D3D12_GPU_VIRTUAL_ADDRESS ib_at = 0;
+    std::uint32_t index_count = 0;
+    bool restart = false;
+    if (!draw_indices(d, r, prim, ib_at, index_count, restart)) {
+      ++stats_.skipped_other;
+      return;
+    }
+    if (prim != 6 && prim != 3) restart = false;
     if (!vs_const_at_) vs_const_at_ = upload(&r[ALU_CONSTANTS], 4096, 256);
     if (!ps_const_at_) ps_const_at_ = upload(&r[ALU_CONSTANTS + 0x400], 4096, 256);
     if (!state_at_ || std::memcmp(&st, &state_now_, sizeof st) != 0) {
       state_at_ = upload(&st, sizeof st, 256);
       std::memcpy(&state_now_, &st, sizeof st);
     }
-    void* ib_map = nullptr;
-    const D3D12_GPU_VIRTUAL_ADDRESS ib_at = upload(nullptr, idx.size() * 4, 4, &ib_map);
-    std::memcpy(ib_map, idx.data(), idx.size() * 4);
 
     // Only polygons have faces; rectangle lists are never culled.
     const std::uint32_t cull = diag_ == 5 || rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
@@ -1825,18 +1949,17 @@ struct D3D12Renderer::Impl {
                   color ? std::uint32_t(color->format) : 0u, depth ? 1u : 0u, r[RB_BLENDCONTROL0], mask,
                   depthctl & 0x76u, cull};
     if (!color && !(st.spec & 2u) && !no_depth_only_ && !shapes_depth(ps_index, d.ps)) k.ps = kNoShader;
-    ID3D12PipelineState* p = pipeline(k);
+    if (!pipeline_now_ || pipeline_by_ < k || k < pipeline_by_) {
+      pipeline_now_ = pipeline(k);
+      pipeline_by_ = k;
+    }
+    ID3D12PipelineState* p = pipeline_now_;
     if (!p) {
       ++stats_.missing_shader;
       return;
     }
     if (color) transition(*color, D3D12_RESOURCE_STATE_RENDER_TARGET);
     if (depth) transition(*depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    if (bind_heaps_) {
-      ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get(), gpu_sampler_heap_.Get()};
-      list_->SetDescriptorHeaps(2, heaps);
-      bind_heaps_ = false;
-    }
     if (gpu_prof_) {
       char b[200];
       std::snprintf(b, sizeof b, "draws into %s %ux%u fmt %u depth %s blend %d z %X mask %X%s", color ? "colour" : "-",
@@ -1845,20 +1968,35 @@ struct D3D12Renderer::Impl {
                     gpu_prof_ > 1 ? (" vs " + std::to_string(d.vs) + " ps " + std::to_string(d.ps)).c_str() : "");
       mark(b);
     }
-    list_->OMSetRenderTargets(color ? 1 : 0, color ? &color->rtv : nullptr, FALSE, depth ? &depth->dsv : nullptr);
-    list_->SetGraphicsRootSignature(root_.Get());
-    list_->SetPipelineState(p);
-    list_->SetGraphicsRootConstantBufferView(0, vs_const_at_);
-    list_->SetGraphicsRootConstantBufferView(1, ps_const_at_);
-    list_->SetGraphicsRootConstantBufferView(2, state_at_);
-    list_->SetGraphicsRootShaderResourceView(3, shared_->GetGPUVirtualAddress());
-    list_->SetGraphicsRootDescriptorTable(4, srv_now_);
-    list_->SetGraphicsRootDescriptorTable(5, sampler_now_);
-    list_->IASetPrimitiveTopology(topology);
-    const D3D12_INDEX_BUFFER_VIEW ibv{ib_at, UINT(idx.size() * 4), DXGI_FORMAT_R32_UINT};
-    list_->IASetIndexBuffer(&ibv);
+    // Only what differs from the last draw is set again.
+    const bool fresh = bind_heaps_;
+    Bound& n = bound_;
+    if (fresh) {
+      ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get(), gpu_sampler_heap_.Get()};
+      list_->SetDescriptorHeaps(2, heaps);
+      list_->SetGraphicsRootSignature(root_.Get());
+      list_->SetGraphicsRootShaderResourceView(3, shared_->GetGPUVirtualAddress());
+      bind_heaps_ = false;
+    }
+    auto differs = [fresh](auto& was, const auto& now) {
+      if (!fresh && std::memcmp(&was, &now, sizeof was) == 0) return false;
+      std::memcpy(&was, &now, sizeof was);
+      return true;
+    };
+    const std::uint32_t color_uid = color ? color->uid : 0u, depth_uid = depth ? depth->uid : 0u;
+    if (differs(n.color, color_uid) | differs(n.depth, depth_uid))
+      list_->OMSetRenderTargets(color ? 1 : 0, color ? &color->rtv : nullptr, FALSE, depth ? &depth->dsv : nullptr);
+    if (differs(n.pso, p)) list_->SetPipelineState(p);
+    if (differs(n.vs, vs_const_at_)) list_->SetGraphicsRootConstantBufferView(0, vs_const_at_);
+    if (differs(n.ps, ps_const_at_)) list_->SetGraphicsRootConstantBufferView(1, ps_const_at_);
+    if (differs(n.state, state_at_)) list_->SetGraphicsRootConstantBufferView(2, state_at_);
+    if (differs(n.srv, srv_now_.ptr)) list_->SetGraphicsRootDescriptorTable(4, srv_now_);
+    if (differs(n.samplers, sampler_now_.ptr)) list_->SetGraphicsRootDescriptorTable(5, sampler_now_);
+    if (differs(n.topology, topology)) list_->IASetPrimitiveTopology(topology);
+    const D3D12_INDEX_BUFFER_VIEW ibv{ib_at, UINT(index_count * 4), DXGI_FORMAT_R32_UINT};
+    if (differs(n.ib, ib_at) | differs(n.indices, ibv.SizeInBytes)) list_->IASetIndexBuffer(&ibv);
     const D3D12_VIEWPORT v{0, 0, W, H, 0.0f, 1.0f};
-    list_->RSSetViewports(1, &v);
+    if (differs(n.w, W) | differs(n.h, H)) list_->RSSetViewports(1, &v);
     x1 = std::min(x1, target->width);
     y1 = std::min(y1, target->height);
     if (x0 >= x1 || y0 >= y1) {
@@ -1868,11 +2006,11 @@ struct D3D12Renderer::Impl {
     }
     if (diag_ == 1 || diag_ == 2) x1 = x0 + 1, y1 = y0 + 1;  // WOS_RENDER_DIAG=1: what is left is vertex work
     const D3D12_RECT sc{LONG(x0), LONG(y0), LONG(x1), LONG(y1)};
-    list_->RSSetScissorRects(1, &sc);
+    if (differs(n.scissor, sc)) list_->RSSetScissorRects(1, &sc);
     float bc[4];
     for (int i = 0; i < 4; ++i) bc[i] = as_float(r[RB_BLEND_RED + std::uint32_t(i)]);
-    list_->OMSetBlendFactor(bc);
-    if (diag_ != 3) list_->DrawIndexedInstanced(diag_ == 2 ? 3u : UINT(idx.size()), 1, 0, 0, 0);
+    if (differs(n.blend, bc)) list_->OMSetBlendFactor(bc);
+    if (diag_ != 3) list_->DrawIndexedInstanced(diag_ == 2 ? 3u : index_count, 1, 0, 0, 0);
     ++stats_.drawn;
   }
 
@@ -2108,8 +2246,8 @@ struct D3D12Renderer::Impl {
   std::vector<std::string> blob_names_;  // their cache keys
   std::map<PipelineKey, ComPtr<ID3D12PipelineState>> pipelines_;
   std::map<std::uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE> samplers_;
-  std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> sampler_tables_;
-  std::map<std::vector<std::uint32_t>, D3D12_GPU_DESCRIPTOR_HANDLE> srv_tables_;
+  std::unordered_map<TableKey<32>, D3D12_GPU_DESCRIPTOR_HANDLE, TableHash> sampler_tables_;
+  std::unordered_map<TableKey<64>, D3D12_GPU_DESCRIPTOR_HANDLE, TableHash> srv_tables_;
   std::map<TargetKey, std::uint32_t> planned_, planned_loose_;
   std::map<TargetKey, Tex> targets_;
   std::map<std::uint32_t, Tex> resolved_;
@@ -2136,7 +2274,45 @@ struct D3D12Renderer::Impl {
   // What the last draw bound, for the next one to share.
   std::uint32_t slots_dirty_ = ~0u;  // fetch constant slots to look up again
   std::vector<Tex*> tex2d_ = std::vector<Tex*>(32), cubes_now_ = std::vector<Tex*>(32);
-  std::vector<std::uint32_t> samp_ = std::vector<std::uint32_t>(32);
+  TableKey<32> samp_{};
+  TableKey<64> srv_key_{};
+  // The textures and sampler of a fetch constant, until a resolve or a new frame
+  // (lookups_) can change them: most draws come back to ones seen before.
+  struct Fetched {
+    std::uint32_t d[6], when = 0, sampler;
+    Tex *tex, *cube;
+  };
+  std::uint32_t lookups_ = 0;
+  std::vector<Fetched> fetched_ = std::vector<Fetched>(4096);
+  // The targets of the last draw, with what they were looked up by.
+  std::uint32_t target_when_ = 0, target_by_[5]{};
+  Tex *color_now_ = nullptr, *depth_now_ = nullptr;
+  PipelineKey pipeline_by_{};
+  ID3D12PipelineState* pipeline_now_ = nullptr;
+  // What the command list has set (bind_heaps_: nothing yet).
+  struct Bound {
+    std::uint32_t color, depth;  // uids
+    ID3D12PipelineState* pso;
+    D3D12_GPU_VIRTUAL_ADDRESS vs, ps, state, ib;
+    UINT64 srv, samplers;
+    UINT indices;
+    D3D12_PRIMITIVE_TOPOLOGY topology;
+    float w, h, blend[4];
+    D3D12_RECT scissor;
+  } bound_{};
+  // Index buffers converted earlier, kept on the GPU's side while the game's
+  // memory under them stays the same.
+  std::vector<std::uint32_t> page_changed_;  // the last frame that changed each page of guest memory
+  struct Indices {
+    std::uint32_t built, checked, count;
+    bool restart;
+    D3D12_GPU_VIRTUAL_ADDRESS at;  // 0: seen once, not kept yet
+  };
+  std::unordered_map<TableKey<5>, Indices, TableHash> indices_;
+  ComPtr<ID3D12Resource> index_pool_;
+  std::uint8_t* index_pool_map_ = nullptr;
+  std::uint64_t index_pool_at_ = 0;
+  static constexpr std::uint64_t kIndexPool = 48u << 20;
   D3D12_GPU_DESCRIPTOR_HANDLE srv_now_{}, sampler_now_{};
   D3D12_GPU_VIRTUAL_ADDRESS vs_const_at_ = 0, ps_const_at_ = 0, state_at_ = 0;  // 0: upload again
   WosState state_now_{};
