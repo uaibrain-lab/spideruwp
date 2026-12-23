@@ -73,6 +73,35 @@ inline unsigned wos_play_memory_mb() {
   return 0;
 }
 
+// ---- For test tools ----------------------------------------------------------------------
+// WOS_PICTURE_SHARE=name: ten times a second the picture, 960x540 RGBA8, goes to
+// the shared memory of that name, after four 32-bit words: how many so far, width,
+// height, 0. A tool that looks on reads it there; taking pictures of the window
+// costs the GPU as much as the game itself on a notebook.
+struct PictureShare {
+  static constexpr std::uint32_t kWidth = 960, kHeight = 540;
+  std::uint32_t* words = nullptr;
+  std::chrono::steady_clock::time_point last{};
+  PictureShare() {
+#if defined(_WIN32) && !(defined(WINAPI_FAMILY) && WINAPI_FAMILY == WINAPI_FAMILY_APP)
+    const char* name = std::getenv("WOS_PICTURE_SHARE");
+    if (!name) return;
+    const HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 16 + kWidth * kHeight * 4, name);
+    if (h) words = static_cast<std::uint32_t*>(MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, 0));
+    if (words) words[1] = kWidth, words[2] = kHeight;
+#endif
+  }
+  void look(wos_render::D3D12Renderer& renderer) {
+    const auto now = std::chrono::steady_clock::now();
+    if (!words || now - last < std::chrono::milliseconds(90)) return;
+    if (const std::uint8_t* px = renderer.glance(kWidth, kHeight)) {
+      std::memcpy(words + 4, px, std::size_t(kWidth) * kHeight * 4);
+      ++words[0];
+      last = now;
+    }
+  }
+};
+
 // ---- Frames from the game ----------------------------------------------------------------
 // One frame waits at a time; while one waits the game's frames go by
 // unrecorded (want() says no), so the game never waits for us. The next frame
@@ -230,6 +259,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
   }
   frames.set_open();
+  PictureShare share;
   std::vector<std::uint8_t> bytes;
   wos_replay::Capture cap;
   unsigned drawn = 0;
@@ -242,6 +272,8 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   double w_block_mb = 0;
   auto last_shown = std::chrono::steady_clock::now();
   std::vector<float> times;  // between the pictures of the last report window
+  std::vector<float> gpu_times;  // the GPU's own time for each
+  double worst_show = 0;
   while (frames.take(bytes)) {
     frames.set_phase(1);
     auto t0 = std::chrono::steady_clock::now();
@@ -262,11 +294,13 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
         w_draws += fs.ms_draws;
         w_gpu += fs.ms_gpu;
         w_gpu_busy += fs.ms_gpu_busy;
+        gpu_times.push_back(float(fs.ms_gpu_busy));
         w_decoded += fs.decoded;
         w_block_mb += double(fs.block_bytes) / (1024.0 * 1024.0);
       }
       frames.set_phase(3);
       t0 = std::chrono::steady_clock::now();
+      share.look(renderer);  // before the picture is shown: work sent after that holds up the next one
       if (windowed) {
         UINT cw = width, ch = height;
         if (target->size) target->size(cw, ch);
@@ -282,7 +316,9 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
           chain->Present(0, 0);
         }
       }
-      w_present += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      const double show = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      w_present += show;
+      worst_show = std::max(worst_show, show);
       ++drawn;
       ++since_drawn;
       // A stutter: say where the time went.
@@ -322,9 +358,15 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
       if (!times.empty()) {  // drops hide in an average: how even the pictures came
         std::sort(times.begin(), times.end());
         const auto late = times.end() - std::upper_bound(times.begin(), times.end(), 20.0f);
-        std::fprintf(stderr, "[pace] of %zu pictures %d later than 20 ms; half within %.1f, 95%% within %.1f, worst %.1f\n",
-                     times.size(), int(late), times[times.size() / 2], times[times.size() * 95 / 100], times.back());
+        std::sort(gpu_times.begin(), gpu_times.end());
+        std::fprintf(stderr,
+                     "[pace] of %zu pictures %d later than 20 ms; half within %.1f, 95%% within %.1f, worst %.1f; GPU 95%% "
+                     "within %.1f, worst %.1f; worst show %.1f\n",
+                     times.size(), int(late), times[times.size() / 2], times[times.size() * 95 / 100], times.back(),
+                     gpu_times[gpu_times.size() * 95 / 100], gpu_times.back(), worst_show);
         times.clear();
+        gpu_times.clear();
+        worst_show = 0;
       }
       w_parse = w_upload = w_tex = w_draws = w_gpu = w_present = w_gpu_busy = 0;
       w_decoded = 0;

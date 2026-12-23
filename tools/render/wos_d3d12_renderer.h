@@ -176,6 +176,11 @@ class D3D12Renderer {
   // present() into an RGBA8 texture of this size, read back (tests, offscreen hosts).
   std::vector<std::uint32_t> present_offscreen(std::uint32_t width, std::uint32_t height, float exposure = 1.0f);
 
+  // For a test tool that looks on, after present(): the picture at this size, never
+  // waiting for the GPU. Starts a copy when none is under way; gives the RGBA8 rows of
+  // the last one once it is done, and null otherwise.
+  const std::uint8_t* glance(std::uint32_t width, std::uint32_t height);
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

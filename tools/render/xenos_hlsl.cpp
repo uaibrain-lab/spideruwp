@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -201,9 +202,41 @@ void structure_flow(std::string& s) {
   s.replace(at, end + tail.size() - at, "\n" + flat);
 }
 
-// Bare microcode to HLSL. `include`: text put at its start.
+// The recompiler declares all sixteen interpolators and two colours in every shader. Every
+// one that leaves a vertex shader costs the GPU, for each vertex, more than the game's
+// own vertex work: only the first `count` stay in the signature.
+void trim_signature(std::string& s, bool pixel, uint32_t count) {
+  std::string zeros;
+  auto drop = [&](const std::string& name, const std::string& semantic) {
+    const std::string full = (pixel ? "i" : "o") + name;
+    const std::string line = std::string(pixel ? "\tin" : "\tout") + " float4 " + full + " : " + semantic;
+    const size_t at = s.find(line);
+    if (at == std::string::npos) return;
+    if (s.compare(at + line.size(), 2, ",\n") == 0) s.erase(at, line.size() + 2);
+    else s.erase(s.rfind(',', at), at + line.size() - s.rfind(',', at));  // the last one: the comma before it goes
+    if (pixel) {
+      if (s.find(full, at) != std::string::npos) zeros += "static const float4 " + full + " = 0.0;\n";
+    } else {
+      const size_t first = s.find("\t" + full + " = 0.0;\n", at);
+      if (first != std::string::npos) s.insert(first + 1, "float4 ");
+    }
+  };
+  for (uint32_t i = count; i < 16; ++i) drop("TexCoord" + std::to_string(i), "TEXCOORD" + std::to_string(i));
+  drop("Color0", "COLOR0");
+  drop("Color1", "COLOR1");
+  if (zeros.empty()) return;
+  const size_t body = s.find("void main("), attribute = s.rfind("[shader(", body);  // on the line before
+  s.insert(attribute == std::string::npos ? body : attribute, zeros);
+}
+
+// Bare microcode to HLSL. `include`: text put at its start. interp: how many interpolators
+// the pixel shader reads. A vertex shader exports all sixteen, or with kTrim that many.
+constexpr uint32_t kTrim = 1u << 29;
 std::string translate_ucode(bool pixel, const std::vector<uint8_t>& ucode, uint32_t interp, uint32_t pos,
                             std::string_view include) {
+  const bool trim = pixel || (interp & kTrim);
+  const uint32_t count = std::min(interp & 0xFFu, 16u);
+  interp = pixel ? count : 16u;
   // Pixel outputs: all four colours; depth too if the first pass writes it.
   std::vector<uint8_t> bin = wrap_ucode(pixel, ucode, interp, pos, 0xF);
   if (pixel) {
@@ -214,6 +247,7 @@ std::string translate_ucode(bool pixel, const std::vector<uint8_t>& ucode, uint3
   ShaderRecompiler r;
   r.recompile(bin.data(), include);
   structure_flow(r.out);
+  if (trim) trim_signature(r.out, pixel, count);
   // The pixel position in the game's pixels, however large the target is (wos_pixel).
   const std::string position = "(iPos.xy - 0.5)";
   for (std::size_t at = 0; (at = r.out.find(position, at)) != std::string::npos;) r.out.replace(at, position.size(), "wos_pixel(iPos.xy)");

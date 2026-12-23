@@ -1908,8 +1908,12 @@ struct D3D12Renderer::Impl {
   // translated shader holds the console's alpha test, and a shader that may drop
   // pixels keeps the GPU from skipping hidden ones.
   static constexpr std::uint32_t kSolid = 1u << 30;
+  // In a vertex shader's: it exports only as many interpolators as the low bits say, those
+  // its pixel shader reads. Without it all sixteen and two colours, for the geometry shader.
+  static constexpr std::uint32_t kTrim = 1u << 29;
   std::uint32_t known_shader(bool pixel, std::uint32_t id, std::uint32_t interp) {
-    KnownShader& k = known_shaders_[(id * 4 + pixel + (interp & kSolid ? 2 : 0)) % known_shaders_.size()];
+    KnownShader& k = known_shaders_[(id * 4 + (pixel ? 1 : (interp & 0x1Fu) * 262) + (interp & kSolid ? 2 : 0)) %
+                                    known_shaders_.size()];
     if (k.when != frame_no_ + 1 || k.id != id || k.interp != interp) {
       const std::uint32_t index = shader_index(pixel, id, interp);
       k.when = frame_no_ + 1;
@@ -2083,7 +2087,7 @@ struct D3D12Renderer::Impl {
   // rest of its key. Lines are only ever added.
   void list_pipeline(const PipelineKey& k) {
     const std::string path = src_.pipeline_list();
-    if (path.empty()) return;
+    if (path.empty() || !background_) return;  // only a host that will preload it
     if (std::FILE* f = std::fopen(path.c_str(), "a")) {
       std::fprintf(f, "%s %s %x %x %x %x %x %x %x %x %x\n", blob_names_[k.vs].c_str(),
                    k.ps == kNoShader ? "-" : blob_names_[k.ps].c_str(),
@@ -2318,10 +2322,9 @@ struct D3D12Renderer::Impl {
     if (r[SQ_PROGRAM_CNTL] & (1u << 18)) ps_inputs |= (((r[SQ_CONTEXT_MISC] >> 8) & 0xFFu) + 1) << 8;
     const std::uint32_t cc = r[RB_COLORCONTROL];
     const bool alpha_test = ((cc >> 3) & 1u) && ((cc & 7u) == 4u || (cc & 7u) == 6u);
-    const std::uint32_t vs_index = known_shader(false, d.vs, 16);
     std::uint32_t ps_index = alpha_test || no_solid_ ? ~0u : known_shader(true, d.ps, ps_inputs | kSolid);
     if (ps_index == ~0u) ps_index = known_shader(true, d.ps, ps_inputs);
-    if (vs_index == ~0u || ps_index == ~0u) {
+    if (ps_index == ~0u) {
       ++stats_.missing_shader;
       return;
     }
@@ -2476,10 +2479,16 @@ struct D3D12Renderer::Impl {
     // Only polygons have faces; rectangle lists are never culled.
     const std::uint32_t cull = diag_ == 5 || rect || type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !(r[PA_SU_SC_MODE_CNTL] & 3u)
                                    ? 0u : r[PA_SU_SC_MODE_CNTL] & 7u;
-    PipelineKey k{vs_index, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
+    PipelineKey k{~0u, ps_index, std::uint32_t(type), restart ? 1u : 0u, rect ? 1u : 0u,
                   color ? std::uint32_t(color->format) : 0u, (depth ? 1u : 0u) | (pitch >> 16) << 4, blend, write,
                   depthctl & 0x76u, cull};
     if (!color && !(st.spec & 2u) && !no_depth_only_ && !shapes_depth(ps_index, d.ps)) k.ps = kNoShader;
+    if (!rect) k.vs = known_shader(false, d.vs, kTrim | (k.ps == kNoShader ? 0u : ps_inputs & 0xFFu));
+    if (k.vs == ~0u) k.vs = known_shader(false, d.vs, 16);  // until the smaller one is translated
+    if (k.vs == ~0u) {
+      ++stats_.missing_shader;
+      return;
+    }
     if (!pipeline_now_ || pipeline_by_ < k || k < pipeline_by_) {
       pipeline_now_ = pipeline(k);
       pipeline_by_ = k;
@@ -2731,6 +2740,44 @@ struct D3D12Renderer::Impl {
     return px;
   }
 
+  const std::uint8_t* glance(std::uint32_t w, std::uint32_t h) {
+    if (!glance_.res || glance_.width != w || glance_.height != h) {
+      wait_idle();
+      if (glance_.res) drop(glance_);
+      D3D12_CLEAR_VALUE cv{};
+      cv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+      glance_ = texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+                        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &cv);
+      glance_pitch_ = (w * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~std::uint32_t(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+      glance_data_ = buffer(std::uint64_t(glance_pitch_) * h, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+      glance_fence_ = 0;
+    }
+    if (glance_fence_) {
+      if (fence_->GetCompletedValue() < glance_fence_) return nullptr;
+      glance_fence_ = 0;
+      std::uint8_t* p = nullptr;
+      if (FAILED(glance_data_->Map(0, nullptr, reinterpret_cast<void**>(&p)))) return nullptr;
+      glance_px_.resize(std::size_t(w) * h * 4);
+      for (std::uint32_t y = 0; y < h; ++y)
+        std::memcpy(glance_px_.data() + std::size_t(y) * w * 4, p + std::size_t(y) * glance_pitch_, std::size_t(w) * 4);
+      const D3D12_RANGE none{};
+      glance_data_->Unmap(0, &none);
+      return glance_px_.data();
+    }
+    if (!present(glance_.res.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, glance_.state, 1.0f)) return nullptr;
+    transition(glance_, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    D3D12_TEXTURE_COPY_LOCATION s{}, d{};
+    s.pResource = glance_.res.Get();
+    s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    d.pResource = glance_data_.Get();
+    d.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    d.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, glance_pitch_};
+    list_->CopyTextureRegion(&d, 0, 0, 0, &s, nullptr);
+    flush();
+    glance_fence_ = fence_value_;
+    return nullptr;
+  }
+
   static constexpr std::uint32_t kUploadSize = 128u << 20;  // per context; one that fills up waits for the GPU
   static constexpr std::uint32_t kCpuSrvs = 65536, kGpuSrvs = 1000000, kCpuSamplers = 1024, kGpuSamplers = 2048,
                                  kRtvs = 256;
@@ -2825,6 +2872,11 @@ struct D3D12Renderer::Impl {
   ComPtr<ID3D12PipelineState> soft_up_, soft_down_;
   ComPtr<ID3D12QueryHeap> soft_queries_;
   ComPtr<ID3D12Resource> soft_data_;
+  Tex glance_;
+  ComPtr<ID3D12Resource> glance_data_;
+  std::uint32_t glance_pitch_ = 0;
+  UINT64 glance_fence_ = 0;
+  std::vector<std::uint8_t> glance_px_;
   const bool no_solid_ = std::getenv("WOS_RENDER_NO_SOLID") != nullptr;
   int gpu_prof_ = std::getenv("WOS_RENDER_GPUPROF") ? std::atoi(std::getenv("WOS_RENDER_GPUPROF")) : 0;
   ComPtr<ID3D12QueryHeap> mark_heap_, work_heap_;
@@ -2899,8 +2951,9 @@ bool ShaderDirectory::get(bool pixel, std::uint32_t id, const CapShader*, std::u
 std::vector<std::uint8_t> ShaderDirectory::rectlist_gs() { return read_file(dir_ + "/rectlist_gs.dxil"); }
 
 // A cached translation's file name ends with its version: 2 can draw into
-// targets larger than the game's, 3 skips the clauses whose condition does not hold.
-static const char kDxil[] = ".3.dxil";
+// targets larger than the game's, 3 skips the clauses whose condition does not hold,
+// 4 passes only the interpolators that are read.
+static const char kDxil[] = ".4.dxil";
 
 ShaderCache::~ShaderCache() {
   {
@@ -3068,5 +3121,7 @@ std::vector<std::uint32_t> D3D12Renderer::present_offscreen(std::uint32_t width,
                                                             float exposure) {
   return impl_->present_offscreen(width, height, exposure);
 }
+
+const std::uint8_t* D3D12Renderer::glance(std::uint32_t width, std::uint32_t height) { return impl_->glance(width, height); }
 
 }  // namespace wos_render

@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)
 import wcap  # noqa: E402
 
 
-DXIL = '.3.dxil'  # with the version of the translation (kDxil in wos_d3d12_renderer.cpp)
+DXIL = '.4.dxil'  # with the version of the translation (kDxil in wos_d3d12_renderer.cpp)
 
 
 def shader_key(kind, code, interp):
@@ -75,9 +75,10 @@ class ShaderCache:
         profile = 'vs_6_0' if kind == 'vs' else 'ps_6_0'
         log = open(base + '.log', 'w')
         # Above the count: 1 + the register that receives the pixel position (param gen), or 0.
-        # Bit 30: the variant for draws without alpha test.
-        solid, plain = (interp >> 30) & 1, interp & 0x3FFFFFFF
-        args = [str(plain & 0xFF)] + ([str((plain >> 8) - 1)] if plain >> 8 else [])
+        # Bit 30: the variant for draws without alpha test. Bit 29: a vertex shader that
+        # exports only that many.
+        solid, position = (interp >> 30) & 1, (interp >> 8) & 0xFFFF
+        args = [str(interp & (0xFF | 1 << 29))] + ([str(position - 1)] if position else [])
         ok = subprocess.run([self.xenos_hlsl, '--ucode', kind, base + '.bin', base + '.hlsl', self.include] + args, stdout=log, stderr=log).returncode == 0
         outputs = [['-Fo', base + DXIL]]
         if not self.dxil_only:
