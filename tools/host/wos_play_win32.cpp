@@ -237,6 +237,8 @@ int main(int argc, char** argv) {
   // Reports go out as they are written (a log redirected to a file keeps them
   // even when the game is closed with Ctrl+C or the window).
   setvbuf(stderr, nullptr, _IONBF, 0);
+  start_log_thread();
+  wos_before_exit = drain_log;
   std::fprintf(stderr, "[play] %u processor threads\n", std::thread::hardware_concurrency());
   RenderOptions o;
   const char* cache = std::getenv("WOS_SHADER_CACHE");
@@ -260,10 +262,13 @@ int main(int argc, char** argv) {
   for (auto& a : args) cargs.push_back(a.data());
   std::thread game([&] {
     g_frames.wait_open();
-    std::_Exit(wos_probe_main(int(cargs.size()), cargs.data()));
+    const int rc = wos_probe_main(int(cargs.size()), cargs.data());
+    drain_log();
+    std::_Exit(rc);
   });
   pump_messages_until([] { return g_quit.load(); });
   // The recompiled code cannot be stopped from outside: leave with the window.
+  drain_log();
   std::_Exit(0);
 }
 #endif

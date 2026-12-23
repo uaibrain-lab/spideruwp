@@ -62,6 +62,10 @@ std::vector<std::string> g_debug_text;
 constexpr std::uint32_t kStackTop = 0x70100000u;   // 1 MiB stack below
 constexpr std::uint32_t kPcr = 0x7F000000u;        // r13: zeroed 64 KiB block
 
+}  // namespace
+void (*wos_before_exit)() = nullptr;
+namespace {
+
 #if defined(_WIN32)
 void out(const char* s) {
   std::fputs(s, stderr);
@@ -107,6 +111,7 @@ void report(const char* why) {
                   static_cast<unsigned long long>(g_counts[g_order[i]]));
     out(line);
   }
+  if (wos_before_exit) wos_before_exit();
 }
 
 #if defined(_WIN32)
@@ -146,6 +151,7 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
     std::snprintf(line, sizeof line, "fault: unhandled exception 0x%08lX at host %p; memory in use %llu MB\n", code,
                   e->ExceptionRecord->ExceptionAddress, static_cast<unsigned long long>(private_mb()));
     out(line);
+    if (wos_before_exit) wos_before_exit();
     return EXCEPTION_CONTINUE_SEARCH;
   }
   out(line);
@@ -418,6 +424,7 @@ int wos_probe_main(int argc, char** argv) {
   SetUnhandledExceptionFilter(on_exception);
   std::set_terminate([] {
     out("fault: std::terminate (an exception nobody caught, or out of memory)\n");
+    if (wos_before_exit) wos_before_exit();
     std::_Exit(5);
   });
 #else

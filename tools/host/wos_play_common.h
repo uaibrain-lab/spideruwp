@@ -18,6 +18,8 @@
 #include "../render/wos_translator.h"
 #endif
 
+#include "wos_log_thread.h"
+
 #include <atomic>
 #include <chrono>
 #if defined(_WIN32)

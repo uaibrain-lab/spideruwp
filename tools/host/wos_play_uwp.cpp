@@ -167,7 +167,10 @@ void run_game(const std::string& game, const std::string& local) {
   std::string name = "wos_play", xex = copy, seconds = "86400", budget = "0";
   char* args[] = {name.data(), xex.data(), seconds.data(), budget.data()};
   g_frames.wait_open();
-  std::_Exit(wos_probe_main(4, args));
+  wos_before_exit = drain_log;
+  const int rc = wos_probe_main(4, args);
+  drain_log();
+  std::_Exit(rc);
 }
 #endif
 
@@ -238,6 +241,7 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
     // Not freopen_s: it opens the file for this process alone.
     if (!std::freopen((local + "\\wos_play_log.txt").c_str(), "w", stderr)) return;
     std::setvbuf(stderr, nullptr, _IONBF, 0);
+    start_log_thread();
     {
       using winrt::Windows::System::MemoryManager;
       std::fprintf(stderr, "[uwp] memory limit %llu MB, in use %llu MB\n",
@@ -291,7 +295,7 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
       window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    std::fflush(stderr);
+    drain_log();
     // The recompiled code cannot be stopped from outside: leave with the window.
     std::_Exit(0);
   }
