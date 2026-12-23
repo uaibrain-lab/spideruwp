@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: MIT
 #include "host_files.h"
 
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
+#include <sys/stat.h>
+#include <sys/types.h>
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 #if defined(_WIN32) && defined(WINAPI_FAMILY)
 #include <windows.h>
@@ -83,3 +92,55 @@ bool wos_host_list(const std::string& folder, std::vector<WosHostEntry>& out) {
 }
 std::FILE* wos_host_open(const std::string& path) { return std::fopen(path.c_str(), "rb"); }
 #endif
+
+#if defined(_WIN32)
+std::filesystem::path wos_save_root() {
+  if (const wchar_t* set = _wgetenv(L"WOS_SAVE_DIR"); set && *set) return set;
+  if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA"); local && *local)
+    return std::filesystem::path(local) / "spideruwp" / "saves";
+  return {};
+}
+std::FILE* wos_save_open(const std::filesystem::path& path, bool create) {
+  return _wfopen(path.c_str(), create ? L"w+b" : L"r+b");
+}
+bool wos_save_resize(std::FILE* fp, std::uint64_t size) {
+  return std::fflush(fp) == 0 && _chsize_s(_fileno(fp), static_cast<long long>(size)) == 0;
+}
+void wos_save_sync(std::FILE* fp) {
+  if (std::fflush(fp) == 0) _commit(_fileno(fp));
+}
+#else
+std::filesystem::path wos_save_root() {
+  if (const char* set = std::getenv("WOS_SAVE_DIR"); set && *set) return set;
+  if (const char* home = std::getenv("HOME"); home && *home)
+    return std::filesystem::path(home) / ".local/share/spideruwp/saves";
+  return {};
+}
+std::FILE* wos_save_open(const std::filesystem::path& path, bool create) {
+  return std::fopen(path.c_str(), create ? "w+b" : "r+b");
+}
+bool wos_save_resize(std::FILE* fp, std::uint64_t size) {
+  return std::fflush(fp) == 0 && ftruncate(fileno(fp), static_cast<off_t>(size)) == 0;
+}
+void wos_save_sync(std::FILE* fp) {
+  if (std::fflush(fp) == 0) fsync(fileno(fp));
+}
+#endif
+
+std::uint64_t wos_save_time(const std::filesystem::path& path) {
+#if defined(_WIN32)
+  struct _stat64 st{};
+  if (_wstat64(path.c_str(), &st) != 0) return 0;
+  const __time64_t t = st.st_mtime;
+  std::tm local{};
+  if (_localtime64_s(&local, &t) != 0) return 0;
+  const long long shown = _mkgmtime64(&local);
+#else
+  struct stat st{};
+  if (::stat(path.c_str(), &st) != 0) return 0;
+  std::tm local{};
+  if (!localtime_r(&st.st_mtime, &local)) return 0;
+  const long long shown = timegm(&local);
+#endif
+  return static_cast<std::uint64_t>(shown + 11644473600ll) * 10000000ull;
+}

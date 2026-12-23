@@ -165,7 +165,7 @@ WOS_IMPORT(XamAlloc) {
   ctx.r3.u64 = 0;
 }
 
-// Saved content: the hard drive is empty, so every enumeration ends at once.
+// The one storage device, where kernel_content.cpp keeps the saves.
 // u32 XamContentGetDeviceData(u32 device, XDEVICE_DATA* data)
 WOS_IMPORT(XamContentGetDeviceData) {
   const std::uint32_t device = ctx.r3.u32, data = ctx.r4.u32;
@@ -183,29 +183,6 @@ WOS_IMPORT(XamContentGetDeviceData) {
     for (std::uint32_t i = 0; kName[i]; ++i) base[data + 24 + 2 * i + 1] = static_cast<std::uint8_t>(kName[i]);
   }
   ctx.r3.u64 = 0;
-}
-
-// u32 XamContentCreateEnumerator(u32 user, u32 device, u32 type, u32 flags,
-//     u32 items_per_call, u32* buffer_size, HANDLE* handle)
-WOS_IMPORT(XamContentCreateEnumerator) {
-  const std::uint32_t items = ctx.r7.u32, psize = ctx.r8.u32, phandle = ctx.r9.u32;
-  if (psize) wr32(base, psize, (items ? items : 1u) * 0x134u);  // XCONTENT_DATA
-  if (phandle) wr32(base, phandle, 0xE0000000u | (guest_alloc(4u, 4u) >> 2));
-  ctx.r3.u64 = 0;
-}
-
-// u32 XamEnumerate(HANDLE, u32 flags, void* buffer, u32 size, u32* returned,
-//     XOVERLAPPED* overlapped): nothing to enumerate.
-WOS_IMPORT(XamEnumerate) {
-  const std::uint32_t preturned = ctx.r7.u32, ov = ctx.r8.u32;
-  constexpr std::uint32_t kErrorNoMoreFiles = 18;
-  if (preturned) wr32(base, preturned, 0);
-  if (ov) {
-    complete_overlapped(base, ov, kErrorNoMoreFiles, 0);
-    ctx.r3.u64 = kErrorIoPending;
-    return;
-  }
-  ctx.r3.u64 = kErrorNoMoreFiles;
 }
 
 // Enumerator handles that a title builds for its own XMsg enumerations: a

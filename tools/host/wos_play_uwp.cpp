@@ -156,6 +156,7 @@ std::string choose_game(const SwapTarget& target, const std::string& local, cons
 void run_game(const std::string& game, const std::string& local) {
   std::fprintf(stderr, "[uwp] game in %s\n", game.c_str());
   _putenv_s("WOS_GAME_DIR", game.c_str());
+  if (!std::getenv("WOS_SAVE_DIR")) _putenv_s("WOS_SAVE_DIR", (local + "\\saves").c_str());
   // The program is read by code that knows nothing of USB drives: a copy.
   const std::string copy = local + "\\default.xex";
   std::FILE* in = wos_host_open(game + "\\default.xex");
