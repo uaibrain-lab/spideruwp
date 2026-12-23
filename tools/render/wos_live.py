@@ -75,13 +75,15 @@ class ShaderCache:
         profile = 'vs_6_0' if kind == 'vs' else 'ps_6_0'
         log = open(base + '.log', 'w')
         # Above the count: 1 + the register that receives the pixel position (param gen), or 0.
-        args = [str(interp & 0xFF)] + ([str((interp >> 8) - 1)] if interp >> 8 else [])
+        # Bit 30: the variant for draws without alpha test.
+        solid, plain = (interp >> 30) & 1, interp & 0x3FFFFFFF
+        args = [str(plain & 0xFF)] + ([str((plain >> 8) - 1)] if plain >> 8 else [])
         ok = subprocess.run([self.xenos_hlsl, '--ucode', kind, base + '.bin', base + '.hlsl', self.include] + args, stdout=log, stderr=log).returncode == 0
         outputs = [['-Fo', base + DXIL]]
         if not self.dxil_only:
             outputs.insert(0, ['-spirv', '-fspv-target-env=vulkan1.1', '-Fo', base + '.spv'])
         for args in outputs:
-            ok = ok and subprocess.run([self.dxc] + args[:-2] + ['-T', profile, '-E', 'main', '-HV', '2021',
+            ok = ok and subprocess.run([self.dxc] + (['-D', 'WOS_SOLID=1'] if solid else []) + args[:-2] + ['-T', profile, '-E', 'main', '-HV', '2021',
                                                                  '-I', HERE, base + '.hlsl'] + args[-2:],
                                        stdout=log, stderr=log).returncode == 0
         log.close()

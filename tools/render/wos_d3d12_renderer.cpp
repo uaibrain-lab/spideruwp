@@ -299,6 +299,11 @@ struct D3D12Renderer::Impl {
       mark_label_.clear();
       list_->ResolveQueryData(mark_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * kMarks,
                               UINT(marks_[context_].size()), mark_data_.Get(), context_ * kMarks * 8);
+      for (UINT i = 0; i < marks_[context_].size(); ++i)
+        if (marks_[context_][i] != "end")
+          list_->ResolveQueryData(work_heap_.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, context_ * kMarks + i, 1,
+                                  work_data_.Get(),
+                                  (context_ * kMarks + i) * sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS));
     }
     list_->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2 + 1);
     list_->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * 2, 2, query_data_.Get(),
@@ -622,6 +627,9 @@ struct D3D12Renderer::Impl {
 
   // Hands what is recorded to the GPU and records on, without waiting.
   void flush() {
+    if (work_open_)  // a profile's count cannot go on in the next list
+      list_->EndQuery(work_heap_.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, context_ * kMarks + UINT(marks_[context_].size()) - 1);
+    work_open_ = false;
     HR(list_->Close());
     ID3D12CommandList* lists[] = {list_.Get()};
     queue_->ExecuteCommandLists(1, lists);
@@ -643,23 +651,36 @@ struct D3D12Renderer::Impl {
       qh.Count = kMarks * kContexts;
       HR(device_->CreateQueryHeap(&qh, IID_PPV_ARGS(&mark_heap_)));
       mark_data_ = buffer(kMarks * kContexts * 8, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+      qh.Type = D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS;
+      HR(device_->CreateQueryHeap(&qh, IID_PPV_ARGS(&work_heap_)));
+      work_data_ = buffer(kMarks * kContexts * sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS), D3D12_HEAP_TYPE_READBACK,
+                          D3D12_RESOURCE_STATE_COPY_DEST);
     }
     auto& m = marks_[context_];
     if (m.size() >= kMarks) return;
     mark_label_ = label;
-    list_->EndQuery(mark_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, context_ * kMarks + UINT(m.size()));
+    const UINT at = context_ * kMarks + UINT(m.size());
+    if (work_open_) list_->EndQuery(work_heap_.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, at - 1);
+    list_->EndQuery(mark_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, at);
+    work_open_ = label != "end";
+    if (work_open_) list_->BeginQuery(work_heap_.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, at);
     m.push_back(label);
   }
   void print_marks() {
     auto& m = marks_[context_];
     if (m.empty() || !gpu_hz_) return;
-    std::uint8_t* p = nullptr;
-    if (SUCCEEDED(mark_data_->Map(0, nullptr, reinterpret_cast<void**>(&p)))) {
+    std::uint8_t *p = nullptr, *q = nullptr;
+    if (SUCCEEDED(mark_data_->Map(0, nullptr, reinterpret_cast<void**>(&p))) &&
+        SUCCEEDED(work_data_->Map(0, nullptr, reinterpret_cast<void**>(&q)))) {
+      const auto* w = reinterpret_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(q) + context_ * kMarks;
       const std::uint64_t* t = reinterpret_cast<const std::uint64_t*>(p) + context_ * kMarks;
       for (std::size_t i = 0; i + 1 < m.size(); ++i)
-        std::fprintf(stderr, "[gpu] %8.3f ms  %s\n", double(t[i + 1] - t[i]) * 1000.0 / double(gpu_hz_), m[i].c_str());
+        std::fprintf(stderr, "[gpu] %8.3f ms  %s | %.0f K vertices, %.0f K triangles, %.0f K pixels\n",
+                     double(t[i + 1] - t[i]) * 1000.0 / double(gpu_hz_), m[i].c_str(), double(w[i].VSInvocations) / 1000.0,
+                     double(w[i].CPrimitives) / 1000.0, double(w[i].PSInvocations) / 1000.0);
       std::fprintf(stderr, "[gpu] %8.3f ms  whole frame\n", double(t[m.size() - 1] - t[0]) * 1000.0 / double(gpu_hz_));
       mark_data_->Unmap(0, nullptr);
+      work_data_->Unmap(0, nullptr);
     }
     m.clear();
   }
@@ -1636,8 +1657,12 @@ struct D3D12Renderer::Impl {
     std::uint32_t when = 0, id, interp, index;
   };
   std::vector<KnownShader> known_shaders_ = std::vector<KnownShader>(2048);
+  // In a pixel shader's `interp`: the variant for draws without alpha test. Every
+  // translated shader holds the console's alpha test, and a shader that may drop
+  // pixels keeps the GPU from skipping hidden ones.
+  static constexpr std::uint32_t kSolid = 1u << 30;
   std::uint32_t known_shader(bool pixel, std::uint32_t id, std::uint32_t interp) {
-    KnownShader& k = known_shaders_[(id * 2 + pixel) % known_shaders_.size()];
+    KnownShader& k = known_shaders_[(id * 4 + pixel + (interp & kSolid ? 2 : 0)) % known_shaders_.size()];
     if (k.when != frame_no_ + 1 || k.id != id || k.interp != interp) {
       const std::uint32_t index = shader_index(pixel, id, interp);
       k.when = frame_no_ + 1;
@@ -2043,7 +2068,11 @@ struct D3D12Renderer::Impl {
     // position when the shader asks for it (param gen).
     std::uint32_t ps_inputs = ((r[SQ_PROGRAM_CNTL] >> 20) & 0xFu) + 1;
     if (r[SQ_PROGRAM_CNTL] & (1u << 18)) ps_inputs |= (((r[SQ_CONTEXT_MISC] >> 8) & 0xFFu) + 1) << 8;
-    const std::uint32_t vs_index = known_shader(false, d.vs, 16), ps_index = known_shader(true, d.ps, ps_inputs);
+    const std::uint32_t cc = r[RB_COLORCONTROL];
+    const bool alpha_test = ((cc >> 3) & 1u) && ((cc & 7u) == 4u || (cc & 7u) == 6u);
+    const std::uint32_t vs_index = known_shader(false, d.vs, 16);
+    std::uint32_t ps_index = alpha_test || no_solid_ ? ~0u : known_shader(true, d.ps, ps_inputs | kSolid);
+    if (ps_index == ~0u) ps_index = known_shader(true, d.ps, ps_inputs);
     if (vs_index == ~0u || ps_index == ~0u) {
       ++stats_.missing_shader;
       return;
@@ -2140,13 +2169,9 @@ struct D3D12Renderer::Impl {
       st.loops[i][2] = int(std::int8_t((v >> 16) & 0xFFu));
     }
     std::memcpy(st.bools, &r[BOOL_CONSTANTS], sizeof st.bools);
-    const std::uint32_t cc = r[RB_COLORCONTROL];
-    if ((cc >> 3) & 1u) {
-      const std::uint32_t func = cc & 7u;
-      if (func == 4 || func == 6) {
-        st.spec |= 2u;  // SPEC_CONSTANT_ALPHA_TEST
-        st.alpha_threshold = as_float(r[RB_ALPHA_REF]);
-      }
+    if (alpha_test) {
+      st.spec |= 2u;  // SPEC_CONSTANT_ALPHA_TEST
+      st.alpha_threshold = as_float(r[RB_ALPHA_REF]);
     }
     st.pixel_shrink = 1.0f - 1.0f / (color ? color : depth)->scale;
     st.vertex_index_offset = float(std::int32_t(r[VGT_INDX_OFFSET]));
@@ -2530,9 +2555,11 @@ struct D3D12Renderer::Impl {
   std::uint32_t next_uid_ = 0;
   std::vector<Band> bands_;  // per draw of this frame
   int diag_ = std::getenv("WOS_RENDER_DIAG") ? std::atoi(std::getenv("WOS_RENDER_DIAG")) : 0;
+  const bool no_solid_ = std::getenv("WOS_RENDER_NO_SOLID") != nullptr;
   int gpu_prof_ = std::getenv("WOS_RENDER_GPUPROF") ? std::atoi(std::getenv("WOS_RENDER_GPUPROF")) : 0;
-  ComPtr<ID3D12QueryHeap> mark_heap_;
-  ComPtr<ID3D12Resource> mark_data_;
+  ComPtr<ID3D12QueryHeap> mark_heap_, work_heap_;
+  bool work_open_ = false;
+  ComPtr<ID3D12Resource> mark_data_, work_data_;
   std::vector<std::string> marks_[kContexts];
   std::string mark_label_;
   // What the last draw bound, for the next one to share.

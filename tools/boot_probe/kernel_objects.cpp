@@ -5,14 +5,16 @@
 // Model: every kernel object is a guest-memory dispatcher header
 //   +0 u8 Type, +1 u8 Absolute, +2 u8 Size, +3 u8 Inserted, +4 s32 SignalState
 // so Ke* calls on game-owned structures and Nt* calls on handles share one
-// representation. All state changes happen under one host mutex with one
-// condition variable (simple and correct; not fast). Handles map to the
-// guest address of their object.
+// representation. All state changes happen under one host mutex; each waiting
+// thread has a wake-up of its own (Waiter). Handles map to the guest address
+// of their object.
 #include "kernel_common.h"
 
 #include <atomic>
 #include <chrono>
+#include <algorithm>
 #include <condition_variable>
+#include <list>
 #include <deque>
 #include <cstdio>
 #include <map>
@@ -41,13 +43,72 @@ struct HostExtra {
 };
 
 std::mutex g_k;                    // guards everything below and SignalState
-std::condition_variable g_cv;
+// One per thread that waits, in the order they came. A single condition for all
+// woke every waiting thread at every signal: with the game's job workers that was
+// several cores' worth of threads waking up to find it was not for them.
+// On Windows an event, not a condition variable: that one spins for a while before
+// it sleeps, and these waits are so many and so short that it spun half the time.
+class Bell {
+ public:
+#if defined(_WIN32)
+  Bell() : event_(CreateEventExW(nullptr, nullptr, 0, EVENT_ALL_ACCESS)),
+           timer_(CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* high resolution */, TIMER_ALL_ACCESS)) {}
+  ~Bell() {
+    CloseHandle(event_);
+    if (timer_) CloseHandle(timer_);
+  }
+  void quiet() { ResetEvent(event_); }
+  void ring() { SetEvent(event_); }
+  void wait(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds t) {
+    lock.unlock();
+    LARGE_INTEGER due;
+    due.QuadPart = -std::max<long long>(1, t.count() / 100);
+    if (t < std::chrono::milliseconds(20) && timer_ && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) {
+      const HANDLE both[2] = {event_, timer_};  // the plain time-out is as coarse as the scheduler's tick
+      WaitForMultipleObjects(2, both, FALSE, INFINITE);
+    } else {
+      WaitForSingleObject(event_, DWORD(std::max<long long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(t).count())));
+    }
+    lock.lock();
+  }
+
+ private:
+  HANDLE event_, timer_;
+#else
+  void quiet() {}
+  void ring() { cv_.notify_one(); }
+  void wait(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds t) { cv_.wait_for(lock, t); }
+
+ private:
+  std::condition_variable cv_;
+#endif
+};
+struct Waiter {
+  Bell bell;
+  const std::vector<std::uint32_t>* objs = nullptr;
+  bool woken = false;  // told since it last looked
+};
+std::list<Waiter*> g_waiters;
 std::map<std::uint32_t, std::uint32_t> g_handles;   // handle -> guest object
 std::map<std::uint32_t, HostExtra> g_extra;          // guest object -> extra
 std::uint32_t g_next_handle = 0x1000;
 std::uint8_t* g_base = nullptr;
 
 thread_local std::uint32_t t_self = 0;  // current guest thread object
+
+// Wakes who waits for `obj`: everyone, or for something that `count` waits use up
+// only that many of those that wait for nothing else.
+void wake(std::uint32_t obj, std::int32_t count = 0) {
+  const bool everyone = count <= 0;
+  for (Waiter* w : g_waiters) {
+    if (std::find(w->objs->begin(), w->objs->end(), obj) == w->objs->end()) continue;
+    const bool counts = !everyone && w->objs->size() == 1;
+    if (counts && (w->woken || count == 0)) continue;
+    if (counts) --count;
+    w->woken = true;
+    w->bell.ring();
+  }
+}
 
 // Probe-private fields of our thread objects (beyond what the game reads):
 // +0x10 suspend count, +0x14..+0x20 start parameters, +0x24 the thread's PCR,
@@ -218,6 +279,13 @@ std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all
     }
     return true;
   };
+  thread_local Waiter self;
+  self.objs = &objs;
+  struct Listed {
+    std::list<Waiter*>::iterator at{};
+    bool on = false;
+    ~Listed() { if (on) g_waiters.erase(at); }  // (under g_k: `lock` goes later)
+  } listed;
   for (;;) {
     if (!wait_all)
       for (std::size_t i = 0; i < objs.size(); ++i)
@@ -236,13 +304,19 @@ std::uint32_t wait_objects(const std::vector<std::uint32_t>& objs, bool wait_all
           return static_cast<std::uint32_t>(i);
         }
     }
-    if (infinite) {
-      g_cv.wait(lock);
-    } else if (g_cv.wait_until(lock, until) == std::cv_status::timeout) {
-      // One last check happens on the next loop iteration only if notified;
-      // report the timeout now.
-      return kStatusTimeout;
+    const auto now = std::chrono::steady_clock::now();
+    if (!infinite && now >= until) return kStatusTimeout;
+    if (!listed.on) {
+      listed.at = g_waiters.insert(g_waiters.end(), &self);
+      listed.on = true;
     }
+    self.woken = false;
+    self.bell.quiet();
+    // A look now and then even when nobody calls, should the game ever signal
+    // an object by writing to it. (At the deadline there is one last look too.)
+    std::chrono::nanoseconds nap = std::chrono::milliseconds(50);
+    if (!infinite) nap = std::min<std::chrono::nanoseconds>(nap, until - now);
+    self.bell.wait(lock, nap);
   }
 }
 
@@ -315,7 +389,7 @@ void run_guest_thread(std::uint32_t obj, std::uint32_t startup, std::uint32_t st
   std::lock_guard<std::mutex> lock(g_k);
   set_signal_state(obj, 1);
   (void)code;
-  g_cv.notify_all();
+  wake(obj);
 }
 
 }  // namespace
@@ -553,8 +627,8 @@ void post_notification_locked(std::uint32_t id, std::uint32_t param) {
     if (!listener_wants(obj, id)) continue;
     q.emplace_back(id, param);
     set_signal_state(obj, 1);
+    wake(obj);
   }
-  g_cv.notify_all();
 }
 }  // namespace
 
@@ -644,7 +718,7 @@ namespace {
 std::uint32_t set_event_obj(std::uint32_t obj) {
   const std::int32_t prev = signal_state(obj);
   set_signal_state(obj, 1);
-  g_cv.notify_all();
+  wake(obj, rd8(g_base, obj) == kSynchronizationEvent ? 1 : 0);
   return static_cast<std::uint32_t>(prev);
 }
 }  // namespace
@@ -692,7 +766,7 @@ WOS_IMPORT(NtPulseEvent) {
     auto& x = g_extra[obj];
     ++x.pulses;
     set_signal_state(obj, 0);
-    g_cv.notify_all();
+    wake(obj);
   }
   ctx.r3.u64 = obj ? kStatusSuccess : kStatusInvalidHandle;
 }
@@ -727,7 +801,7 @@ std::uint32_t release_semaphore(std::uint32_t obj, std::int32_t count, std::uint
     return static_cast<std::uint32_t>(prev);
   }
   set_signal_state(obj, prev + count);
-  g_cv.notify_all();
+  wake(obj, count);
   *status = kStatusSuccess;
   return static_cast<std::uint32_t>(prev);
 }
@@ -763,7 +837,7 @@ WOS_IMPORT(NtReleaseMutant) {
   if (x.owner == t_self && x.recursion > 0 && --x.recursion == 0) {
     x.owner = 0;
     set_signal_state(obj, 1);
-    g_cv.notify_all();
+    wake(obj, 1);
   }
   if (ctx.r4.u32) wr32(base, ctx.r4.u32, prev);
   ctx.r3.u64 = kStatusSuccess;

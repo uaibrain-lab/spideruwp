@@ -21,8 +21,11 @@ extern "C" void* wos_translate_shader(void* create, int pixel, const uint8_t* co
                                       uint32_t interp, size_t* size, char* error, size_t error_size) {
   *size = 0;
   auto say = [&](const char* what) { std::snprintf(error, error_size, "%s", what); };
-  const std::string hlsl = translate_ucode(pixel != 0, std::vector<uint8_t>(code, code + code_size), interp & 0xFFu,
+  const bool solid = (interp >> 30) & 1u;
+  interp &= 0x3FFFFFFFu;
+  std::string hlsl = translate_ucode(pixel != 0, std::vector<uint8_t>(code, code + code_size), interp & 0xFFu,
                                            interp >> 8 ? (interp >> 8) - 1 : 0xFFu, kCommonText);
+  if (solid) hlsl.insert(0, "#define WOS_SOLID 1\n");
   IDxcCompiler3* dxc = nullptr;
   if (FAILED(reinterpret_cast<DxcCreateInstanceProc>(create)(CLSID_DxcCompiler, __uuidof(IDxcCompiler3),
                                                              reinterpret_cast<void**>(&dxc)))) {

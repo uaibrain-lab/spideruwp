@@ -10,7 +10,8 @@
 extern "C" {
 #endif
 // dxc_create_instance: DxcCreateInstance of dxcompiler.dll. interp: the
-// interpolator count, and above it 1 + the register of the pixel position.
+// interpolator count, and above it 1 + the register of the pixel position;
+// bit 30: the variant for draws without alpha test.
 // Returns the DXIL (free it with wos_translator_free) or NULL, with the reason
 // in `error`. Threads may call it at the same time.
 void* wos_translate_shader(void* dxc_create_instance, int pixel, const uint8_t* code, size_t code_size,

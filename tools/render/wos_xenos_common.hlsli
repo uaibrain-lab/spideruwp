@@ -57,7 +57,13 @@ float4 wos_position(float4 p)
 // SV_Position as the console's pixel position, in pixels of the game's size.
 float2 wos_pixel(float2 p) { return p * (1.0 - g_PixelShrink) - 0.5; }
 
+// WOS_SOLID: the variant for draws without alpha test. With no discard left in it
+// the GPU can drop hidden pixels before it shades them.
+#ifdef WOS_SOLID
+uint g_SpecConstants() { return g_SpecConstantBits & ~SPEC_CONSTANT_ALPHA_TEST; }
+#else
 uint g_SpecConstants() { return g_SpecConstantBits; }
+#endif
 
 // Bool constant n (0..255; vertex shaders use 0..127, pixel shaders 128..255).
 uint wos_bool(uint n)
