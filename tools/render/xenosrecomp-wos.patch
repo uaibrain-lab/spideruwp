@@ -1,5 +1,5 @@
 diff --git a/XenosRecomp/shader_recompiler.cpp b/XenosRecomp/shader_recompiler.cpp
-index 698a418..45c729c 100644
+index 698a418..883e4ad 100644
 --- a/XenosRecomp/shader_recompiler.cpp
 +++ b/XenosRecomp/shader_recompiler.cpp
 @@ -170,6 +170,45 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
@@ -283,6 +283,15 @@ index 698a418..45c729c 100644
  
      auto controlFlowCode = code;
      uint32_t instrAddress = 0;
+@@ -1630,7 +1753,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+                 address = cfInstr.condExec.address;
+                 count = cfInstr.condExec.count;
+                 sequence = cfInstr.condExec.sequence;
+-                shouldReturn = (cfInstr.opcode == ControlFlowOpcode::CondExecEnd || cfInstr.opcode == ControlFlowOpcode::CondExecEnd);
++                shouldReturn = (cfInstr.opcode == ControlFlowOpcode::CondExecEnd || cfInstr.opcode == ControlFlowOpcode::CondExecPredCleanEnd);
+                 break;
+ 
+             case ControlFlowOpcode::CondExecPred:
 @@ -1695,10 +1818,19 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                      else
                      {
@@ -303,7 +312,51 @@ index 698a418..45c729c 100644
                      }
  
                      if (simpleControlFlow)
-@@ -1728,13 +1860,16 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1719,6 +1851,43 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+             }
+             }
+ 
++            // A clause under a condition: the whole of it is skipped when that does not hold (WOS).
++            if (count != 0)
++            {
++                switch (cfInstr.opcode)
++                {
++                case ControlFlowOpcode::CondExec:
++                case ControlFlowOpcode::CondExecEnd:
++                case ControlFlowOpcode::CondExecPredClean:
++                case ControlFlowOpcode::CondExecPredCleanEnd:
++                    indent();
++#ifdef WOS_RECOMP
++                    println("if (wos_bool({}) {}= 0)", uint32_t(cfInstr.condExec.boolAddress), cfInstr.condExec.condition ? "!" : "=");
++#else
++                    println("if (b{} {}= 0)", uint32_t(cfInstr.condExec.boolAddress), cfInstr.condExec.condition ? "!" : "=");
++#endif
++                    shouldCloseCurlyBracket = true;
++                    break;
++
++                case ControlFlowOpcode::CondExecPred:
++                case ControlFlowOpcode::CondExecPredEnd:
++                    indent();
++                    println("if ({}p0)", cfInstr.condExecPred.condition ? "" : "!");
++                    shouldCloseCurlyBracket = true;
++                    break;
++
++                default:
++                    break;
++                }
++
++                if (shouldCloseCurlyBracket)
++                {
++                    indent();
++                    out += "{\n";
++                    ++indentation;
++                }
++            }
++
+             auto instructionCode = code + address * 3;
+             
+             for (uint32_t i = 0; i < count; i++)
+@@ -1728,13 +1897,16 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                      VertexFetchInstruction vertexFetch;
                      TextureFetchInstruction textureFetch;
                      AluInstruction alu;
@@ -323,7 +376,21 @@ index 698a418..45c729c 100644
              
                  code0 = instructionCode[0];
                  code1 = instructionCode[1];
-@@ -1832,7 +1967,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+@@ -1792,6 +1964,13 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+                 instructionCode += 3;
+             }
+ 
++            if (shouldCloseCurlyBracket)
++            {
++                --indentation;
++                indent();
++                out += "}\n";
++            }
++
+             if (shouldReturn)
+             {
+                 if (isPixelShader)
+@@ -1832,7 +2011,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                      if (!hasMtxProjection)
                  #endif
                      {
@@ -335,6 +402,19 @@ index 698a418..45c729c 100644
                      }
                  }
  
+@@ -1856,12 +2039,6 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
+                 }
+             }
+ 
+-            if (shouldCloseCurlyBracket)
+-            {
+-                --indentation;
+-                indent();
+-                out += "}\n";
+-            }
+         }
+ 
+         controlFlowCode += 3;
 diff --git a/XenosRecomp/shader_recompiler.h b/XenosRecomp/shader_recompiler.h
 index b2e317d..be46081 100644
 --- a/XenosRecomp/shader_recompiler.h

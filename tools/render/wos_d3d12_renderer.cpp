@@ -2645,8 +2645,8 @@ bool ShaderDirectory::get(bool pixel, std::uint32_t id, const CapShader*, std::u
 std::vector<std::uint8_t> ShaderDirectory::rectlist_gs() { return read_file(dir_ + "/rectlist_gs.dxil"); }
 
 // A cached translation's file name ends with its version: 2 can draw into
-// targets larger than the game's.
-static const char kDxil[] = ".2.dxil";
+// targets larger than the game's, 3 skips the clauses whose condition does not hold.
+static const char kDxil[] = ".3.dxil";
 
 ShaderCache::~ShaderCache() {
   {
@@ -2703,8 +2703,10 @@ void ShaderCache::translate() {
         std::fclose(f);
         if (whole) std::filesystem::rename(path + ".tmp", path, ec);
       }
-      std::filesystem::remove(root_ + "/pending/" + j.key + ".bin", ec);
-      std::filesystem::remove(root_ + "/pending/" + j.key + ".interp", ec);
+      // The microcode stays, for a later version of the translation.
+      std::filesystem::create_directories(root_ + "/ucode", ec);
+      for (const char* ext : {".bin", ".interp"})
+        std::filesystem::rename(root_ + "/pending/" + j.key + ext, root_ + "/ucode/" + j.key + ext, ec);
     }
     g.lock();
     if (!dxil.empty()) {

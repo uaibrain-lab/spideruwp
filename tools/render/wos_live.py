@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)
 import wcap  # noqa: E402
 
 
-DXIL = '.2.dxil'  # with the version of the translation (kDxil in wos_d3d12_renderer.cpp)
+DXIL = '.3.dxil'  # with the version of the translation (kDxil in wos_d3d12_renderer.cpp)
 
 
 def shader_key(kind, code, interp):

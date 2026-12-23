@@ -18,7 +18,7 @@ Copy-Item "$kits\Redist\D3D\x64\d3dcompiler_47.dll" $Out -Force
 $dxc = Get-ChildItem "$kits\bin\10.*\x64\dxcompiler.dll" | Sort-Object FullName | Select-Object -Last 1
 Copy-Item $dxc.FullName $Out -Force
 python "$repo\scripts\generate_launcher_assets.py" "$Out\Assets"
-robocopy $Shaders "$Out\shader-cache" *.2.dxil rectlist_gs.dxil pipelines.txt /NJH /NJS /NDL /NFL /NP | Out-Null
+robocopy $Shaders "$Out\shader-cache" *.3.dxil rectlist_gs.dxil pipelines.txt /NJH /NJS /NDL /NFL /NP | Out-Null
 if ($WithGame) {
   foreach ($d in 'movies', 'sound', 'packs') { robocopy "$Game\$d" "$Out\game\$d" /E /NJH /NJS /NDL /NFL /NP | Out-Null }
   robocopy $Game "$Out\game" default.xex *.toc *.ini *.xzp *.bin /NJH /NJS /NDL /NFL /NP | Out-Null
