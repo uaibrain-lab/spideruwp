@@ -978,7 +978,7 @@ struct D3D12Renderer::Impl {
         ends.push_back({draws.size() - 1, r[RB_SURFACE_INFO], r[RB_COPY_DEST_PITCH], tl & 0x7FFFu, br & 0x7FFFu,
                         (tl >> 16) & 0x7FFFu, (br >> 16) & 0x7FFFu});
       const std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
-      if (!pitch) continue;
+      if (!pitch || quick_clear_surface(r, d.initiator)) continue;
       const std::uint32_t source = copy ? r[RB_COPY_CONTROL] & 7u : 0u;
       std::vector<TargetKey>& now = plan_keys_;
       now.clear();
@@ -1051,6 +1051,16 @@ struct D3D12Renderer::Impl {
   // The picture's own targets are drawn larger (set_scale); shadow maps, the
   // glow's and other small ones keep the game's size.
   float pitch_scale(std::uint32_t pitch) const { return (pitch & 0x3FFFu) == 1280u ? scale_ : 1.0f; }
+  // The game clears depth buffers four times as fast by drawing a rectangle of screen
+  // coordinates as if the surface had half the pixels each way and four samples in
+  // each: the same EDRAM. For such a draw this is the real surface, otherwise 0.
+  static std::uint32_t quick_clear_surface(const std::vector<std::uint32_t>& r, std::uint32_t initiator) {
+    const std::uint32_t info = r[RB_SURFACE_INFO];
+    return (r[RB_MODECONTROL] & 7u) == 5u && (initiator & 0x3Fu) == 8u && ((info >> 16) & 3u) == 2u &&
+                   !(r[PA_CL_VTE_CNTL] & 15u) && (info & 0x3FFFu) < 0x1000u
+               ? (info & 0x3FFFu) * 2u
+               : 0u;
+  }
   // The row length of the targets, as in RB_SURFACE_INFO, and above it the samples per
   // pixel to draw with where the game uses several (WOS_RENDER_AA): the picture's
   // targets only. The same EDRAM with and without them is two targets.
@@ -2038,7 +2048,7 @@ struct D3D12Renderer::Impl {
       ++stats_.missing_shader;
       return;
     }
-    const std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
+    std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
     if (!pitch) {
       ++stats_.skipped_other;
       return;
@@ -2047,6 +2057,14 @@ struct D3D12Renderer::Impl {
     const std::uint32_t sbr = r[PA_SC_SCREEN_SCISSOR_BR];
     std::uint32_t x0 = tl & 0x7FFFu, y0 = (tl >> 16) & 0x7FFFu;
     std::uint32_t x1 = std::min(br & 0x7FFFu, sbr & 0x7FFFu), y1 = std::min((br >> 16) & 0x7FFFu, (sbr >> 16) & 0x7FFFu);
+    // Pixels of the target to one of the draw's.
+    float grow = 1.0f;
+    if (const std::uint32_t real = quick_clear_surface(r, d.initiator);
+        real && targets_.count(depth_key(r[RB_DEPTH_INFO], real))) {
+      pitch = real;
+      grow = 2.0f;
+      x0 *= 2, y0 *= 2, x1 *= 2, y1 *= 2;
+    }
     const std::uint32_t height = std::clamp(y1, 16u, 2048u);
     const std::uint32_t mask = r[RB_COLOR_MASK] & 0xFu;
     const std::uint32_t depthctl = r[RB_DEPTHCONTROL];
@@ -2140,16 +2158,17 @@ struct D3D12Renderer::Impl {
     const float zs = (vte & 16u) ? as_float(r[PA_CL_VPORT_XSCALE + 4]) : 1.0f;
     const float zo = (vte & 32u) ? as_float(r[PA_CL_VPORT_XSCALE + 5]) : 0.0f;
     Tex* target = color ? color : depth;
-    const float W = float(target->width), H = float(target->height);
+    const float W = float(target->width) / grow, H = float(target->height) / grow;
     // Direct3D's clip space has +y up (Vulkan's points down), so y flips here.
     st.pos_scale[0] = 2.0f * xs / W;
     st.pos_scale[1] = -2.0f * ys / H;
     st.pos_scale[2] = zs;
     st.pos_offset[0] = 2.0f * xo / W - 1.0f;
     st.pos_offset[1] = 1.0f - 2.0f * yo / H;
+    const float finer = grow > 1.0f ? 1.0f : target->scale;  // half a pixel is half of ours
     if (!(r[PA_SU_VTX_CNTL] & 1u)) {  // pixel centres at whole numbers, as in Direct3D 9: here they are at .5
-      st.pos_offset[0] += 1.0f / (W * (color ? color : depth)->scale);
-      st.pos_offset[1] -= 1.0f / (H * (color ? color : depth)->scale);
+      st.pos_offset[0] += 1.0f / (W * finer);
+      st.pos_offset[1] -= 1.0f / (H * finer);
     }
     st.pos_offset[2] = zo;
     // A full ring starts over and forgets the shared ones: make room for all first.

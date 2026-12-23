@@ -88,9 +88,11 @@ void read_gpu(std::uint32_t gpu, std::uint8_t* dst, std::uint32_t n) {
 // ---- WCAP1 capture (wcap.h) ------------------------------------------------
 // WOS_CAPTURE_FILE=path plus WOS_CAPTURE_FRAME=n (the frame that ends at swap n)
 // or WOS_CAPTURE_AFTER=seconds (the first frame that starts that long after the
-// probe started). The file holds game data: keep it private.
+// probe started), or, in a game host, WOS_CAPTURE_WHEN=path: each time that file
+// appears (it is removed again). The file holds game data: keep it private.
 wcap::Writer g_cap;
 std::string g_cap_path;
+std::string g_cap_when;
 long g_cap_frame = -1;
 double g_cap_after = -1;
 bool g_cap_done = false, g_cap_init = false;
@@ -114,6 +116,7 @@ void cap_init() {
   if (g_cap_init) return;
   g_cap_init = true;
   if (const char* p = std::getenv("WOS_CAPTURE_FILE")) g_cap_path = p;
+  if (const char* w = std::getenv("WOS_CAPTURE_WHEN")) g_cap_when = w;
   if (const char* f = std::getenv("WOS_CAPTURE_FRAME")) g_cap_frame = std::strtol(f, nullptr, 10);
   if (const char* a = std::getenv("WOS_CAPTURE_AFTER")) g_cap_after = std::strtod(a, nullptr);
   if (const char* d = std::getenv("WOS_LIVE_DIR")) {
@@ -404,7 +407,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
     std::vector<std::uint8_t> bytes = g_cap.take();
     if (g_cap_to_file) {  // WOS_CAPTURE_FILE in a game host: this frame, whole, to disk
       g_cap_to_file = false;
-      g_cap_done = true;
+      g_cap_done = g_cap_when.empty();
       std::FILE* f = std::fopen(g_cap_path.c_str(), "wb");
       const bool ok = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
       if (f) std::fclose(f);
@@ -420,6 +423,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
     const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_gpu_start).count();
     bool start = g_cap_frame >= 0 && long(index) + 1 == g_cap_frame;
     start = start || (g_cap_after >= 0 && elapsed >= g_cap_after);
+    start = start || (!g_cap_when.empty() && std::remove(g_cap_when.c_str()) == 0);
     if (start) {  // every block goes in, so the file stands alone
       sink_forget();
       g_cap_to_file = true;
