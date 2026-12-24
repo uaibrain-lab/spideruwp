@@ -147,7 +147,8 @@ def main():
     a = ap.parse_args()
     work = tempfile.mkdtemp(prefix='replay_smoke_')
     capture(os.path.join(work, 'smoke.wcap'))
-    ext = 'dxil' if a.dxil else 'spv'
+    # The shader cache's names carry the version of the translation (kDxil in the renderer).
+    ext = '4.dxil' if a.live else 'dxil' if a.dxil else 'spv'
     target = [] if a.dxil else ['-spirv', '-fspv-target-env=vulkan1.1']
     shader_dir = work
     if a.live:

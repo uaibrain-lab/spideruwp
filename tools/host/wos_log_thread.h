@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-#if defined(WINAPI_FAMILY) && WINAPI_FAMILY == WINAPI_FAMILY_APP && defined(__MINGW32__)
+#if defined(WINAPI_FAMILY) && WINAPI_FAMILY == WINAPI_FAMILY_APP
 extern "C" int __cdecl _pipe(int*, unsigned, int);  // the headers hide it from apps
 #endif
 
