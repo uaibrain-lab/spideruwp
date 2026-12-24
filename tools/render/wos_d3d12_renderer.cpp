@@ -3172,11 +3172,11 @@ struct D3D12Renderer::Impl {
   bool no_take_ = std::getenv("WOS_RENDER_COPY") != nullptr;  // WOS_RENDER_COPY=1: resolves always copy
   std::map<TargetKey, Tex> targets_;
   std::map<TargetKey, Tex> many_;  // what those with several samples per pixel are drawn into
-  // WOS_RENDER_AA=2 or 4: samples per pixel where the game itself draws with four.
+  // WOS_RENDER_AA=2, 4 or 8: samples per pixel where the game itself draws with four.
   std::uint32_t aa_ = [] {
     const char* v = std::getenv("WOS_RENDER_AA");
     const int n = v ? std::atoi(v) : 1;
-    return n == 2 || n == 4 ? std::uint32_t(n) : 1u;
+    return n == 2 || n == 4 || n == 8 ? std::uint32_t(n) : 1u;
   }();
   ComPtr<ID3D12PipelineState> flatten_pso_;
   std::map<std::uint32_t, Tex> resolved_;
