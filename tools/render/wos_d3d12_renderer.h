@@ -38,6 +38,10 @@
 
 namespace wos_render {
 
+// How the file of better textures (WOS_TEXTURES) is opened; none: fopen. An app
+// sets it to reach a USB drive.
+extern std::FILE* (*texture_file_open)(const std::string&);
+
 // Where translated shaders come from.
 class ShaderSource {
  public:

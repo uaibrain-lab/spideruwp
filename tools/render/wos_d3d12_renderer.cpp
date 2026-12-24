@@ -25,6 +25,7 @@
 #include <wrl/client.h>
 
 #include "wos_d3d12_renderer.h"
+#include "wos_texture_pack.h"
 
 #include <d3dcompiler.h>
 
@@ -146,6 +147,8 @@ struct Tex {
   std::uint32_t uid = 0;  // a new one per resource: tables are looked up by it
   std::uint32_t guest_base = 0, guest_bytes = 0;  // the memory it was decoded from
   std::uint32_t mips_base = 0, mips_bytes = 0;
+  std::uint64_t better = 0;  // the pack has another for it (texture_name), not shown yet
+  std::uint32_t swizzle = 0x688;
   bool pooled = false;  // from pooled(): dropped, it is used again
   std::uint32_t writes = 0;  // targets: counts what may have changed the contents
   std::uint32_t from_uid = 0, from_writes = 0;  // resolved ones: the target and contents they are a copy of
@@ -243,6 +246,8 @@ float4 up(float4 pos : SV_Position) : SV_Target {
 }  // namespace
 
 namespace wos_render {
+
+std::FILE* (*texture_file_open)(const std::string&) = nullptr;
 
 using Stats = FrameStats;
 
@@ -423,6 +428,62 @@ struct D3D12Renderer::Impl {
       drop_stale(textures_);
       drop_stale(cubes_);
     }
+    better_textures();
+  }
+
+  // ---- Better textures (wos_texture_pack.h) -------------------------------------------------
+  static constexpr D3D12_RESOURCE_STATES kTextureRead = D3D12_RESOURCE_STATES(
+      unsigned(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) | unsigned(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE));
+  void view_texture(const Tex& t, std::uint32_t mips) {
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = t.format;
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    const std::uint32_t s = t.swizzle;  // D3D12 has the same codes: 0-3, 4 zero, 5 one
+    sd.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(s & 7u, s >> 3 & 7u, s >> 6 & 7u, s >> 9 & 7u);
+    sd.Texture2D.MipLevels = mips;
+    device_->CreateShaderResourceView(t.res.Get(), &sd, t.srv);
+  }
+  void put_better(Tex& t, const TexturePack::Loaded& l) {
+    if (t.res) ctx().retired.push_back(t.res);
+    t.res = l.texture;
+    t.format = DXGI_FORMAT(l.entry.format);
+    t.state = kTextureRead;
+    t.uid = ++next_uid_;
+    t.better = 0;
+    view_texture(t, l.entry.mips);
+  }
+  // Records the copies of those read from disk and shows them.
+  void better_textures() {
+    if (!pack_.active()) return;
+    unsigned came = 0;
+    pack_.collect(
+        frame_no_, 12u << 20,
+        [&](TexturePack::Loaded& l) {
+          for (UINT i = 0; i < l.levels.size(); ++i) {
+            D3D12_TEXTURE_COPY_LOCATION s{}, d{};
+            s.pResource = l.upload.Get();
+            s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            s.PlacedFootprint = l.levels[i];
+            d.pResource = l.texture.Get();
+            d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            d.SubresourceIndex = i;
+            list_->CopyTextureRegion(&d, 0, 0, 0, &s, nullptr);
+          }
+          barrier(l.texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kTextureRead);
+          ctx().retired.push_back(l.upload);
+          l.upload.Reset();
+          ++came;
+        },
+        [&](const ComPtr<ID3D12Resource>& r) { ctx().retired.push_back(r); });
+    if (!came) return;
+    for (auto& kv : textures_)
+      if (kv.second && kv.second->better)
+        if (const TexturePack::Loaded* l = pack_.find(kv.second->better, frame_no_)) put_better(*kv.second, *l);
+  }
+  // WOS_TEXTURE_DUMP=<dir>: each compressed texture the game shows, as a .dds
+  // named by what it holds, for scripts/texture_pack.py.
+  void dump_texture(std::uint64_t name, const xenos::TextureInfo& t, const std::vector<std::uint8_t>& blocks) {
+    if (dumped_.insert(name).second) write_dds(dump_dir_, name, t.format, t.width, t.height, blocks);
   }
 
   // Drops the decoded textures whose memory changed.
@@ -907,6 +968,12 @@ struct D3D12Renderer::Impl {
       const std::uint32_t grey = 0xFF808080u;
       std::vector<std::uint32_t> px(1, grey);
       dummy2d_ = upload_rgba8(px, 1, 1);
+      if (const char* file = std::getenv("WOS_TEXTURES"); file && *file) {
+        const char* mb = std::getenv("WOS_TEXTURES_MB");
+        if (pack_.open(device_.Get(), texture_file_open ? texture_file_open(file) : std::fopen(file, "rb"),
+                       std::uint64_t(mb ? std::max(16, std::atoi(mb)) : 1024) << 20))
+          std::fprintf(stderr, "[textures] %zu better ones in %s\n", pack_.size(), file);
+      }
     }
 
     // Guest memory: one 512 MB buffer the vertex shaders read (vertex pulling),
@@ -1646,6 +1713,7 @@ struct D3D12Renderer::Impl {
     const bool blocks = xenos::is_block_compressed(t.format) && !(t.width & 3u) && !(t.height & 3u);
     const bool bytes = t.format == xenos::k8 && !t.tiled && !t.endian;
     std::vector<Level> levels;
+    std::uint64_t name = 0;
     for (std::uint32_t i = 0; i <= mips.count; ++i) {
       const xenos::TextureInfo m = xenos::mip_info(t, mips, i);
       if (blocks) {
@@ -1656,6 +1724,11 @@ struct D3D12Renderer::Impl {
         levels.push_back({xenos::linear_blocks(m, memory.data()), m.width, m.height, row, (m.height + 3) / 4});
         stats_.ms_textures += ms_since(t0);
         if (!i) ++stats_.decoded;
+        if (!i && (pack_.active() || !dump_dir_.empty())) {
+          name = texture_name(t.format, t.width, t.height, levels[0].bytes.data(), levels[0].bytes.size());
+          if (!dump_dir_.empty()) dump_texture(name, t, levels[0].bytes);
+          if (!pack_.has(name)) name = 0;
+        }
       } else if (bytes) {
         const auto t0 = std::chrono::steady_clock::now();
         Level l{std::vector<std::uint8_t>(std::size_t(m.width) * m.height), m.width, m.height, m.width, m.height};
@@ -1674,14 +1747,11 @@ struct D3D12Renderer::Impl {
                           : t.format == xenos::kDxt2_3 ? DXGI_FORMAT_BC2_UNORM
                                                          : DXGI_FORMAT_BC3_UNORM;
     Tex out = upload_levels(f, levels);
-    const std::uint32_t s = xenos::rgba_swizzle(t);
-    if (s != 0x688) {  // not x, y, z, w (D3D12 has the same codes: 0-3, 4 zero, 5 one)
-      D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
-      sd.Format = f;
-      sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-      sd.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(s & 7u, s >> 3 & 7u, s >> 6 & 7u, s >> 9 & 7u);
-      sd.Texture2D.MipLevels = UINT(levels.size());
-      device_->CreateShaderResourceView(out.res.Get(), &sd, out.srv);
+    out.swizzle = xenos::rgba_swizzle(t);
+    if (out.swizzle != 0x688) view_texture(out, std::uint32_t(levels.size()));  // not x, y, z, w
+    if (name) {
+      out.better = name;
+      if (const TexturePack::Loaded* l = pack_.find(name, frame_no_)) put_better(out, *l);
     }
     out.guest_base = t.base & 0x1FFFFFFFu;
     out.guest_bytes = xenos::face_stride(t);
@@ -2832,6 +2902,9 @@ struct D3D12Renderer::Impl {
   std::uint64_t upload_at_ = 0;
   bool bind_heaps_ = true;
   Tex dummy2d_;
+  TexturePack pack_;
+  std::string dump_dir_ = std::getenv("WOS_TEXTURE_DUMP") ? std::getenv("WOS_TEXTURE_DUMP") : "";
+  std::set<std::uint64_t> dumped_;
   std::vector<std::uint8_t> rect_gs_;
   std::map<std::uint32_t, bool> shapes_depth_;  // by pixel shader blob: shapes_depth()
   bool no_depth_only_ = std::getenv("WOS_RENDER_KEEP_PS") != nullptr;  // WOS_RENDER_KEEP_PS=1: never drop one

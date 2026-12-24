@@ -159,6 +159,8 @@ std::string choose_game(const SwapTarget& target, const std::string& local, cons
   wos_launcher::save(file, s);
   if (s.fps == 60 && !std::getenv("WOS_VBLANK_HZ")) _putenv_s("WOS_VBLANK_HZ", "120");
   if (s.lines == 1080 && !std::getenv("WOS_RENDER_SCALE")) _putenv_s("WOS_RENDER_SCALE", "1.5");
+  if (s.textures && !std::getenv("WOS_TEXTURES") && wos_launcher::has_textures(s.game))
+    _putenv_s("WOS_TEXTURES", wos_launcher::textures_of(s.game).c_str());
   if (s.smooth && !std::getenv("WOS_RENDER_AA")) _putenv_s("WOS_RENDER_AA", std::to_string(s.smooth).c_str());
   return s.game;
 }
@@ -274,6 +276,7 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
       }
     }).detach();
     read_settings(local + "\\settings.txt");
+    wos_render::texture_file_open = wos_host_open;
     const std::string package = package_folder();
     copy_shaders(package + "\\shader-cache", local + "\\shader-cache");
     RenderOptions o;

@@ -255,6 +255,10 @@ int main(int argc, char** argv) {
   RenderOptions o;
   const char* cache = std::getenv("WOS_SHADER_CACHE");
   o.shader_dir = cache ? cache : exe_dir() + "\\shader-cache";
+  if (const char* game = std::getenv("WOS_GAME_DIR"); game && !std::getenv("WOS_TEXTURES")) {
+    const std::string file = std::string(game) + "\\texturas.wtp";  // WOS_TEXTURES= (empty): the game's own
+    if (GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES) _putenv_s("WOS_TEXTURES", file.c_str());
+  }
   o.warp = std::getenv("WOS_PLAY_WARP") != nullptr;
   make_window(1280, 720);
   WosFrameSink sink;
