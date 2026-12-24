@@ -243,6 +243,102 @@ float4 up(float4 pos : SV_Position) : SV_Target {
 }
 )";
 
+// Our own light over the game's (WOS_RENDER_LIGHT, light_scene()). `shade`: how much of
+// the surroundings each point sees, at half the resolution, from the depth buffer alone;
+// `blur` takes the grain out, `put` darkens the picture with it. `grade`: contrast,
+// colour and sharpness of the finished picture, before the game draws its panel.
+const char* kLightHlsl = R"(
+Texture2D<float> depth : register(t0);
+Texture2D<float2> shade_in : register(t1);
+Texture2D<float4> picture : register(t2);
+cbuffer C : register(b0) {
+  float2 size, view;          // the pass's target in pixels; half the view's width and height at distance 1
+  float radius, strength, contrast, colour;
+  float sharp, show, light, warm;
+};
+float dist(int2 q) { return 1 / max(depth.Load(int3(q, 0)), 1e-7); }  // depth is 1 / distance
+float3 place(int2 q, float2 full) {
+  q = clamp(q, int2(0, 0), int2(full) - 1);
+  float d = dist(q);
+  return float3(((q + 0.5) / full * 2 - 1) * float2(1, -1) * view * d, d);
+}
+float2 shade(float4 pos : SV_Position) : SV_Target {
+  float2 full;
+  depth.GetDimensions(full.x, full.y);
+  int2 q = int2(pos.xy) * 2;
+  if (depth.Load(int3(q, 0)) < 1e-6) return float2(1, 1e6);  // sky
+  float3 p = place(q, full);
+  float3 l = p - place(q - int2(1, 0), full), r = place(q + int2(1, 0), full) - p;
+  float3 u = p - place(q - int2(0, 1), full), d = place(q + int2(0, 1), full) - p;
+  float3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(u.z) < abs(d.z) ? u : d));
+  if (dot(n, p) > 0) n = -n;
+  float reach = min(radius / p.z / view.y * full.y * 0.5, full.y * 0.2);
+  if (reach < 1.5) return float2(1, p.z);
+  int2 c = int2(pos.xy) & 3;
+  float turn = ((c.x * 4 + c.y * 7 + (c.x ^ c.y) * 5) & 15) / 16.0;
+  const int N = 14;
+  float sum = 0, rr = radius * radius;
+  for (int i = 0; i < N; ++i) {
+    float t = (i + 0.3 + 0.6 * turn) / N, w = (t * 3.0 + turn) * 6.2831853;
+    float2 s; sincos(w, s.x, s.y);
+    float3 v = place(q + int2(s * t * t * reach + sign(s)), full) - p;
+    float vv = dot(v, v), f = max(0, 1 - vv / rr);
+    sum += f * max(0, dot(v, n) - 0.004 * p.z) / sqrt(vv + 1e-6 * rr);
+  }
+  return float2(saturate(1 - 2.0 * sum / N), p.z);
+}
+float2 blur(float4 pos : SV_Position) : SV_Target {
+  int2 q = int2(pos.xy), last = int2(size) - 1;
+  float2 at = shade_in.Load(int3(q, 0));
+  float sum = 0, total = 0;
+  for (int y = -2; y < 2; ++y)
+    for (int x = -2; x < 2; ++x) {
+      float2 s = shade_in.Load(int3(clamp(q + int2(x, y), int2(0, 0), last), 0));
+      float w = max(1e-3, 1 - abs(s.y / at.y - 1) * 25);
+      sum += s.x * w;
+      total += w;
+    }
+  return float2(sum / total, at.y);
+}
+float4 put(float4 pos : SV_Position) : SV_Target {
+  float z = depth.Load(int3(pos.xy, 0));
+  int2 last;
+  shade_in.GetDimensions(last.x, last.y);
+  last -= 1;
+  float2 at = pos.xy * 0.5 - 0.5, f = frac(at);
+  int2 o = int2(floor(at));
+  float sum = 0, total = 0;
+  for (int i = 0; i < 4; ++i) {
+    int2 k = int2(i & 1, i >> 1);
+    float2 s = shade_in.Load(int3(clamp(o + k, int2(0, 0), last), 0));
+    float w = ((k.x ? f.x : 1 - f.x) * (k.y ? f.y : 1 - f.y) + 0.001) / (0.01 + abs(s.y * z - 1));
+    sum += s.x * w;
+    total += w;
+  }
+  float v = pow(saturate(sum / total), strength);
+  if (z < 1e-6) v = 1;
+  return float4(v.xxx, 1);
+}
+float4 grade(float4 pos : SV_Position) : SV_Target {
+  int2 q = int2(pos.xy), last = int2(size) - 1;
+  float3 c = picture.Load(int3(q, 0)).rgb;
+  float3 n = picture.Load(int3(q.x, max(q.y - 1, 0), 0)).rgb, s = picture.Load(int3(q.x, min(q.y + 1, last.y), 0)).rgb;
+  float3 e = picture.Load(int3(min(q.x + 1, last.x), q.y, 0)).rgb, w = picture.Load(int3(max(q.x - 1, 0), q.y, 0)).rgb;
+  // Sharper where there is room for it, so that hard edges get no halo.
+  float3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
+  float3 k = -sharp * 0.2 * sqrt(saturate(min(lo, 1 - hi) / max(hi, 1e-3)));
+  c = saturate((c + (n + s + e + w) * k) / (1 + 4 * k));
+  c = 1 - pow(1 - c, 1 + light);  // the middle lighter; black and white stay
+  float y = dot(c, float3(0.299, 0.587, 0.114));
+  c *= lerp(float3(1 - warm * 0.5, 1, 1 + warm), float3(1 + warm, 1, 1 - warm), smoothstep(0.1, 0.6, y));
+  float y2 = lerp(y, y * y * (3 - 2 * y), contrast);
+  c *= y2 / max(y, 1e-4);
+  float most = max(c.r, max(c.g, c.b)), least = min(c.r, min(c.g, c.b));
+  c = lerp(y2.xxx, c, 1 + colour * (1 - (most - least)));  // the pale colours more than the strong
+  return float4(saturate(c), 1);
+}
+)";
+
 }  // namespace
 
 namespace wos_render {
@@ -370,6 +466,8 @@ struct D3D12Renderer::Impl {
     srv_tables_.clear();
     shader_ids_.clear();
     last_resolve_ = 0;
+    light_done_ = grade_done_ = false;
+    scene_uid_ = grade_uid_ = 0;
     planned_.clear();
     planned_loose_.clear();
     planned_width_.clear();
@@ -1463,6 +1561,139 @@ struct D3D12Renderer::Impl {
       HR(device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(up ? &soft_up_ : &soft_down_)));
     }
   }
+  // ---- Our own light -----------------------------------------------------------------------
+  // The game's own depth copy, for its soft smoke, comes when everything solid is drawn and
+  // nothing transparent yet: there the picture gets its shade. Once a frame.
+  void light_scene(const std::vector<std::uint32_t>& r) {
+    if (light_[1] <= 0 || light_done_ || (r[RB_COPY_CONTROL] & 7u) != 4u || !scene_uid_) return;
+    const std::uint32_t pitch = target_pitch(r[RB_SURFACE_INFO]);
+    auto z = targets_.find(depth_key(r[RB_DEPTH_INFO], pitch));
+    if ((pitch & 0x3FFFu) != 1280u || z == targets_.end()) return;
+    Tex *depth = &z->second, *color = nullptr;
+    for (auto& kv : targets_)
+      if (kv.second.uid == scene_uid_) color = &kv.second;
+    if (!color || color->width != depth->width || color->height != depth->height) return;
+    light_done_ = true;
+    flatten(*depth);
+    const float scale = color->scale * 0.5f;
+    for (Tex& t : shade_)
+      if (t.width != color->width || t.height != color->height || t.scale != scale) {
+        if (t.res) drop(t);
+        t = pooled(Use::kColor, color->width, color->height, DXGI_FORMAT_R16G16_FLOAT, scale);
+        t.pooled = false;
+      }
+    mark("light: shade");
+    light_pass(0, *depth, *depth, *depth, shade_[0]);
+    mark("light: blur");
+    light_pass(1, *depth, shade_[0], *depth, shade_[1]);
+    mark("light: over the picture");
+    light_pass(2, *depth, shade_[1], *depth, *color);
+  }
+  // The finished picture, before the panel goes over it.
+  void light_grade() {
+    Tex* t = nullptr;
+    for (auto& kv : targets_)
+      if (kv.second.uid == grade_uid_) t = &kv.second;
+    grade_uid_ = 0;
+    if (!t) return;
+    mark("light: colours");
+    flatten(*t);
+    if (graded_.width != t->width || graded_.height != t->height || graded_.scale != t->scale) {
+      if (graded_.res) drop(graded_);
+      graded_ = pooled(Use::kColor, t->width, t->height, t->format, t->scale);
+      graded_.pooled = false;
+    }
+    transition(*t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transition(graded_, D3D12_RESOURCE_STATE_COPY_DEST);
+    list_->CopyResource(graded_.res.Get(), t->res.Get());
+    light_pass(3, graded_, graded_, graded_, *t);
+  }
+  void light_pass(int which, Tex& t0, Tex& t1, Tex& t2, Tex& target) {
+    if (gpu_srv_count_ + 4 > (context_ + 1) * (kGpuSrvs / kContexts)) return;
+    if (!light_root_) init_light();
+    Tex& to = drawn(target);
+    ID3D12PipelineState* pso = light_pipeline(which, target.format, target.many ? aa_ : 1u);
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = gpu_srv_heap_->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = gpu_srv_heap_->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += SIZE_T(gpu_srv_count_) * srv_size_;
+    gpu.ptr += UINT64(gpu_srv_count_) * srv_size_;
+    gpu_srv_count_ += 3;
+    for (Tex* t : {&t0, &t1, &t2}) {
+      transition(*t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+      device_->CopyDescriptorsSimple(1, cpu, t->srv, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+      cpu.ptr += srv_size_;
+    }
+    transition(to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    ++target.writes;
+    ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get()};
+    list_->SetDescriptorHeaps(1, heaps);
+    bind_heaps_ = true;  // the next draw sets everything again
+    list_->OMSetRenderTargets(1, &to.rtv, FALSE, nullptr);
+    list_->SetGraphicsRootSignature(light_root_.Get());
+    list_->SetPipelineState(pso);
+    const float W = float(to.px(to.width)), H = float(to.px(to.height));
+    const float c[12] = {W, H, light_[6], light_[6] * 0.5625f, light_[0], light_[1], light_[2], light_[3], light_[4], light_[5], light_[7], light_[8]};
+    list_->SetGraphicsRoot32BitConstants(0, 12, c, 0);
+    list_->SetGraphicsRootDescriptorTable(1, gpu);
+    list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const D3D12_VIEWPORT v{0, 0, W, H, 0.0f, 1.0f};
+    list_->RSSetViewports(1, &v);
+    const D3D12_RECT sc{0, 0, LONG(W), LONG(H)};
+    list_->RSSetScissorRects(1, &sc);
+    list_->DrawInstanced(3, 1, 0, 0);
+  }
+  void init_light() {
+    if (!present_root_) init_present();
+    D3D12_DESCRIPTOR_RANGE range{};
+    range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors = 3;
+    D3D12_ROOT_PARAMETER p[2]{};
+    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    p[0].Constants.Num32BitValues = 12;
+    p[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p[1].DescriptorTable.NumDescriptorRanges = 1;
+    p[1].DescriptorTable.pDescriptorRanges = &range;
+    p[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_ROOT_SIGNATURE_DESC rsd{};
+    rsd.NumParameters = 2;
+    rsd.pParameters = p;
+    ComPtr<ID3DBlob> blob, error;
+    HR(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error));
+    HR(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&light_root_)));
+  }
+  ID3D12PipelineState* light_pipeline(int which, DXGI_FORMAT format, UINT samples) {
+    auto& pso = light_psos_[std::make_tuple(which, int(format), samples)];
+    if (pso) return pso.Get();
+    static const char* const kEntry[] = {"shade", "blur", "put", "grade"};
+    ComPtr<ID3DBlob> ps, errors;
+    const HRESULT hr = D3DCompile(kLightHlsl, std::strlen(kLightHlsl), "light", nullptr, nullptr, kEntry[which], "ps_5_0",
+                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+    if (FAILED(hr) && errors) std::fprintf(stderr, "%s\n", static_cast<const char*>(errors->GetBufferPointer()));
+    HR(hr);
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+    pd.pRootSignature = light_root_.Get();
+    pd.VS = {present_vs_->GetBufferPointer(), present_vs_->GetBufferSize()};
+    pd.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    pd.SampleMask = UINT_MAX;
+    pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pd.SampleDesc.Count = samples;
+    auto& b = pd.BlendState.RenderTarget[0];
+    b.RenderTargetWriteMask = 7;  // alpha stays the game's
+    if (which == 2 && light_[5] <= 0) {
+      b.BlendEnable = TRUE;
+      b.SrcBlend = b.SrcBlendAlpha = D3D12_BLEND_ZERO;
+      b.DestBlend = D3D12_BLEND_SRC_COLOR;
+      b.DestBlendAlpha = D3D12_BLEND_ONE;
+      b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    }
+    pd.NumRenderTargets = 1;
+    pd.RTVFormats[0] = format;
+    HR(device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)));
+    return pso.Get();
+  }
   // At the end of a frame's commands.
   void soft_store() {
     soft_end();
@@ -2370,8 +2601,10 @@ struct D3D12Renderer::Impl {
 
   void draw(const Draw& d, const std::vector<std::uint32_t>& r) {
     const std::uint32_t mode = r[RB_MODECONTROL] & 7u;
+    if (grade_uid_) light_grade();
     if (mode == 6) {
       soft_end();
+      light_scene(r);
       if (gpu_prof_) {
         char b[160];
         std::snprintf(b, sizeof b, "resolve %u: control %08X dest %08X %ux%u pitch %u", stats_.resolves, r[RB_COPY_CONTROL],
@@ -2646,6 +2879,14 @@ struct D3D12Renderer::Impl {
     if (differs(n.blend, bc)) list_->OMSetBlendFactor(bc);
     if (diag_ != 3) list_->DrawIndexedInstanced(diag_ == 2 ? 3u : index_count, 1, 0, 0, 0);
     ++stats_.drawn;
+    if (light_[1] > 0 && color && color->width == 1280u) {
+      if (color->format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+        if (!light_done_) scene_uid_ = color->uid;
+      } else if (light_done_ && !grade_done_ && color->format == DXGI_FORMAT_R8G8B8A8_UNORM) {
+        grade_done_ = true;
+        grade_uid_ = color->uid;  // the frame's first draw into it puts the picture there
+      }
+    }
   }
 
   // ---- Readback ---------------------------------------------------------------------------
@@ -2964,6 +3205,20 @@ struct D3D12Renderer::Impl {
   ComPtr<ID3D12RootSignature> soft_root_;
   ComPtr<ID3D12PipelineState> soft_up_, soft_down_;
   ComPtr<ID3D12QueryHeap> soft_queries_;
+  // WOS_RENDER_LIGHT="radius strength contrast colour sharpness show view light warm": see kLightHlsl.
+  // Strength 0 (or nothing) is the game's own picture.
+  const std::array<float, 9> light_ = [] {
+    std::array<float, 9> v{0, 0, 0, 0, 0, 0, 0.7f, 0, 0};
+    if (const char* e = std::getenv("WOS_RENDER_LIGHT"))
+      std::sscanf(e, "%f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
+                  &v[8]);
+    return v;
+  }();
+  bool light_done_ = false, grade_done_ = false;
+  std::uint32_t scene_uid_ = 0, grade_uid_ = 0;
+  Tex shade_[2], graded_;
+  ComPtr<ID3D12RootSignature> light_root_;
+  std::map<std::tuple<int, int, UINT>, ComPtr<ID3D12PipelineState>> light_psos_;
   ComPtr<ID3D12Resource> soft_data_;
   Tex glance_;
   ComPtr<ID3D12Resource> glance_data_;

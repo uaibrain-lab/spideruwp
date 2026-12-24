@@ -80,7 +80,7 @@ def main():
     p.add_argument('--upscaler', required=True)
     p.add_argument('--texconv', required=True)
     p.add_argument('--model', default='realesrgan-x4plus')
-    p.add_argument('--largest', type=int, default=2048)
+    p.add_argument('--largest', type=int, default=4096)
     p.add_argument('--batch', type=int, default=24)
     p.add_argument('--only', nargs='*')
     p.add_argument('--first', help='a folder whose textures are made before the others')
