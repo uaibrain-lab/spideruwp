@@ -250,6 +250,10 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
 
   void Run() {
     const std::string local = local_folder();
+    {  // The log of the time before stays: it is the one that tells of a crash.
+      std::error_code ec;
+      std::filesystem::rename(local + "\\wos_play_log.txt", local + "\\wos_play_log_anterior.txt", ec);
+    }
     // Not freopen_s: it opens the file for this process alone.
     if (!std::freopen((local + "\\wos_play_log.txt").c_str(), "w", stderr)) return;
     std::setvbuf(stderr, nullptr, _IONBF, 0);

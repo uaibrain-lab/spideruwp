@@ -18,6 +18,8 @@ Copy-Item "$kits\Redist\D3D\x64\d3dcompiler_47.dll" $Out -Force
 $dxc = Get-ChildItem "$kits\bin\10.*\x64\dxcompiler.dll" | Sort-Object FullName | Select-Object -Last 1
 Copy-Item $dxc.FullName $Out -Force
 python "$repo\scripts\generate_launcher_assets.py" "$Out\Assets"
+# Shaders of an earlier version are of no use to this one.
+Get-ChildItem "$Out\shader-cache" -Filter *.dxil | Where-Object { $_.Name -notlike '*.4.dxil' -and $_.Name -ne 'rectlist_gs.dxil' } | Remove-Item
 robocopy $Shaders "$Out\shader-cache" *.4.dxil rectlist_gs.dxil pipelines.txt /NJH /NJS /NDL /NFL /NP | Out-Null
 if ($WithGame) {
   foreach ($d in 'movies', 'sound', 'packs') { robocopy "$Game\$d" "$Out\game\$d" /E /NJH /NJS /NDL /NFL /NP | Out-Null }

@@ -219,7 +219,7 @@ class Screen {
 // ---- Choices ------------------------------------------------------------------------------
 struct Settings {
   std::string game;
-  int fps = 30;
+  int fps = 60;
   int lines = 1080;  // of the picture: 720 (the game's own) or 1080
   int smooth = 0;    // samples per pixel for smooth edges: 0, 2 or 4 (the console's)
 };
@@ -341,7 +341,7 @@ inline bool run(const wos_play::SwapTarget& target, const ReadButtons& buttons, 
     for (const std::string& g : found)
       if (g != settings.game) items.push_back({"Jogar: " + g, "", Do::play, g});
     items.push_back({"Escolher a pasta do jogo", ">", Do::browse, ""});
-    items.push_back({"Quadros por segundo", settings.fps == 60 ? "60 (em teste)" : "30", Do::fps, ""});
+    items.push_back({"Quadros por segundo", settings.fps == 60 ? "60" : "30", Do::fps, ""});
     items.push_back({"Resolução", settings.lines == 720 ? "720p" : "1080p", Do::lines, ""});
     items.push_back({"Suavização de bordas", settings.smooth == 4 ? "4x (como no Xbox 360)" : settings.smooth == 2 ? "2x" : "desligada",
                      Do::smooth, ""});
