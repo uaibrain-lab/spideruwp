@@ -25,6 +25,6 @@ for target in pc xbox; do
   sed 's/\r*$/\r/' "$repo/tools/kit/MONTAR.bat" > "$k/MONTAR.bat"
   echo $target > "$k/alvo.txt"
   if [ $target = xbox ]; then n="Xbox Series em modo desenvolvedor"; x="- SDK do Windows 10/11.\n- Xbox Series em modo desenvolvedor, e a pasta do jogo em um pendrive.\n"; else n="Windows"; x=""; fi
-  sed "s/@ALVO@/$n/; s/@XBOX@/$x/; s/\r*$/\r/" "$repo/tools/kit/LEIA-ME.txt" > "$k/LEIA-ME.txt"
+  sed "s#@ALVO@#$n#; s#@XBOX@#$x#; s/\r*$/\r/" "$repo/tools/kit/LEIA-ME.txt" > "$k/LEIA-ME.txt"
   python "$repo/tools/kit/confere_kit.py" "$k"
 done
