@@ -3,6 +3,7 @@
 // game's ring buffer whenever CP_RB_WPTR is written, then writes the read
 // pointer back where the game asked (VdEnableRingBufferRPtrWriteBack).
 #include "wos_sleep.h"
+#include "wos_waits.h"
 #include "guest_memory.h"
 #include "kernel_common.h"
 #include "pm4.h"
@@ -179,6 +180,8 @@ void page_watch(std::uint32_t page) {
     if (!c.watched) c.since = g_calm_frame;
   }
 }
+
+WosWaitPoint g_look;  // for the GPU thread's waits: the CPU changed something
 
 void sink_forget() { std::fill(g_page_sent.begin(), g_page_sent.end(), 0); }
 std::atomic<bool> g_resend{false};
@@ -412,6 +415,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
     std::lock_guard<std::mutex> lock(g_sink_lock);
     sink = g_sink;
   }
+  std::vector<std::uint8_t> spare;  // what the sink left us: new memory for a frame is 300 page faults
   if (g_cap.is_open()) {
     g_cap.close();
     std::vector<std::uint8_t> bytes = g_cap.take();
@@ -426,6 +430,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
                    index, g_cap.draws(), g_cap.shaders(), g_cap.mem_bytes() / 1048576.0, g_cap_path.c_str());
     }
     if (sink.frame) sink.frame(std::move(bytes));
+    spare = std::move(bytes);
   }
   if (!sink.want || !sink.want()) return;
   cap_init();
@@ -440,7 +445,7 @@ void cap_swap_sink(unsigned index, std::uint32_t front) {
       std::fprintf(stderr, "[capture] recording frame %u\n", index + 1);
     }
   }
-  g_cap.open_memory(index + 1, front);
+  g_cap.open_memory(index + 1, front, std::move(spare));
   g_cap.regs(g_cp.regs.data());
   g_cap_prev.assign(g_cp.regs.begin(), g_cp.regs.end());
   g_cap_seen.clear();
@@ -641,7 +646,10 @@ void gpu_thread() {
     std::memcpy(&v, g_base + a, 4);
     return v;
   };
-  g_cp.store_raw32 = [](std::uint32_t a, std::uint32_t v) { std::memcpy(g_base + a, &v, 4); };
+  g_cp.store_raw32 = [](std::uint32_t a, std::uint32_t v) {
+    std::memcpy(g_base + a, &v, 4);
+    wos_gpu_wrote(g_base, a);
+  };
   g_cp.translate = [](std::uint32_t a) { return wos_gpu_virt(a); };
   // Interrupts run on the command processor's thread once the target processor
   // drops below DISPATCH_LEVEL. WOS_ASYNC_IRQ=1 delivers them from a queue on
@@ -787,12 +795,20 @@ void gpu_thread() {
       began = clock::now();
       polls = 0;
     }
-    if (++polls < 4096) {  // (sleeping sooner costs more than it saves)
+    // The one long wait of a frame is for a vertical blank to show the frame
+    // before: its interrupt says when (wos_pm4_look_again).
+    constexpr unsigned kSpins = 256;
+    thread_local std::uint32_t seen = 0;
+    if (++polls < kSpins) {
       std::this_thread::yield();
       return true;
     }
+    if (polls == kSpins) {
+      seen = g_look.now();
+      return true;
+    }
     if (clock::now() - began > std::chrono::seconds(2)) return false;
-    wos_sleep(std::chrono::microseconds(100));
+    seen = g_look.wait(seen, std::chrono::milliseconds(2));
     return true;
   };
   // WOS_PEEK="addr:bytes,..." prints those guest bytes (big-endian words) every
@@ -924,6 +940,7 @@ void wos_pm4_kick(unsigned wptr) {
   g_cv.notify_one();
 }
 
+void wos_pm4_look_again() { g_look.tell(); }
 void wos_pm4_set_base(unsigned char* base) { g_base = base; }
 
 void wos_set_frame_sink(WosFrameSink sink) {

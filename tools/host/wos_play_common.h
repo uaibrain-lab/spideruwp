@@ -147,7 +147,7 @@ struct FrameQueue {
       std::unique_lock<std::mutex> g(lock);
       // Frames hold only what changed since the one before: none may be lost.
       ready.wait(g, [&] { return !has_frame || closing; });
-      frame = std::move(f);
+      frame.swap(f);  // the one drawn before goes back (take() left it here)
       has_frame = true;
     }
     ++handed;
@@ -274,7 +274,8 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
   std::vector<float> times;  // between the pictures of the last report window
   std::vector<float> gpu_times;  // the GPU's own time for each
   double worst_show = 0;
-  while (frames.take(bytes)) {
+  // (The frame drawn before goes back through take() for the next one's bytes.)
+  while (bytes.swap(cap.bytes), frames.take(bytes)) {
     frames.set_phase(1);
     auto t0 = std::chrono::steady_clock::now();
     const double waited = std::chrono::duration<double, std::milli>(t0 - last_shown).count();

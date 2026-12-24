@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "wos_sleep.h"
+#include "wos_waits.h"
 
 using namespace wos_kernel;
 
@@ -46,43 +47,8 @@ std::mutex g_k;                    // guards everything below and SignalState
 // One per thread that waits, in the order they came. A single condition for all
 // woke every waiting thread at every signal: with the game's job workers that was
 // several cores' worth of threads waking up to find it was not for them.
-// On Windows an event, not a condition variable: that one spins for a while before
-// it sleeps, and these waits are so many and so short that it spun half the time.
-class Bell {
- public:
-#if defined(_WIN32)
-  Bell() : event_(CreateEventExW(nullptr, nullptr, 0, EVENT_ALL_ACCESS)),
-           timer_(CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* high resolution */, TIMER_ALL_ACCESS)) {}
-  ~Bell() {
-    CloseHandle(event_);
-    if (timer_) CloseHandle(timer_);
-  }
-  void ring() { SetEvent(event_); }
-  void wait(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds t) {
-    lock.unlock();
-    LARGE_INTEGER due;
-    due.QuadPart = -std::max<long long>(1, t.count() / 100);
-    if (t < std::chrono::milliseconds(20) && timer_ && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) {
-      const HANDLE both[2] = {event_, timer_};  // the plain time-out is as coarse as the scheduler's tick
-      WaitForMultipleObjects(2, both, FALSE, INFINITE);
-    } else {
-      WaitForSingleObject(event_, DWORD(std::max<long long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(t).count())));
-    }
-    lock.lock();
-  }
-
- private:
-  HANDLE event_, timer_;
-#else
-  void ring() { cv_.notify_one(); }
-  void wait(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds t) { cv_.wait_for(lock, t); }
-
- private:
-  std::condition_variable cv_;
-#endif
-};
 struct Waiter {
-  Bell bell;
+  WosBell bell;
   const std::vector<std::uint32_t>* objs = nullptr;
   bool woken = false;  // told since it last looked (a call left over from before means one look too many)
 };
@@ -542,21 +508,6 @@ WOS_IMPORT(KeSetAffinityThread) {
   ctx.r3.u64 = kStatusSuccess;
 }
 WOS_IMPORT(KeSetBasePriorityThread) { (void)base; ctx.r3.u64 = 0; }
-// A yield (a delay of 0) from a loop that waits for something. The first ones
-// only give way; a thread that keeps yielding with nothing done in between then
-// sleeps in short steps: the game's four job workers and its render thread spin
-// whenever they are idle, which held a core each at full speed and took power
-// and memory bandwidth from the GPU.
-void idle_yield() {
-  using clock = std::chrono::steady_clock;
-  thread_local clock::time_point last{};
-  thread_local unsigned streak = 0;
-  const auto now = clock::now();
-  streak = now - last < std::chrono::microseconds(3) ? streak + 1 : 0;
-  if (streak > 100) wos_sleep(std::chrono::microseconds(100));  // (Windows makes it about 0.5 ms)
-  else std::this_thread::yield();
-  last = clock::now();
-}
 WOS_IMPORT(KeDelayExecutionThread) {
   // (mode, alertable, LARGE_INTEGER* interval)
   t_ctx = &ctx;
@@ -567,22 +518,15 @@ WOS_IMPORT(KeDelayExecutionThread) {
   const auto t = static_cast<std::int64_t>(rd64(base, ctx.r5.u32));
   const std::int64_t rel = t < 0 ? -t : 0;
   if (rel) wos_sleep(std::chrono::nanoseconds(rel * 100));
-  else idle_yield();
+  else if (!wos_skip_delay) wos_idle_yield();
   ctx.r3.u64 = kStatusSuccess;
 }
 // NTSTATUS NtYieldExecution(void): the game spins on it while it waits for
 // other threads; as a stub it did nothing and counted against the probe's budget.
 WOS_IMPORT(NtYieldExecution) {
   (void)base;
-  idle_yield();
+  wos_idle_yield();
   ctx.r3.u64 = kStatusSuccess;
-}
-// Direct3D's wait for the GPU (one step of it): on the console it spins with
-// db16cyc, which the recompiler drops. Give way instead.
-extern "C" PPC_FUNC(__imp__sub_82AC0C10);
-PPC_FUNC(sub_82AC0C10) {
-  idle_yield();
-  __imp__sub_82AC0C10(ctx, base);
 }
 WOS_IMPORT(KiApcNormalRoutineNop) { (void)base; (void)ctx; }
 WOS_IMPORT(KeEnterCriticalRegion) { (void)base; (void)ctx; }

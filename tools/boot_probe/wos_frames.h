@@ -12,6 +12,9 @@
 // (the renderer's GPU copy of guest memory) and reads the rest of guest memory
 // directly. So the host must draw, or at least take in, every frame it is
 // handed; wos_frames_resend_all() starts over (a new renderer).
+//
+// What `frame` leaves in the vector it is given (a frame drawn already, swapped
+// for the new one) is written over with the next.
 #pragma once
 #include <cstdint>
 #include <functional>

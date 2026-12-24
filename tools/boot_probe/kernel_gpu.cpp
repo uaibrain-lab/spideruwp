@@ -14,6 +14,7 @@
 // Written from public descriptions of the Xbox 360 GPU interface; no
 // Microsoft or game code.
 #include "wos_sleep.h"
+#include "wos_waits.h"
 #include "kernel_common.h"
 #include "wos_mmio.h"
 
@@ -81,6 +82,7 @@ void vsync_thread() {
     wos_kernel_interrupt_enter(0);
     fn(ctx, g_base);
     wos_kernel_interrupt_leave(0);
+    wos_pm4_look_again();
     g_vblanks.fetch_add(1);
   }
 }
@@ -113,7 +115,10 @@ void wos_mmio_store32(std::uint8_t* base, std::uint32_t address, std::uint32_t v
     std::lock_guard<std::mutex> lock(g_mmio_m);
     ++g_mmio_stores[reg];
   }
-  if (address != kCpRbWptr) wos_pm4_write_reg(reg, value);
+  if (address != kCpRbWptr) {
+    wos_pm4_write_reg(reg, value);
+    wos_pm4_look_again();
+  }
   if (address == kCpRbWptr) {
     g_wptr_writes.fetch_add(1);
     g_last_wptr = value;

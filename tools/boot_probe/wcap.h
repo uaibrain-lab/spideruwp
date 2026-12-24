@@ -96,9 +96,11 @@ class Writer {
     return true;
   }
   // Records into memory instead of a file; close() then take() hands the bytes over.
-  void open_memory(std::uint32_t frame, std::uint32_t front) {
+  // `spare`: an earlier frame nobody needs, to write over.
+  void open_memory(std::uint32_t frame, std::uint32_t front, std::vector<std::uint8_t> spare = {}) {
     close();
     in_memory_ = true;
+    if (spare.capacity() <= (32u << 20)) buf_ = std::move(spare);  // (a loading screen's may be huge)
     buf_.clear();
     start(frame, front);
   }
