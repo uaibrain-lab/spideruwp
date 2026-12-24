@@ -244,8 +244,8 @@ float4 up(float4 pos : SV_Position) : SV_Target {
 )";
 
 // Our own light over the game's (WOS_RENDER_LIGHT, light_scene()). `shade`: how much of
-// the surroundings each point sees, at half the resolution, from the depth buffer alone;
-// `blur` takes the grain out, `put` darkens the picture with it. `grade`: contrast,
+// the surroundings each point sees, on a small picture (kShade), from the depth buffer
+// alone (`far` makes it small); `blur` takes the grain out, `put` darkens the picture with it. `grade`: contrast,
 // colour and sharpness of the finished picture, before the game draws its panel.
 const char* kLightHlsl = R"(
 Texture2D<float> depth : register(t0);
@@ -256,32 +256,34 @@ cbuffer C : register(b0) {
   float radius, strength, contrast, colour;
   float sharp, show, light, warm;
 };
-float dist(int2 q) { return 1 / max(depth.Load(int3(q, 0)), 1e-7); }  // depth is 1 / distance
-float3 place(int2 q, float2 full) {
-  q = clamp(q, int2(0, 0), int2(full) - 1);
-  float d = dist(q);
-  return float3(((q + 0.5) / full * 2 - 1) * float2(1, -1) * view * d, d);
-}
-float2 shade(float4 pos : SV_Position) : SV_Target {
+float far(float4 pos : SV_Position) : SV_Target {
   float2 full;
   depth.GetDimensions(full.x, full.y);
-  int2 q = int2(pos.xy) * 2;
-  if (depth.Load(int3(q, 0)) < 1e-6) return float2(1, 1e6);  // sky
-  float3 p = place(q, full);
-  float3 l = p - place(q - int2(1, 0), full), r = place(q + int2(1, 0), full) - p;
-  float3 u = p - place(q - int2(0, 1), full), d = place(q + int2(0, 1), full) - p;
+  return 1 / max(depth.Load(int3(pos.xy / size * full, 0)), 1e-7);  // depth is 1 / distance
+}
+float3 place(int2 q) {  // here `depth` is what `far` made
+  q = clamp(q, int2(0, 0), int2(size) - 1);
+  float d = depth.Load(int3(q, 0));
+  return float3(((q + 0.5) / size * 2 - 1) * float2(1, -1) * view * d, d);
+}
+float2 shade(float4 pos : SV_Position) : SV_Target {
+  int2 q = int2(pos.xy);
+  float3 p = place(q);
+  if (p.z > 1e6) return float2(1, 6e4);  // sky
+  float3 l = p - place(q - int2(1, 0)), r = place(q + int2(1, 0)) - p;
+  float3 u = p - place(q - int2(0, 1)), d = place(q + int2(0, 1)) - p;
   float3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(u.z) < abs(d.z) ? u : d));
   if (dot(n, p) > 0) n = -n;
-  float reach = min(radius / p.z / view.y * full.y * 0.5, full.y * 0.2);
-  if (reach < 1.5) return float2(1, p.z);
+  float reach = min(radius / p.z / view.y * size.y * 0.5, size.y * 0.2);
+  if (reach < 1) return float2(1, p.z);
   int2 c = int2(pos.xy) & 3;
   float turn = ((c.x * 4 + c.y * 7 + (c.x ^ c.y) * 5) & 15) / 16.0;
-  const int N = 14;
+  const int N = 10;
   float sum = 0, rr = radius * radius;
   for (int i = 0; i < N; ++i) {
     float t = (i + 0.3 + 0.6 * turn) / N, w = (t * 3.0 + turn) * 6.2831853;
     float2 s; sincos(w, s.x, s.y);
-    float3 v = place(q + int2(s * t * t * reach + sign(s)), full) - p;
+    float3 v = place(q + int2(s * t * t * reach + sign(s))) - p;
     float vv = dot(v, v), f = max(0, 1 - vv / rr);
     sum += f * max(0, dot(v, n) - 0.004 * p.z) / sqrt(vv + 1e-6 * rr);
   }
@@ -304,8 +306,8 @@ float4 put(float4 pos : SV_Position) : SV_Target {
   float z = depth.Load(int3(pos.xy, 0));
   int2 last;
   shade_in.GetDimensions(last.x, last.y);
+  float2 at = pos.xy / size * last - 0.5, f = frac(at);
   last -= 1;
-  float2 at = pos.xy * 0.5 - 0.5, f = frac(at);
   int2 o = int2(floor(at));
   float sum = 0, total = 0;
   for (int i = 0; i < 4; ++i) {
@@ -322,12 +324,14 @@ float4 put(float4 pos : SV_Position) : SV_Target {
 float4 grade(float4 pos : SV_Position) : SV_Target {
   int2 q = int2(pos.xy), last = int2(size) - 1;
   float3 c = picture.Load(int3(q, 0)).rgb;
-  float3 n = picture.Load(int3(q.x, max(q.y - 1, 0), 0)).rgb, s = picture.Load(int3(q.x, min(q.y + 1, last.y), 0)).rgb;
-  float3 e = picture.Load(int3(min(q.x + 1, last.x), q.y, 0)).rgb, w = picture.Load(int3(max(q.x - 1, 0), q.y, 0)).rgb;
-  // Sharper where there is room for it, so that hard edges get no halo.
-  float3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
-  float3 k = -sharp * 0.2 * sqrt(saturate(min(lo, 1 - hi) / max(hi, 1e-3)));
-  c = saturate((c + (n + s + e + w) * k) / (1 + 4 * k));
+  [branch] if (sharp > 0) {
+    float3 n = picture.Load(int3(q.x, max(q.y - 1, 0), 0)).rgb, s = picture.Load(int3(q.x, min(q.y + 1, last.y), 0)).rgb;
+    float3 e = picture.Load(int3(min(q.x + 1, last.x), q.y, 0)).rgb, w = picture.Load(int3(max(q.x - 1, 0), q.y, 0)).rgb;
+    // Sharper where there is room for it, so that hard edges get no halo.
+    float3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
+    float3 k = -sharp * 0.2 * sqrt(saturate(min(lo, 1 - hi) / max(hi, 1e-3)));
+    c = saturate((c + (n + s + e + w) * k) / (1 + 4 * k));
+  }
   c = 1 - pow(1 - c, 1 + light);  // the middle lighter; black and white stay
   float y = dot(c, float3(0.299, 0.587, 0.114));
   c *= lerp(float3(1 - warm * 0.5, 1, 1 + warm), float3(1 + warm, 1, 1 - warm), smoothstep(0.1, 0.6, y));
@@ -1575,15 +1579,19 @@ struct D3D12Renderer::Impl {
     if (!color || color->width != depth->width || color->height != depth->height) return;
     light_done_ = true;
     flatten(*depth);
-    const float scale = color->scale * 0.5f;
+    // It is soft, so more pixels in the picture do not need more in it.
+    const float scale = std::min(color->scale * 0.5f, 0.75f);
     for (Tex& t : shade_)
       if (t.width != color->width || t.height != color->height || t.scale != scale) {
         if (t.res) drop(t);
-        t = pooled(Use::kColor, color->width, color->height, DXGI_FORMAT_R16G16_FLOAT, scale);
+        t = pooled(Use::kColor, color->width, color->height,
+                   &t == &shade_[2] ? DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R16G16_FLOAT, scale);
         t.pooled = false;
       }
+    mark("light: distance");
+    light_pass(4, *depth, *depth, *depth, shade_[2]);
     mark("light: shade");
-    light_pass(0, *depth, *depth, *depth, shade_[0]);
+    light_pass(0, shade_[2], shade_[2], shade_[2], shade_[0]);
     mark("light: blur");
     light_pass(1, *depth, shade_[0], *depth, shade_[1]);
     mark("light: over the picture");
@@ -1665,7 +1673,7 @@ struct D3D12Renderer::Impl {
   ID3D12PipelineState* light_pipeline(int which, DXGI_FORMAT format, UINT samples) {
     auto& pso = light_psos_[std::make_tuple(which, int(format), samples)];
     if (pso) return pso.Get();
-    static const char* const kEntry[] = {"shade", "blur", "put", "grade"};
+    static const char* const kEntry[] = {"shade", "blur", "put", "grade", "far"};
     ComPtr<ID3DBlob> ps, errors;
     const HRESULT hr = D3DCompile(kLightHlsl, std::strlen(kLightHlsl), "light", nullptr, nullptr, kEntry[which], "ps_5_0",
                                   D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
@@ -2150,6 +2158,10 @@ struct D3D12Renderer::Impl {
       sd.Filter = D3D12_FILTER_ANISOTROPIC;
       sd.MaxAnisotropy = 1u << (aniso - 1);
     }
+    if (aniso_ > 1 && lmin && lmag && mip < 2) {
+      sd.Filter = D3D12_FILTER_ANISOTROPIC;
+      sd.MaxAnisotropy = std::max(UINT(aniso_), sd.MaxAnisotropy);
+    }
     sd.AddressU = address_mode(cx);
     sd.AddressV = address_mode(cy);
     sd.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -2348,10 +2360,13 @@ struct D3D12Renderer::Impl {
 
   // Only reads the renderer's state: preload() calls it from several threads.
   ComPtr<ID3D12PipelineState> create_pipeline(const PipelineKey& k) const {
-    return create_pipeline(k, &blobs_[k.vs], k.ps == kNoShader ? nullptr : &blobs_[k.ps]);
+    const std::string s = pipeline_line(k);
+    return create_pipeline(k, &blobs_[k.vs], k.ps == kNoShader ? nullptr : &blobs_[k.ps],
+                           std::wstring(s.begin(), s.end()).c_str());
   }
   ComPtr<ID3D12PipelineState> create_pipeline(const PipelineKey& k, const std::vector<std::uint8_t>* vs_code,
-                                              const std::vector<std::uint8_t>* ps_code) const {
+                                              const std::vector<std::uint8_t>* ps_code,
+                                              const wchar_t* name = nullptr) const {
     const auto& vs = *vs_code;
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = root_.Get();
@@ -2395,7 +2410,13 @@ struct D3D12Renderer::Impl {
     pd.DSVFormat = (k.depth & 1u) ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_UNKNOWN;
     pd.SampleDesc.Count = std::max(1u, k.depth >> 4);
     ComPtr<ID3D12PipelineState> p;
+#if defined(__ID3D12PipelineLibrary_INTERFACE_DEFINED__)  // not in older MinGW headers
+    if (name && library_ && SUCCEEDED(library_->LoadGraphicsPipeline(name, &pd, IID_PPV_ARGS(&p)))) return p;
+#endif
     const HRESULT hr = device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&p));
+#if defined(__ID3D12PipelineLibrary_INTERFACE_DEFINED__)
+    if (SUCCEEDED(hr) && name && library_ && SUCCEEDED(library_->StorePipeline(name, p.Get()))) ++library_new_;
+#endif
     if (FAILED(hr)) {
       std::fprintf(stderr, "[replay] pipeline vs %u ps %u failed: 0x%08lX\n", k.vs, k.ps,
                    static_cast<unsigned long>(hr));
@@ -2404,15 +2425,64 @@ struct D3D12Renderer::Impl {
     return p;
   }
 
+  std::string pipeline_line(const PipelineKey& k) const {
+    char s[256];
+    std::snprintf(s, sizeof s, "%s %s %x %x %x %x %x %x %x %x %x", blob_names_[k.vs].c_str(),
+                  k.ps == kNoShader ? "-" : blob_names_[k.ps].c_str(),
+                  k.topology, k.restart, k.rect, k.color_format, k.depth, k.blend, k.mask, k.depthctl, k.cull);
+    return s;
+  }
+  // What the driver made of the pipelines, kept beside the list (pipelines.bin) so that
+  // only the first start is slow. Another GPU or driver starts a new one.
+#if !defined(__ID3D12PipelineLibrary_INTERFACE_DEFINED__)
+  void open_library(const std::string&) {}
+  void close_library(const std::string&) {}
+#else
+  void open_library(const std::string& path) {
+    ComPtr<ID3D12Device1> device;
+    if (FAILED(device_.As(&device))) return;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+      std::fseek(f, 0, SEEK_END);
+      const long size = std::ftell(f);
+      std::fseek(f, 0, SEEK_SET);
+      library_bytes_.resize(size > 0 ? std::size_t(size) : 0);
+      if (std::fread(library_bytes_.data(), 1, library_bytes_.size(), f) != library_bytes_.size()) library_bytes_.clear();
+      std::fclose(f);
+    }
+    if (library_bytes_.empty() ||
+        FAILED(device->CreatePipelineLibrary(library_bytes_.data(), library_bytes_.size(), IID_PPV_ARGS(&library_)))) {
+      library_.Reset();
+      library_bytes_.clear();
+      if (FAILED(device->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&library_)))) library_.Reset();
+    }
+  }
+  void close_library(const std::string& path) {
+    if (library_ && library_new_) {
+      std::vector<std::uint8_t> out(library_->GetSerializedSize());
+      const std::string part = path + ".part";
+      std::FILE* f = SUCCEEDED(library_->Serialize(out.data(), out.size())) ? std::fopen(part.c_str(), "wb") : nullptr;
+      if (f) {
+        const bool whole = std::fwrite(out.data(), 1, out.size(), f) == out.size();
+        if (std::fclose(f) == 0 && whole) {
+          std::remove(path.c_str());
+          std::rename(part.c_str(), path.c_str());
+        }
+      }
+      std::fprintf(stderr, "[render] %u new pipelines kept, %.1f MB\n", library_new_.load(), double(out.size()) / 1048576.0);
+    }
+    library_.Reset();
+    library_bytes_ = {};
+    library_new_ = 0;
+  }
+#endif
+
   // The pipeline list: one line per pipeline, the names of its shaders and the
   // rest of its key. Lines are only ever added.
   void list_pipeline(const PipelineKey& k) {
     const std::string path = src_.pipeline_list();
     if (path.empty() || !background_) return;  // only a host that will preload it
     if (std::FILE* f = std::fopen(path.c_str(), "a")) {
-      std::fprintf(f, "%s %s %x %x %x %x %x %x %x %x %x\n", blob_names_[k.vs].c_str(),
-                   k.ps == kNoShader ? "-" : blob_names_[k.ps].c_str(),
-                   k.topology, k.restart, k.rect, k.color_format, k.depth, k.blend, k.mask, k.depthctl, k.cull);
+      std::fprintf(f, "%s\n", pipeline_line(k).c_str());
       std::fclose(f);
     }
   }
@@ -2452,6 +2522,8 @@ struct D3D12Renderer::Impl {
       }
     }
     std::fclose(f);
+    const std::string kept = path.substr(0, path.find_last_of('.')) + ".bin";
+    if (background_) open_library(kept);
     std::vector<ComPtr<ID3D12PipelineState>> made(keys.size());
     std::atomic<unsigned> next{0}, done{0};
     std::vector<std::thread> workers;
@@ -2469,6 +2541,19 @@ struct D3D12Renderer::Impl {
     for (std::size_t j = 0; j < keys.size(); ++j) {
       pipelines_[keys[j]] = made[j];
       ok += made[j] != nullptr;
+    }
+    close_library(kept);
+    // Our own passes, which would otherwise be compiled in the middle of the game.
+    if (soft_mode_ && !soft_root_) init_soft();
+    if (light_[1] > 0) {
+      if (!light_root_) init_light();
+      light_pipeline(4, DXGI_FORMAT_R32_FLOAT, 1);
+      light_pipeline(0, DXGI_FORMAT_R16G16_FLOAT, 1);
+      light_pipeline(1, DXGI_FORMAT_R16G16_FLOAT, 1);
+      for (const UINT samples : {1u, UINT(aa_)}) {
+        light_pipeline(2, DXGI_FORMAT_R16G16B16A16_FLOAT, samples);
+        light_pipeline(3, DXGI_FORMAT_R8G8B8A8_UNORM, samples);
+      }
     }
     return ok;
   }
@@ -3178,6 +3263,14 @@ struct D3D12Renderer::Impl {
     const int n = v ? std::atoi(v) : 1;
     return n == 2 || n == 4 || n == 8 ? std::uint32_t(n) : 1u;
   }();
+  // WOS_RENDER_ANISO=2 .. 16: at least so much for all textures with smaller versions, for
+  // streets and walls seen at a low angle.
+  const int aniso_ = std::getenv("WOS_RENDER_ANISO") ? std::clamp(std::atoi(std::getenv("WOS_RENDER_ANISO")), 1, 16) : 1;
+#if defined(__ID3D12PipelineLibrary_INTERFACE_DEFINED__)
+  ComPtr<ID3D12PipelineLibrary> library_;
+#endif
+  std::vector<std::uint8_t> library_bytes_;  // library_ reads from them
+  mutable std::atomic<unsigned> library_new_{0};
   ComPtr<ID3D12PipelineState> flatten_pso_;
   std::map<std::uint32_t, Tex> resolved_;
   std::vector<std::pair<std::uint64_t, Tex>> pool_;  // copy_texture()'s, and the frame they were dropped in
@@ -3216,7 +3309,7 @@ struct D3D12Renderer::Impl {
   }();
   bool light_done_ = false, grade_done_ = false;
   std::uint32_t scene_uid_ = 0, grade_uid_ = 0;
-  Tex shade_[2], graded_;
+  Tex shade_[3], graded_;
   ComPtr<ID3D12RootSignature> light_root_;
   std::map<std::tuple<int, int, UINT>, ComPtr<ID3D12PipelineState>> light_psos_;
   ComPtr<ID3D12Resource> soft_data_;

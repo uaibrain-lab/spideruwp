@@ -188,6 +188,9 @@ struct RenderOptions {
   bool cache = true, warp = false, window = true;
   unsigned stop_after = 0;  // test: frames to draw, then stop
   std::string png;          // test: last picture
+  // Shows how many of the shaders are ready, before the game's first picture
+  // (0 of 0: all of them, the game starts).
+  std::function<void(IDXGISwapChain3*, ID3D12CommandQueue*, unsigned done, unsigned total)> loading;
 };
 
 // A translator for new shaders, or none when this build or this machine has no
@@ -248,9 +251,10 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
     const auto t0 = std::chrono::steady_clock::now();
     unsigned shown = ~0u;
     const unsigned n = renderer.preload([&](unsigned done, unsigned total) {
-      const unsigned percent = done * 100 / total;
+      const unsigned percent = done * 100 / std::max(1u, total);
       if (percent == shown) return;
       shown = percent;
+      if (o.loading && chain) o.loading(chain.Get(), renderer.queue(), done, total);
       wchar_t title[120];
       std::swprintf(title, 120, L"Spider-Man: Web of Shadows (recompiled) - loading shaders %u%%", percent);
       if (target && target->title) target->title(title);
@@ -258,6 +262,7 @@ inline int render_loop(FrameQueue& frames, const RenderOptions& o, const SwapTar
     std::fprintf(stderr, "[play] %u pipelines ready in %.1f s\n", n,
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
   }
+  if (o.loading && chain) o.loading(chain.Get(), renderer.queue(), 0, 0);
   frames.set_open();
   PictureShare share;
   std::vector<std::uint8_t> bytes;

@@ -84,7 +84,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
 elseif(WIN32)
   add_executable(wos_play ${WOS_PLAY_SOURCES} ../host/wos_play_win32.cpp)
   target_compile_definitions(wos_play PRIVATE WOS_PROBE_NO_MAIN _CRT_SECURE_NO_WARNINGS)
-  target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32)
+  target_link_libraries(wos_play PRIVATE wos_ppc XenonUtils Threads::Threads d3d12 dxgi d3dcompiler xinput user32 gdi32 shell32 ole32 uuid)
+  if(MINGW)  # one file, that starts without the compiler's own DLLs beside it
+    target_link_options(wos_play PRIVATE -static)
+  endif()
   # The Xbox/UWP app without Visual Studio: the same clang (MSYS2 clang64) and
   # the same recompiled library, C++/WinRT headers from the Windows SDK.
   # tools/host/package_uwp.ps1 makes the app folder from it.

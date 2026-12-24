@@ -25,9 +25,11 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Gaming.Input.h>
+#include <winrt/Windows.Graphics.Display.Core.h>
 #include <winrt/Windows.Graphics.Display.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.System.h>
+#include <winrt/Windows.System.Profile.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
@@ -35,6 +37,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <future>
 
 using namespace winrt::Windows::ApplicationModel::Core;
 using namespace winrt::Windows::ApplicationModel::Activation;
@@ -50,6 +53,7 @@ namespace {
 
 FrameQueue g_frames;
 std::atomic<UINT> g_width{1920}, g_height{1080};
+std::atomic<bool> g_4k{false};  // the TV shows 3840x2160 (ask_4k())
 winrt::agile_ref<CoreWindow> g_core_window;
 std::atomic<bool> g_keys[256];
 
@@ -80,6 +84,7 @@ void copy_shaders(const std::string& from, const std::string& to) {
   std::filesystem::create_directories(to, ec);
   for (const auto& e : std::filesystem::directory_iterator(from, ec)) {
     std::error_code each;
+    if (e.path().filename() == "pipelines.bin") continue;  // made for another graphics chip
     if (e.path().filename() == "pipelines.txt") {
       // Both lists: the app adds what it meets to its own.
       const std::filesystem::path mine = std::filesystem::path(to) / "pipelines.txt";
@@ -138,12 +143,43 @@ bool read_pad(WosPad& pad) {
 SwapTarget core_window_target();
 
 #if !defined(WOS_PLAY_NO_GAME)
+// An Xbox app gets a 1920x1080 screen, also on a 4K TV, until it asks for more. When it
+// cannot be had (a 1080p TV, a PC), the picture is made smaller for the screen there is.
+void ask_4k() {
+  using namespace winrt::Windows::Graphics::Display::Core;
+  if (winrt::Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() != L"Windows.Xbox") return;
+  const CoreWindow window = g_core_window.get();
+  if (!window) return;
+  auto done = std::make_shared<std::promise<bool>>();
+  auto answer = done->get_future();
+  window.Dispatcher().RunAsync(CoreDispatcherPriority::Normal, [done]() -> winrt::fire_and_forget {
+    const auto keep = done;  // the lambda itself may be gone after co_await
+    bool ok = false;
+    try {
+      if (const auto hdmi = HdmiDisplayInformation::GetForCurrentView()) {
+        HdmiDisplayMode best{nullptr};
+        for (const auto& m : hdmi.GetSupportedDisplayModes())
+          if (m.ResolutionWidthInRawPixels() == 3840 && m.RefreshRate() > 59 && m.RefreshRate() < 61 &&
+              !m.IsSmpte2084Supported() && (!best || m.BitsPerPixel() < best.BitsPerPixel()))
+            best = m;
+        if (best) ok = co_await hdmi.RequestSetCurrentDisplayModeAsync(best);
+      }
+    } catch (const winrt::hresult_error& e) {
+      std::fprintf(stderr, "[uwp] 4K screen: error %08X\n", unsigned(e.code()));
+    }
+    keep->set_value(ok);
+  });
+  g_4k = answer.wait_for(std::chrono::seconds(8)) == std::future_status::ready && answer.get();
+  std::fprintf(stderr, "[uwp] 4K screen: %s\n", g_4k ? "yes" : "no, the picture is made smaller");
+}
+
 // The game's folder: WOS_GAME_DIR in settings.txt, or the start screen's.
 std::string choose_game(const SwapTarget& target, const std::string& local, const std::string& package) {
   if (const char* set = std::getenv("WOS_GAME_DIR")) return set;
   const std::string file = local + "\\launcher.txt";
   wos_launcher::Settings s = wos_launcher::load(file);
-  auto buttons = [] {
+  wos_launcher::Host host;
+  host.buttons = [] {
     WosPad pad;
     read_pad(pad);
     wos_pad_from_file(pad);
@@ -152,16 +188,14 @@ std::string choose_game(const SwapTarget& target, const std::string& local, cons
     if (pad.ly < -16000) b |= 2u;
     return b;
   };
-  if (!wos_launcher::run(target, buttons, s, {local + "\\game", package + "\\game"}, "")) {
+  host.extra = {local + "\\game", package + "\\game"};
+  host.save = [file](const wos_launcher::Settings& now) { wos_launcher::save(file, now); };
+  if (wos_launcher::run(target, host, s) != wos_launcher::Answer::play) {
     std::fprintf(stderr, "[uwp] the start screen cannot be drawn\n");
     return local + "\\game";
   }
-  wos_launcher::save(file, s);
-  if (s.fps == 60 && !std::getenv("WOS_VBLANK_HZ")) _putenv_s("WOS_VBLANK_HZ", "120");
-  if (s.lines == 1080 && !std::getenv("WOS_RENDER_SCALE")) _putenv_s("WOS_RENDER_SCALE", "1.5");
-  if (s.textures && !std::getenv("WOS_TEXTURES") && wos_launcher::has_textures(s.game))
-    _putenv_s("WOS_TEXTURES", wos_launcher::textures_of(s.game).c_str());
-  if (s.smooth && !std::getenv("WOS_RENDER_AA")) _putenv_s("WOS_RENDER_AA", std::to_string(s.smooth).c_str());
+  wos_launcher::apply(s);
+  if (s.lines == 2160) ask_4k();
   return s.game;
 }
 
@@ -208,8 +242,8 @@ SwapTarget core_window_target() {
     return chain;
   };
   t.size = [](UINT& w, UINT& h) {
-    w = g_width.load();
-    h = g_height.load();
+    w = g_4k ? 3840u : g_width.load();
+    h = g_4k ? 2160u : g_height.load();
   };
   return t;
 }
@@ -304,9 +338,11 @@ struct View : winrt::implements<View, IFrameworkViewSource, IFrameworkView> {
     wos_set_input_source(read_pad);
     std::thread([o, local, package] {
       const SwapTarget t = core_window_target();
+      RenderOptions with = o;
+      with.loading = wos_launcher::loading_screen();
       std::string game = choose_game(t, local, package);
       std::thread([game, local] { run_game(game, local); }).detach();
-      render_loop(g_frames, o, &t);
+      render_loop(g_frames, with, &t);
     }).detach();
 #endif
     CoreWindow window = CoreWindow::GetForCurrentThread();

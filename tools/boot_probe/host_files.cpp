@@ -83,7 +83,11 @@ bool wos_host_list(const std::string& folder, std::vector<WosHostEntry>& out) {
   for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
     std::error_code each;
     WosHostEntry e;
-    e.name = it->path().filename().string();
+    try {
+      e.name = it->path().filename().string();
+    } catch (const std::exception&) {
+      continue;  // Windows: a name with letters the PC's code page has not
+    }
     e.directory = it->is_directory(each);
     if (!e.directory) e.size = std::uint64_t(it->file_size(each));
     if (!each) out.push_back(std::move(e));
