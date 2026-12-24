@@ -1,0 +1,25 @@
+SPIDER UWP - kit de montagem (@ALVO@)
+
+Este kit NAO contem o jogo, nem codigo, shaders, texturas, sons ou videos dele.
+Voce precisa da sua propria copia de Spider-Man: Web of Shadows (Xbox 360), ja
+extraida em uma pasta com default.xex, sound, packs e movies. A versao aceita e a
+do Media ID 638BF87A; o kit confere antes de comecar.
+
+O QUE PRECISA
+- Windows 10/11 de 64 bits, uns 6 GB livres e 16 GB de memoria.
+- MSYS2 instalado em C:\msys64 (https://www.msys2.org). O kit oferece instalar o
+  compilador nele.
+@XBOX@
+COMO MONTAR
+1. Extraia o kit em uma pasta de caminho curto e sem acentos (ex.: D:\SpiderKit).
+2. Abra MONTAR.bat e escolha a pasta do jogo.
+3. Espere. No fim ele mostra onde ficou o programa.
+
+Na primeira vez que cada cena aparece os shaders sao traduzidos na hora, entao ha
+pequenas travadas no comeco; eles ficam guardados e depois somem.
+
+O programa montado contem codigo do jogo convertido: e para uso proprio com a sua
+copia. Nao distribua.
+
+Projeto independente, sem ligacao com Activision, Marvel, Treyarch, Shaba ou
+Microsoft. Licencas de terceiros na pasta "licencas".
