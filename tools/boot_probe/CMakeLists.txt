@@ -59,7 +59,7 @@ target_compile_options(wos_ppc PUBLIC ${WOS_OPTIMIZE} -mtune=znver2 -march=x86-6
 # Route XenonRecomp's MMIO loads/stores to the probe's GPU register model.
 target_compile_options(wos_ppc PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/wos_mmio.h")
 
-add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp game_waits.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xma.cpp host_files.cpp kernel_xam.cpp kernel_content.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
+add_executable(wos_boot_probe boot_probe_main.cpp kernel_min.cpp kernel_variables.cpp reservation.cpp guest_memory.cpp game_waits.cpp kernel_objects.cpp kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xma.cpp host_files.cpp kernel_xam.cpp kernel_content.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
                "${WOS_IMPORT_STUBS}")
 find_package(Threads REQUIRED)
 target_link_libraries(wos_boot_probe PRIVATE wos_ppc XenonUtils Threads::Threads ${CMAKE_DL_LIBS})
@@ -74,7 +74,7 @@ set(WOS_XMA_LIBRARY "" CACHE FILEPATH "libwos_xma.a from tools/audio/build_xma_c
 # configured with CMAKE_SYSTEM_NAME=WindowsStore: the probe's code plus the
 # Direct3D 12 renderer. A console program that opens a window, so the probe's
 # reports stay on the console (UWP: LocalState/wos_play_log.txt).
-set(WOS_PLAY_SOURCES boot_probe_main.cpp kernel_min.cpp reservation.cpp guest_memory.cpp game_waits.cpp kernel_objects.cpp
+set(WOS_PLAY_SOURCES boot_probe_main.cpp kernel_min.cpp kernel_variables.cpp reservation.cpp guest_memory.cpp game_waits.cpp kernel_objects.cpp
     kernel_files.cpp kernel_gpu.cpp kernel_audio.cpp kernel_xma.cpp host_files.cpp kernel_xam.cpp kernel_content.cpp shader_dump.cpp pm4_runner.cpp wos_heap_watch.cpp
     ../render/wos_d3d12_renderer.cpp "${WOS_IMPORT_STUBS}")
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")

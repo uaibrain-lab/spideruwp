@@ -393,6 +393,7 @@ int wos_probe_main(int argc, char** argv) {
   if (!g_base) return 1;
   std::memcpy(g_base + image.base, image.data.get(), image.size);
   wos_kernel_set_base(g_base);
+  wos_kernel_set_variables(reinterpret_cast<const std::uint8_t*>(file.data()), file.size(), g_base);
   {
     // XEX2 optional header 0x00020104 (TLS info): slot count, raw data address,
     // data size, raw data size. The header block is plain text in the file.

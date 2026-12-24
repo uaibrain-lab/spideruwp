@@ -31,6 +31,7 @@ struct TextureInfo {
   std::uint32_t endian = 0;  // 0 none, 1 8in16, 2 8in32, 3 16in32
   std::uint32_t width = 0, height = 0;  // texels
   std::uint32_t pitch = 0;   // texels per row in memory (multiple of 32)
+  std::uint32_t swizzle = 0; // what a shader reads as x, y, z and w: 3 bits each, 0-3 a component, 4 zero, 5 one
   bool tiled = false;
   bool valid = false;
 };
@@ -78,12 +79,28 @@ inline TextureInfo parse_fetch(const std::uint32_t* d) {
   t.tiled = (d[0] >> 31) & 1u;
   t.format = d[1] & 0x3Fu;
   t.endian = (d[1] >> 6) & 3u;
+  t.swizzle = (d[3] >> 1) & 0xFFFu;
   t.base = d[1] & 0xFFFFF000u;
   t.width = (d[2] & 0x1FFFu) + 1;
   t.height = ((d[2] >> 13) & 0x1FFFu) + 1;
   if (t.pitch == 0) t.pitch = (t.width + 31u) & ~31u;
   t.valid = t.base != 0 && element_bytes(t.format) != 0 && t.width <= 4096 && t.height <= 4096;
   return t;
+}
+
+// The same swizzle over the RGBA8 texels decode() makes: formats of packed bits
+// have blue in their lowest component, and one of a single component has it in all.
+inline std::uint32_t rgba_swizzle(const TextureInfo& t) {
+  const bool bgra = t.format == k8_8_8_8 || t.format == k5_6_5 || t.format == k1_5_5_5 || t.format == k4_4_4_4;
+  std::uint32_t out = 0;
+  for (std::uint32_t i = 0; i < 4; ++i) {
+    std::uint32_t c = (t.swizzle >> (3 * i)) & 7u;
+    if (bgra && (c == 0 || c == 2)) c ^= 2u;
+    if (t.format == k8 && c < 4) c = 0;
+    if (c > 5) c = i;
+    out |= c << (3 * i);
+  }
+  return out;
 }
 
 // Bytes from one cube face (or array slice) to the next: the face's tiled

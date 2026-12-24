@@ -1593,7 +1593,7 @@ struct D3D12Renderer::Impl {
     Tex t = texture(levels[0].w, levels[0].h, format, format, D3D12_RESOURCE_FLAG_NONE, nullptr,
                     std::uint32_t(levels.size()));
     transition(t, D3D12_RESOURCE_STATE_COPY_DEST);
-    const std::uint32_t block = format == DXGI_FORMAT_R8G8B8A8_UNORM ? 1u : 4u;
+    const std::uint32_t block = format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_R8_UNORM ? 1u : 4u;
     for (std::size_t i = 0; i < levels.size(); ++i) {
       const Level& l = levels[i];
       const std::uint32_t pitch = (l.row + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
@@ -1639,10 +1639,12 @@ struct D3D12Renderer::Impl {
     return true;
   }
 
-  // A texture from guest memory with its mips; DXT blocks go to the GPU as they are.
+  // A texture from guest memory with its mips; DXT blocks go to the GPU as they
+  // are, and so do rows of bytes (a video's planes, new ones for each picture).
   Tex guest_texture(const xenos::TextureInfo& t, xenos::Mips mips) {
     if (mips.count && !has_guest(mips.base, mips.bytes)) mips = xenos::Mips{};
     const bool blocks = xenos::is_block_compressed(t.format) && !(t.width & 3u) && !(t.height & 3u);
+    const bool bytes = t.format == xenos::k8 && !t.tiled && !t.endian;
     std::vector<Level> levels;
     for (std::uint32_t i = 0; i <= mips.count; ++i) {
       const xenos::TextureInfo m = xenos::mip_info(t, mips, i);
@@ -1654,15 +1656,33 @@ struct D3D12Renderer::Impl {
         levels.push_back({xenos::linear_blocks(m, memory.data()), m.width, m.height, row, (m.height + 3) / 4});
         stats_.ms_textures += ms_since(t0);
         if (!i) ++stats_.decoded;
+      } else if (bytes) {
+        const auto t0 = std::chrono::steady_clock::now();
+        Level l{std::vector<std::uint8_t>(std::size_t(m.width) * m.height), m.width, m.height, m.width, m.height};
+        for (std::uint32_t y = 0; y < m.height; ++y)
+          read_guest(m.base + y * m.pitch, &l.bytes[std::size_t(y) * m.width], m.width);
+        levels.push_back(std::move(l));
+        stats_.ms_textures += ms_since(t0);
+        if (!i) ++stats_.decoded;
       } else {
         levels.push_back(rgba8_level(decode_texture(m, xenos::face_stride(m)), m.width, m.height));
       }
     }
-    const DXGI_FORMAT f = !blocks                        ? DXGI_FORMAT_R8G8B8A8_UNORM
+    const DXGI_FORMAT f = bytes                          ? DXGI_FORMAT_R8_UNORM
+                          : !blocks                      ? DXGI_FORMAT_R8G8B8A8_UNORM
                           : t.format == xenos::kDxt1   ? DXGI_FORMAT_BC1_UNORM
                           : t.format == xenos::kDxt2_3 ? DXGI_FORMAT_BC2_UNORM
                                                          : DXGI_FORMAT_BC3_UNORM;
     Tex out = upload_levels(f, levels);
+    const std::uint32_t s = xenos::rgba_swizzle(t);
+    if (s != 0x688) {  // not x, y, z, w (D3D12 has the same codes: 0-3, 4 zero, 5 one)
+      D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+      sd.Format = f;
+      sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+      sd.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(s & 7u, s >> 3 & 7u, s >> 6 & 7u, s >> 9 & 7u);
+      sd.Texture2D.MipLevels = UINT(levels.size());
+      device_->CreateShaderResourceView(out.res.Get(), &sd, out.srv);
+    }
     out.guest_base = t.base & 0x1FFFFFFFu;
     out.guest_bytes = xenos::face_stride(t);
     out.mips_base = mips.base & 0x1FFFFFFFu;
@@ -1694,7 +1714,7 @@ struct D3D12Renderer::Impl {
     std::memcpy(dd, d, sizeof dd);
     const xenos::TextureInfo t = xenos::parse_fetch(dd);
     const xenos::Mips mips = xenos::parse_mips(dd, t);
-    const auto key = std::make_tuple(base, t.format | mips.count << 8, w, h);
+    const auto key = std::make_tuple(base, t.format | mips.count << 8 | t.swizzle << 12, w, h);
     auto it = textures_.find(key);
     if (it != textures_.end()) return it->second ? &*it->second : &dummy2d_;
     if (!t.valid) {

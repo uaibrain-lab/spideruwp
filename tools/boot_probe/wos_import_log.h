@@ -15,6 +15,8 @@ void wos_kernel_trace(const char* name);
 void wos_kernel_set_base(unsigned char* base);
 // XEX TLS header: template address and size, data size, dynamic slot count.
 void wos_kernel_set_tls(unsigned raw_address, unsigned raw_size, unsigned data_size, unsigned slots);
+// kernel_variables.cpp: fills in the addresses of the variables the game imports.
+void wos_kernel_set_variables(const unsigned char* xex, decltype(sizeof 0) size, unsigned char* base);
 unsigned wos_kernel_threads_started();
 void wos_kernel_thread_name(const char* name);
 void wos_kernel_report_waits();  // blocked guest threads (stall report)

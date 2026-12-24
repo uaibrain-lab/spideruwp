@@ -173,6 +173,24 @@ void wos_fence_written(std::uint8_t* base) {
     if (passed(base, *w)) w->bell->ring();
 }
 
+// Whether it is too early for a video's next picture. The video player asks in
+// a loop with nothing else in it.
+extern "C" PPC_FUNC(__imp__sub_82BDEE60);
+PPC_FUNC(sub_82BDEE60) {
+  const bool in_loop = ctx.lr == 0x825E10B8u;
+  __imp__sub_82BDEE60(ctx, base);
+  if (in_loop && ctx.r3.u32) wos_sleep(std::chrono::microseconds(500));
+}
+
+// Opens a video. A button pressed skips it, and the one that asked for the video
+// may still be down: loading took long enough on the console, not here. The
+// buttons' last known state then starts as "down".
+extern "C" PPC_FUNC(__imp__sub_825E0BF8);
+PPC_FUNC(sub_825E0BF8) {
+  __imp__sub_825E0BF8(ctx, base);
+  for (const std::uint32_t at : {0x82DBE778u, 0x82DBE77Cu, 0x82DBE780u}) wr32(base, at, 0x3F800000u);
+}
+
 // Waits for a fence (device, fence, why, ...).
 extern "C" PPC_FUNC(__imp__sub_82ABA260);
 PPC_FUNC(sub_82ABA260) {

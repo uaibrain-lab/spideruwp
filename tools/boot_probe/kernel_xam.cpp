@@ -185,6 +185,47 @@ WOS_IMPORT(XamContentGetDeviceData) {
   ctx.r3.u64 = 0;
 }
 
+// u32 XamLoaderGetLaunchData(void* data, u32 size): what a title left for
+// itself when it asked to be started again. Nothing: this is a first start (a
+// stub's "success" made the game skip its opening).
+WOS_IMPORT(XamLoaderGetLaunchData) {
+  (void)base;
+  ctx.r3.u64 = 0x490;  // ERROR_NOT_FOUND
+}
+
+// NTSTATUS ExGetXConfigSetting(u16 category, u16 setting, void* data, u16 size, u16* needed)
+// A console set to English and NTSC, UTC, with nothing else changed.
+WOS_IMPORT(ExGetXConfigSetting) {
+  const std::uint32_t category = ctx.r3.u32 & 0xFFFFu, setting = ctx.r4.u32 & 0xFFFFu;
+  const std::uint32_t data = ctx.r5.u32, size = ctx.r6.u32 & 0xFFFFu;
+  std::uint32_t value = 0;
+  if (category == 2 && setting == 2) value = 0x100;  // secured: picture standard
+  if (category == 3 && setting == 9) value = 1;      // user: language
+  if (data) {
+    std::memset(base + data, 0, size);
+    if (size >= 4) wr32(base, data, value);
+  }
+  if (ctx.r7.u32) wr16(base, ctx.r7.u32, std::uint16_t(size));
+  ctx.r3.u64 = kStatusSuccess;
+}
+
+// u32 XGetGameRegion(void): North America.
+WOS_IMPORT(XGetGameRegion) {
+  (void)base;
+  ctx.r3.u64 = 0xFF;
+}
+
+// HRESULT XMsgInProcessCall(u32 app, u32 message, void* arguments, void* arguments2)
+WOS_IMPORT(XMsgInProcessCall) {
+  // The music player (0xFA): who controls the background music? The title does,
+  // and nobody has locked it. The arguments: who asks, and where to answer.
+  const std::uint32_t arguments = ctx.r5.u32;
+  if (ctx.r3.u32 == 0xFA && ctx.r4.u32 == 0x7001Bu && arguments)
+    for (const std::uint32_t at : {arguments + 4, arguments + 8})
+      if (const std::uint32_t answer = rd32(base, at)) wr32(base, answer, 0);
+  ctx.r3.u64 = 0;
+}
+
 // Enumerator handles that a title builds for its own XMsg enumerations: a
 // handle with a private block of extra_size bytes the title fills in.
 namespace {
