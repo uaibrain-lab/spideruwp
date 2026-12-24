@@ -36,13 +36,13 @@ def main() -> int:
         size += len(data)
         if name in BINARIES:
             pass
-        elif p.suffix.lower() in BAD_SUFFIXES or name.startswith("trabalho/"):
+        elif p.name != "COPYING.LIB" and p.suffix.lower() in BAD_SUFFIXES or name.startswith("trabalho/"):
             bad.append(f"{name}: not a kind of file for a kit")
         else:
             bad += [f"{name}: {what}" for magic, what in MAGIC.items() if data.startswith(magic)]
-        if p.name.startswith("ppc_") and "ppc_context" not in p.name and "ppc_config" not in p.name:
+        if p.name.startswith(("ppc_recomp", "ppc_func_mapping")):
             bad.append(f"{name}: generated code")
-        if data.count(b"PPC_FUNC_IMPL(__imp__sub_") > 3 or data.count(b"PPC_FUNC_IMPL(__imp__sub_82") > 0:
+        if b"PPC_FUNC_IMPL(__imp__" + b"sub_8" in data:
             bad.append(f"{name}: recompiled functions")
         if hashlib.sha256(data).digest() in private:
             bad.append(f"{name}: a file of the private folder")

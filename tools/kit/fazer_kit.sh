@@ -17,7 +17,7 @@ for target in pc xbox; do
   git -C "$xenon" submodule --quiet foreach 'echo $sm_path' | tr -d '\r' | while read -r m; do
     git -C "$xenon/$m" archive HEAD | tar -x -C "$k/xenonrecomp/$m"
   done
-  rm -rf "$k/xenonrecomp/XenonTests" "$k"/xenonrecomp/thirdparty/simde/test
+  rm -rf "$k/xenonrecomp/XenonTests" "$k"/xenonrecomp/thirdparty/simde/test "$k"/xenonrecomp/thirdparty/tomlplusplus/docs
   for f in libwos_translator.a libwos_xma.a rectlist_gs.dxil; do cp "$libs/$f" "$k/lib/"; done
   [ $target = xbox ] || cp "$libs/dxcompiler.dll" "$k/lib/"
   cp -r "$licences" "$k/licencas"
