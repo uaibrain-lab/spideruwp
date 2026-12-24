@@ -22,7 +22,8 @@
 // feeds a capture through the same path `frames` times and writes the last
 // presented picture.
 //
-// Alt+Enter or F11: full screen. Keyboard: arrows = d-pad, Enter = Start, Backspace = Back, Z/X/C/V = A/B/X/Y,
+// Alt+Enter or F11: full screen. From the start screen the keys and the mouse are the
+// ones chosen there (wos_keys.h); started with arguments: arrows = d-pad, Enter = Start, Backspace = Back, Z/X/C/V = A/B/X/Y,
 // WASD = left stick, IJKL = right stick, Q/E = triggers, 1/3 = shoulders.
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -33,6 +34,7 @@
 #if !defined(WOS_PLAY_NO_GAME)
 #include "wos_launcher.h"
 
+#include <cmath>
 #include <filesystem>
 #include <shobjidl.h>
 #endif
@@ -50,7 +52,14 @@ HWND g_window = nullptr;
 std::atomic<bool> g_quit{false};
 std::atomic<bool> g_full{false};     // the window covers the monitor
 std::atomic<bool> g_playing{false};  // the start screen is over
-std::atomic<int> g_clicks{0};
+std::atomic<int> g_clicks{0}, g_wheel{0};
+std::atomic<int> g_pressed{0};  // the last key or mouse button that went down
+std::atomic<long> g_mouse_x{0}, g_mouse_y{0};  // moved since read_pad() looked, in the mouse's own steps
+bool g_mapped = false;  // the start screen's keys (g_binds) are in use
+#if !defined(WOS_PLAY_NO_GAME)
+wos_keys::Keys g_binds;
+int g_mouse_speed = 5;
+#endif
 constexpr UINT kSetFull = WM_APP + 1;  // wParam: 1 full screen, 0 window
 
 // The whole monitor, at its own resolution, without borders: with a flip-model swap chain
@@ -80,6 +89,20 @@ void set_full(HWND hwnd, bool on) {
 
 // ---- Controller ---------------------------------------------------------------------------
 std::atomic<bool> g_keys[256];
+std::atomic<bool> g_tapped[256];  // went down since the start screen looked
+
+// While playing with the mouse it stays inside the window, unseen.
+bool holds_mouse(HWND hwnd) { return g_playing && g_mapped && GetForegroundWindow() == hwnd; }
+void hold_mouse(HWND hwnd) {
+  RECT r{};
+  if (!holds_mouse(hwnd) || !GetClientRect(hwnd, &r) || IsIconic(hwnd)) return;
+  MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&r), 2);
+  ClipCursor(&r);
+}
+void mouse_button(int key, bool down) {
+  g_keys[key] = down;
+  if (down) g_pressed = key;
+}
 
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
@@ -97,9 +120,43 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_LBUTTONDOWN:
       ++g_clicks;
+      hold_mouse(hwnd);
+      [[fallthrough]];
+    case WM_LBUTTONUP:
+      mouse_button(VK_LBUTTON, msg == WM_LBUTTONDOWN);
       return 0;
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+      mouse_button(VK_RBUTTON, msg == WM_RBUTTONDOWN);
+      return 0;
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+      mouse_button(VK_MBUTTON, msg == WM_MBUTTONDOWN);
+      return 0;
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+      mouse_button(GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2, msg == WM_XBUTTONDOWN);
+      return TRUE;
+    case WM_MOUSEWHEEL:
+      g_wheel += GET_WHEEL_DELTA_WPARAM(wp);
+      return 0;
+    case WM_INPUT: {
+      RAWINPUT in{};
+      UINT size = sizeof in;
+      if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &in, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
+          in.header.dwType == RIM_TYPEMOUSE && !(in.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+        g_mouse_x += in.data.mouse.lLastX;
+        g_mouse_y += in.data.mouse.lLastY;
+      }
+      return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    case WM_SETFOCUS:
+    case WM_SIZE:
+    case WM_EXITSIZEMOVE:
+      hold_mouse(hwnd);
+      return DefWindowProcW(hwnd, msg, wp, lp);
     case WM_SETCURSOR:
-      if (!g_playing || !g_full || LOWORD(lp) != HTCLIENT) return DefWindowProcW(hwnd, msg, wp, lp);
+      if (!g_playing || !(g_full || holds_mouse(hwnd)) || LOWORD(lp) != HTCLIENT) return DefWindowProcW(hwnd, msg, wp, lp);
       SetCursor(nullptr);
       return TRUE;
     case WM_DPICHANGED:
@@ -111,6 +168,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
     case WM_KEYUP:
       if (msg == WM_KEYDOWN && wp == VK_F11 && !(lp & (1 << 30))) set_full(hwnd, !g_full);
+      if (msg == WM_KEYDOWN && wp < 256 && wp != VK_F11 && !(lp & (1 << 30))) g_tapped[wp] = true, g_pressed = int(wp);
       if (wp < 256) g_keys[wp] = msg == WM_KEYDOWN;
       return 0;
     case WM_KILLFOCUS:
@@ -132,6 +190,38 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 #if !defined(WOS_PLAY_NO_GAME)
+// The mouse as the right stick. The stick says how fast to turn, the mouse how far:
+// what one look at the stick cannot turn (it has an end) is left for the next ones.
+void mouse_to_pad(WosPad& pad) {
+  static double left_x = 0, left_y = 0;
+  static LONGLONG last = 0;
+  static double sx = 0, sy = 0;
+  LARGE_INTEGER now, hz;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&hz);
+  const double dt = double(now.QuadPart - last) / double(hz.QuadPart);
+  if (dt >= 0.004) {  // else the same answer again
+    last = now.QuadPart;
+    left_x += double(g_mouse_x.exchange(0));
+    left_y += double(g_mouse_y.exchange(0));
+    if (dt > 0.25) left_x = left_y = 0;  // the game was not looking
+    const double most = 5000.0 / g_mouse_speed;  // steps in a second at the stick's end
+    const double can = most * dt, reach = std::sqrt(left_x * left_x + left_y * left_y);
+    sx = sy = 0;
+    if (reach > 0) {
+      const double part = std::min(1.0, reach / can), stick = 0.24 + 0.76 * std::sqrt(part);  // measured: as far, fast or slow
+      sx = left_x / reach * stick;
+      sy = left_y / reach * stick;
+      const double keep = std::min(std::max(0.0, reach - can), most * 0.12) / reach;
+      left_x *= keep;
+      left_y *= keep;
+    }
+  }
+  if (sx == 0 && sy == 0) return;
+  pad.rx = std::int16_t(sx * 32767);
+  pad.ry = std::int16_t(-sy * 32767);
+}
+
 bool read_pad(WosPad& pad) {
   pad = WosPad{};
   XINPUT_STATE xs{};
@@ -163,7 +253,12 @@ bool read_pad(WosPad& pad) {
     any = true;
   }
   if (GetForegroundWindow() == g_window) {
-    keys_to_pad(g_keys, pad);
+    if (g_mapped) {
+      wos_keys::add_to_pad(g_binds, [](int k) { return g_keys[k & 255].load(); }, pad);
+      mouse_to_pad(pad);
+    } else {
+      keys_to_pad(g_keys, pad);
+    }
     any = true;
   }
   return any;
@@ -267,7 +362,10 @@ bool pick_folder(std::string& folder) {
 wos_launcher::Host launcher_host(const std::string& file, const std::string& exe) {
   wos_launcher::Host h;
   h.buttons = [] {
-    if (GetForegroundWindow() != g_window) return 0u;
+    if (GetForegroundWindow() != g_window) {
+      for (auto& k : g_tapped) k = false;
+      return 0u;
+    }
     unsigned b = 0;
     XINPUT_STATE xs{};
     static ULONGLONG look = 0;
@@ -284,7 +382,7 @@ wos_launcher::Host launcher_host(const std::string& file, const std::string& exe
         {VK_UP, 1},          {VK_DOWN, 2},         {VK_LEFT, 4},        {VK_RIGHT, 8},  {VK_RETURN, 0x1000},
         {VK_SPACE, 0x1000}, {VK_ESCAPE, 0x2000}, {VK_BACK, 0x2000}, {VK_F5, 0x8000}};
     for (const auto& k : keys)
-      if (g_keys[k.vk]) b |= k.bit;
+      if (g_tapped[k.vk].exchange(false) || g_keys[k.vk]) b |= k.bit;
     return b;
   };
   h.extra = {exe, exe + "\\game"};
@@ -305,6 +403,35 @@ wos_launcher::Host launcher_host(const std::string& file, const std::string& exe
   h.is_full = [] { return g_full.load(); };
   h.set_full = [](bool on) { SendMessageW(g_window, kSetFull, on, 0); };
   h.can_quit = true;
+  h.key_name = [](int k) -> std::string {
+    switch (k) {
+      case VK_LBUTTON: return "mouse esquerdo";
+      case VK_RBUTTON: return "mouse direito";
+      case VK_MBUTTON: return "mouse do meio";
+      case VK_XBUTTON1: return "mouse lateral 1";
+      case VK_XBUTTON2: return "mouse lateral 2";
+      case VK_UP: return "seta para cima";
+      case VK_DOWN: return "seta para baixo";
+      case VK_LEFT: return "seta para a esquerda";
+      case VK_RIGHT: return "seta para a direita";
+      case VK_SPACE: return "Espa\xE7o";
+      default: break;
+    }
+    const UINT scan = MapVirtualKeyW(UINT(k), MAPVK_VK_TO_VSC_EX);
+    wchar_t name[64];
+    char out[64];
+    const bool reach = (scan & 0xFF00) == 0xE000 || (k >= VK_PRIOR && k <= VK_DELETE);
+    if (!GetKeyNameTextW(LONG((scan & 0xFF) << 16 | (reach ? 1u << 24 : 0u)), name, 64) ||
+        !WideCharToMultiByte(CP_ACP, 0, name, -1, out, 64, nullptr, nullptr))
+      return "tecla " + std::to_string(k);
+    return out;
+  };
+  h.pressed = [](bool again) { return again ? g_pressed.exchange(0), 0 : g_pressed.load(); };
+  h.wheel = [] {
+    const int steps = g_wheel / WHEEL_DELTA;
+    g_wheel -= steps * WHEEL_DELTA;
+    return steps;
+  };
   return h;
 }
 
@@ -426,13 +553,19 @@ void with_launcher() {
   make_window(MulDiv(1280, dpi, 96), MulDiv(720, dpi, 96));
   wos_launcher::Settings s = wos_launcher::load(file);
   if (s.full) set_full(g_window, true);
+  const RAWINPUTDEVICE mouse{1, 2, 0, g_window};  // its movement as such, not the pointer's
+  RegisterRawInputDevices(&mouse, 1, sizeof mouse);
   std::thread([s, file]() mutable {
     const SwapTarget t = window_target();
     if (wos_launcher::run(t, launcher_host(file, exe_dir()), s) != wos_launcher::Answer::play) {
       g_quit = true;
       return;
     }
+    g_binds = s.keys;
+    g_mouse_speed = s.mouse;
+    g_mapped = true;
     g_playing = true;
+    PostMessageW(g_window, WM_EXITSIZEMOVE, 0, 0);  // takes the mouse
     wos_launcher::apply(s);
     RenderOptions o;
     o.shader_dir = shader_dir(s.game);

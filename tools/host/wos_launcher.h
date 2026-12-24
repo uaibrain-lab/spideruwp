@@ -7,6 +7,7 @@
 #pragma once
 #include "../boot_probe/host_files.h"
 #include "wos_font.h"
+#include "wos_keys.h"
 #include "wos_play_common.h"
 
 #include <algorithm>
@@ -39,7 +40,7 @@ struct Canvas {
   }
   static std::uint32_t mix(std::uint32_t a, std::uint32_t b, unsigned t) {  // t: 0..255
     std::uint32_t r = 0xFF000000u;
-    for (int s = 0; s < 24; s += 8) r |= ((((a >> s) & 255u) * (255 - t) + ((b >> s) & 255u) * t) / 255u) << s;
+    for (int s = 0; s < 24; s += 8) r |= ((((a >> s) & 255u) * (255 - t) + ((b >> s) & 255u) * t + 128) * 257 >> 16) << s;
     return r;
   }
   void box(float x, float y, float w, float h, std::uint32_t c) {
@@ -63,11 +64,35 @@ struct Canvas {
   void round(float x, float y, float w, float h, float radius, std::uint32_t c, float alpha, float edge = 0) {
     const float s = scale, hw = w * s / 2, hh = h * s / 2, mx = x * s + hw, my = y * s + hh;
     const float r = std::min({radius * s, hw, hh}), wide = edge * s;
-    paint(x * s, y * s, (x + w) * s, (y + h) * s, c, alpha, [=](float u, float v) {
+    const auto cover = [=](float u, float v) {
       const float dx = std::abs(u - mx) - hw + r, dy = std::abs(v - my) - hh + r;
       const float out = (dx > 0 && dy > 0 ? std::sqrt(dx * dx + dy * dy) : std::max(dx, dy)) - r;
       return wide > 0 ? std::min(0.5f - out, out + wide + 0.5f) : 0.5f - out;
-    });
+    };
+    // Row by row: only the ends need looking at closely.
+    const unsigned whole = unsigned(alpha * 255 + 0.5f);
+    for (int j = std::max(0, int(y * s) - 1); j < std::min(height, int((y + h) * s) + 2); ++j) {
+      const float v = float(j) + 0.5f, dy = std::abs(v - my);
+      const bool flat = wide <= 0 ? dy < hh - 1 : dy < hh - wide - 1;  // not in the upper or lower edge
+      const float side = dy < hh - r ? hw - 1 : hw - r;                // so far from the middle all is alike
+      const int i0 = std::max(0, int(x * s) - 1), i1 = std::min(width, int((x + w) * s) + 2);
+      const int a = std::clamp(int(mx - side + (wide > 0 ? wide : 0)) + 1, i0, i1), b = std::clamp(int(mx + side - (wide > 0 ? wide : 0)) - 1, a, i1);
+      std::uint32_t* row = px.data() + std::size_t(j) * width;
+      auto some = [&](int from, int to) {
+        for (int i = from; i < to; ++i) {
+          const float k = std::clamp(cover(float(i) + 0.5f, v), 0.0f, 1.0f) * alpha;
+          if (k > 0) row[i] = mix(row[i], c, unsigned(k * 255 + 0.5f));
+        }
+      };
+      if (!flat) {
+        some(i0, i1);
+        continue;
+      }
+      some(i0, a);
+      if (wide <= 0)
+        for (int i = a; i < b; ++i) row[i] = mix(row[i], c, whole);
+      some(b, i1);
+    }
   }
   void line(float x0, float y0, float x1, float y1, float wide, std::uint32_t c, float alpha) {
     x0 *= scale;
@@ -311,6 +336,8 @@ struct Settings {
   int aniso = 16;    // texture filter at low angles: 1 (the game's own) or 16
   int smooth = 0;    // samples per pixel for smooth edges: 0, 2 or 4 (the console's)
   bool full = true;  // the whole monitor (PC)
+  wos_keys::Keys keys = wos_keys::first_keys();  // PC
+  int mouse = 5;     // how fast the mouse turns the camera, 1..10 (PC)
 };
 constexpr char kDarkLook[] = "8 2 0.3 0 0 0 0.7 -0.15 0";  // WOS_RENDER_LIGHT
 constexpr int kLines[] = {720, 1080, 1440, 2160};
@@ -335,13 +362,20 @@ inline Settings load(const std::string& path) {
     if (line.rfind("textures=", 0) == 0) s.textures = line != "textures=0";
     if (line.rfind("smooth=", 0) == 0) s.smooth = turned(kSmooth, std::atoi(line.c_str() + 7), 0, 0);
     if (line.rfind("full=", 0) == 0) s.full = line != "full=0";
+    if (line.rfind("mouse=", 0) == 0) s.mouse = std::clamp(std::atoi(line.c_str() + 6), 1, 10);
+    for (std::size_t i = 0; line.rfind("key_", 0) == 0 && i < wos_keys::kCount; ++i) {
+      const std::string name = std::string("key_") + wos_keys::kActions[i].id + "=";
+      if (line.rfind(name, 0) == 0) s.keys[i] = std::atoi(line.c_str() + name.size()) & 255;
+    }
   }
   return s;
 }
 inline void save(const std::string& path, const Settings& s) {
-  std::ofstream(path) << "game=" << s.game << "\nfps=" << s.fps << "\nlines=" << s.lines << "\nsmooth=" << s.smooth
+  std::ofstream out(path);
+  out << "game=" << s.game << "\nfps=" << s.fps << "\nlines=" << s.lines << "\nsmooth=" << s.smooth
                       << "\ndark=" << (s.dark ? 1 : 0) << "\naniso=" << s.aniso << "\ntextures=" << (s.textures ? 1 : 0)
-                      << "\nfull=" << (s.full ? 1 : 0) << "\n";
+      << "\nfull=" << (s.full ? 1 : 0) << "\nmouse=" << s.mouse << "\n";
+  for (std::size_t i = 0; i < wos_keys::kCount; ++i) out << "key_" << wos_keys::kActions[i].id << "=" << s.keys[i] << "\n";
 }
 
 inline bool same(std::string a, const char* b) {
@@ -479,6 +513,9 @@ struct Host {
   std::function<bool()> is_full;
   std::function<void(bool)> set_full;
   bool can_quit = false;
+  std::function<std::string(int)> key_name;  // set: the keys can be chosen
+  std::function<int(bool)> pressed;          // the key or mouse button pressed since pressed(true); 0: none
+  std::function<int()> wheel;                // of the mouse, in steps since the last call; up is above 0
 };
 enum class Answer { play, quit, failed };
 
@@ -488,16 +525,18 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
   if (!screen.ok()) return Answer::failed;
   Canvas& c = screen.canvas;
 
-  enum class Do { play, game, fps, lines, smooth, aniso, dark, full, textures, quit, open, use };
+  enum class Do { play, game, fps, lines, smooth, aniso, dark, full, textures, quit, open, use, keys, reset, mouse, key };
   struct Item {
     Do act;
     std::string label, value, about;  // as the font has them: plain() or shown()
     std::string path;
+    int action = 0;  // Do::key: of wos_keys::kActions
   };
   std::vector<Item> items;
   std::vector<std::string> found;
   std::string folder, message;  // folder: the one being looked into; empty: the drives
-  bool browsing = false, bad = false, ready = false;
+  bool browsing = false, bad = false, ready = false;  // browsing: a page of its own, folders or keys
+  bool keys_page = false, waiting = false;            // waiting: for the key of the picked action
   int pick = 0;
   std::vector<std::uint32_t> night;
   int night_w = 0, night_h = 0;
@@ -531,6 +570,7 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
            (settings.aniso > 1 ? picture * 0.12f : 0.0f) + (settings.dark ? 2 + picture * 0.12f : 0.0f);
   };
   auto draw = [&] {
+    const auto t0 = std::chrono::steady_clock::now();
     if (night_w != c.width || night_h != c.height) {
       draw_night(c);
       night = c.px;
@@ -556,8 +596,9 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
       c.round(x, y, w, h, 8, on ? kRed : kPanel, on ? 0.95f : 0.80f);
       const float size = browsing ? 23.0f : 21.0f, ty = y + (h - size * float(kFontHeight) / 48) / 2;
       c.text(x + 18, ty, fit(it.label, size, 860), size, kText);
-      const bool turns = !browsing && it.act != Do::quit && !(it.act == Do::game && found.size() < 2);
-      const std::string v = fit(it.value, size, browsing ? 240.0f : 360.0f);
+      if (it.act == Do::key) c.text(x + 640, ty + 2, plain(wos_keys::kActions[it.action].button), 19, on ? kText : kSoft);
+      const bool turns = it.act == Do::mouse || (!browsing && it.act != Do::quit && it.act != Do::keys) && !(it.act == Do::game && found.size() < 2);
+      const std::string v = fit(waiting && on ? "aperte uma tecla..." : it.value, size, browsing ? 240.0f : 360.0f);
       const float right = x + w - (turns ? 38 : 18), vw = Canvas::text_width(v, size);
       if (!v.empty()) c.text(right - vw, ty, v, size, on ? kText : browsing ? kGood : kSoft);
       if (turns && on) {
@@ -569,7 +610,7 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
       }
     }
     if (browsing) {
-      c.text(470, 60, folder.empty() ? "Escolha a unidade" : fit(shown(folder), 24, 740), 24, kText);
+      c.text(470, 60, keys_page ? "Teclas e mouse" : folder.empty() ? "Escolha a unidade" : fit(shown(folder), 24, 740), 24, kText);
     } else if (!items.empty()) {
       const Item& it = items[std::size_t(pick)];
       c.round(764, 150, 452, 436, 14, kPanel, 0.88f);
@@ -594,19 +635,22 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
       c.text(80, 624, message, 19, bad ? kBad : kGood);
     }
     c.round(-20, 662, float(c.width) / c.scale + 40, 80, 0, rgb(0x05070F), 0.82f);
-    float x = key(64, "A", "Enter", rgb(0x6CC24A), browsing ? "abrir" : "escolher");
+    float x = key(64, "A", "Enter", rgb(0x6CC24A), keys_page ? "trocar" : browsing ? "abrir" : "escolher");
     if (browsing) x = key(x, "B", "Esc", rgb(0xE0484E), "voltar");
-    x = key(x, "Y", "F5", rgb(0xF0B93A), browsing ? "atualizar" : "procurar o jogo");
+    if (!keys_page) x = key(x, "Y", "F5", rgb(0xF0B93A), browsing ? "atualizar" : "procurar o jogo");
     if (host.set_full) key(x, "", "Alt+Enter", 0, "tela cheia");
     screen.show();
+    if (std::getenv("WOS_LAUNCHER_TIMES"))
+      std::fprintf(stderr, "[launcher] drawn in %.1f ms\n",
+                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   };
   auto home = [&](Do on) {
-    browsing = false;
+    browsing = keys_page = false;
     items.clear();
     ready = is_game(settings.game);
     const bool some = !settings.game.empty();
     auto add = [&](Do act, const char* label, const std::string& value, const std::string& about) {
-      items.push_back({act, plain(label), value, plain(about), ""});
+      items.push_back({act, plain(label), value, plain(about), "", 0});
     };
     add(Do::play, "Jogar", ready ? shown(settings.game) : plain(some ? "pasta não encontrada" : "escolha a pasta do jogo"),
         ready ? "Na primeira vez os shaders são preparados antes de o jogo abrir, o que leva um pouco. Depois disso é rápido."
@@ -634,6 +678,10 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
     if (host.set_full)
       add(Do::full, "Tela cheia", settings.full ? "ligada" : "desligada",
           "Ocupa o monitor inteiro, na resolução dele. Alt+Enter ou F11 trocam também durante o jogo.");
+    if (host.key_name)
+      add(Do::keys, "Teclas e mouse", "configurar",
+          "A tecla de cada ação. Vem com as da versão de PC de 2008, e a câmera no mouse. Um controle também funciona, "
+          "ao mesmo tempo, sem configurar nada.");
     if (host.can_quit) add(Do::quit, "Sair", "", "Fecha sem abrir o jogo.");
     pick = 0;
     for (std::size_t i = 0; i < items.size(); ++i)
@@ -645,18 +693,27 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
     items.clear();
     pick = 0;
     if (to.empty()) {
-      for (const std::string& d : drives()) items.push_back({Do::open, shown(d), "", "", d});
+      for (const std::string& d : drives()) items.push_back({Do::open, shown(d), "", "", d, 0});
       if (items.empty()) say("Nenhum pendrive encontrado. Conecte e procure de novo.", true);
       return;
     }
     std::vector<WosHostEntry> e;
     const bool readable = wos_host_list(to, e);
-    if (is_game(e)) items.push_back({Do::use, "Usar esta pasta", "jogo encontrado", "", to});
+    if (is_game(e)) items.push_back({Do::use, "Usar esta pasta", "jogo encontrado", "", to, 0});
     std::sort(e.begin(), e.end(), [](const WosHostEntry& a, const WosHostEntry& b) { return a.name < b.name; });
     for (const auto& x : e)
-      if (x.directory) items.push_back({Do::open, shown(x.name), "", "", join(to, x.name)});
+      if (x.directory) items.push_back({Do::open, shown(x.name), "", "", join(to, x.name), 0});
     if (!readable) say("Sem acesso a esta pasta.", true);
     else if (items.empty()) say("Esta pasta não tem outras pastas nem o jogo.", true);
+  };
+  auto show_keys = [&](int on) {
+    browsing = keys_page = true;
+    items.clear();
+    items.push_back({Do::reset, plain("Voltar às teclas da versão de PC"), "", "", "", 0});
+    items.push_back({Do::mouse, plain("Velocidade da câmera no mouse"), std::to_string(settings.mouse), "", "", 0});
+    for (std::size_t i = 0; i < wos_keys::kCount; ++i)
+      items.push_back({Do::key, plain(wos_keys::kActions[i].label), host.key_name(settings.keys[i]), "", "", int(i)});
+    pick = on;
   };
   auto keep = [&] {
     if (host.save) host.save(settings);
@@ -687,6 +744,7 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
   };
   auto back = [&] {
     message.clear();
+    if (keys_page) return home(Do::keys);
     if (folder.empty()) return home(Do::game);
     std::string up = folder;
     while (!up.empty() && (up.back() == '\\' || up.back() == '/')) up.pop_back();
@@ -752,6 +810,28 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
       if (!browsing) home(items[std::size_t(pick)].act);
       dirty = true;
     }
+    if (waiting) {
+      if (const int k = host.pressed(false)) {
+        const std::size_t action = std::size_t(items[std::size_t(pick)].action);
+        waiting = false;
+        if (k != 0x1B || wos_keys::kActions[action].does == 0x0010u) {  // Esc leaves it as it was
+          wos_keys::bind(settings.keys, action, k);
+          keep();
+        }
+        show_keys(pick);
+        draw();
+        dirty = false;
+        while (host.buttons()) std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        float x = 0, y = 0;
+        bool click = false;
+        host.mouse(x, y, click);  // that press was not for the page
+      } else {
+        if (dirty) draw();
+        dirty = false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        continue;
+      }
+    }
     const unsigned now = host.buttons();
     unsigned hit = now & ~held;
     const auto t = std::chrono::steady_clock::now();
@@ -782,14 +862,24 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
     }
     if (hit) dirty = true;
     const int n = int(items.size());
+    if (const int steps = host.wheel ? host.wheel() : 0; steps && n) {
+      pick = std::clamp(pick - steps, 0, n - 1);
+      dirty = true;
+    }
     if ((hit & 1u) && n) pick = (pick + n - 1) % n;
     if ((hit & 2u) && n) pick = (pick + 1) % n;
     if (hit & 0x8000u) {
       message.clear();
-      if (browsing) browse(folder);
-      else search();
+      if (browsing && !keys_page) browse(folder);
+      else if (!browsing) search();
     } else if ((hit & 0x2000u) && browsing) {
       back();
+    } else if ((hit & 0xCu) && keys_page) {
+      if (items[std::size_t(pick)].act == Do::mouse) {
+        settings.mouse = std::clamp(settings.mouse + (hit & 4u ? -1 : 1), 1, 10);
+        keep();
+        show_keys(pick);
+      }
     } else if ((hit & 0xCu) && !browsing && n) {
       turn(items[std::size_t(pick)].act, hit & 4u ? -1 : 1);
     } else if ((hit & 0x1010u) && n) {
@@ -822,6 +912,25 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
         case Do::open:
           message.clear();
           browse(it.path);
+          break;
+        case Do::keys: show_keys(2); break;
+        case Do::reset:
+          settings.keys = wos_keys::first_keys();
+          settings.mouse = Settings{}.mouse;
+          keep();
+          show_keys(0);
+          say("Teclas de volta ao padrão.", false);
+          break;
+        case Do::mouse:
+          settings.mouse = settings.mouse % 10 + 1;
+          keep();
+          show_keys(pick);
+          break;
+        case Do::key:
+          message.clear();
+          while (host.buttons()) std::this_thread::sleep_for(std::chrono::milliseconds(16));
+          host.pressed(true);
+          waiting = true;
           break;
         case Do::quit: return Answer::quit;
         default: turn(it.act, 1); break;
