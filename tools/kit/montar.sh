@@ -12,7 +12,8 @@ step() { printf '\n== %s\n' "$1"; }
 step "1/5 Ferramentas de recompilacao"
 [ -d "$work/xenonrecomp" ] || cp -r "$kit/xenonrecomp" "$work/xenonrecomp"
 cmake -S "$src/tools/xenon_config" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DWOS_XENONRECOMP_ROOT="$work/xenonrecomp" > "$work/montar.log" 2>&1
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_CXX_FLAGS=-include cstdlib -include cstring -Wno-error" \
+  -DWOS_XENONRECOMP_ROOT="$work/xenonrecomp" > "$work/montar.log" 2>&1
 cmake --build "$work/build" --parallel >> "$work/montar.log" 2>&1
 
 step "2/5 Convertendo o seu default.xex"
