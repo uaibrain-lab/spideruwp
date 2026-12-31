@@ -164,4 +164,7 @@ Atualizar o app mantém os saves; desinstalar apaga.
 ## Usa
 [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) e [XenosRecomp](https://github.com/hedge-dev/XenosRecomp) (MIT), [FFmpeg](https://ffmpeg.org) (LGPL, só o decodificador XMA), [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler).
 
+## Licença
+O código deste repositório é MIT ([LICENSE](LICENSE)), menos `tools/audio/wos_xma_codec.c`, que é LGPL 2.1 ou posterior. Os avisos dos projetos usados estão em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Nenhuma dessas licenças cobre o jogo.
+
 Projeto independente, sem ligação com Activision, Marvel, Treyarch, Shaba ou Microsoft.
