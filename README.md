@@ -16,9 +16,83 @@ Recompilação estática da versão de Xbox 360 (2008) para Windows (Direct3D 12
 Nas [releases](../../releases) há um kit para cada alvo. Ele não traz nada do jogo: monta o programa no seu PC a partir dos arquivos da sua cópia.
 
 ### O que você precisa
-- **A sua cópia do jogo**, de Xbox 360, já extraída em uma pasta com `default.xex`, `sound`, `packs` e `movies`. Só serve a versão Title ID `41560815`, Media ID `638BF87A`; o kit confere antes de começar.
+- **A sua cópia do jogo**, de Xbox 360, extraída em uma pasta. Só serve a versão testada (Media ID `638BF87A`); o kit confere antes de começar. Como preparar: [Preparar a pasta do jogo](#preparar-a-pasta-do-jogo).
 - Um PC com Windows 10/11 de 64 bits, 16 GB de memória e uns 6 GB livres.
 - [MSYS2](https://www.msys2.org) instalado em `C:\msys64` (a pasta padrão). O kit oferece instalar o compilador nele.
+
+### Preparar a pasta do jogo
+O kit não lê disco, ISO nem pacote: ele precisa dos arquivos do jogo soltos numa pasta comum do Windows. Faça isso uma vez só; a mesma pasta serve para o PC e para o Xbox.
+
+**Versão testada**
+
+| | |
+|---|---|
+| Jogo | Spider-Man: Web of Shadows, Xbox 360, disco (2008) |
+| Title ID | `41560815` |
+| Media ID | `638BF87A` (disco 1 de 1, código de região `FFFFFFFF`) |
+| `default.xex` | 14.528.512 bytes, SHA-256 `3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c` |
+| Textos | inglês (`packs\globaltext_ENGLISH.XEPACK`) |
+| Atualização (TU) | não usada: o kit usa só o `default.xex` do disco |
+
+O kit compara o SHA-256 do `default.xex` com o da tabela. Se for diferente, ele para com a mensagem "Este default.xex é de outra versão do jogo". Outras versões (de outra região, de Games on Demand ou com o `default.xex` modificado) não são aceitas por enquanto.
+
+**1. De onde vem a cópia**
+
+Use só o seu próprio jogo: o seu disco, ou uma cópia que você mesmo fez dele. Este projeto não indica onde baixar o jogo e não aceita pedidos disso. Dependendo do que você tem, o ponto de partida é um destes:
+
+- **Uma pasta já extraída** (por exemplo, copiada do HD de um Xbox 360 desbloqueado): pule para o passo 3.
+- **Uma imagem `.iso` do seu disco**: siga o passo 2.
+- **Um pacote Games on Demand (GOD)**, aquela pasta com um arquivo de nome comprido sem extensão e uma pasta `<nome>.data`: converta antes para `.iso` com o [GOD2ISO](https://github.com/raburton/god2iso/releases/latest) e siga o passo 2. Uma cópia GOD pode ter outro `default.xex`; se tiver, o kit avisa.
+
+Quem tem um Xbox 360 desbloqueado (RGH/JTAG) pode copiar o disco direto para uma pasta pelo próprio console, com o **DVD Extract** do FreeStyle Dash ou o **Disc Ripper** do Aurora, e passar a pasta para o PC por FTP (com o [FileZilla](https://filezilla-project.org), por exemplo). Quem só tem o disco e um PC precisa de um leitor com firmware próprio para isso; o [guia do Redump](https://wiki.redump.info/index.php?title=Microsoft_Xbox_and_Xbox_360_Dumping_Guide) explica. Instalar o disco no HD de um Xbox 360 comum não serve: o que fica lá é um pacote preso ao console.
+
+**2. Extrair a ISO (Windows)**
+
+Qualquer um destes programas gratuitos e de código aberto faz isso:
+
+- **[extract-xiso](https://github.com/XboxDev/extract-xiso/releases)** (linha de comando). Baixe o `.zip` de Windows da última release, extraia, e no Prompt de Comando, dentro da pasta dele, rode:
+  ```
+  extract-xiso.exe -d "D:\Jogos\WebOfShadows" "D:\Imagens\WebOfShadows.iso"
+  ```
+  O primeiro caminho é a pasta que vai ser criada; o segundo, a sua ISO. Espere aparecer o resumo com o número de arquivos extraídos.
+- **[XisoGUI](https://github.com/TheRealNextria/XisoGUI/releases)**, uma janela por cima do extract-xiso para quem não quer usar o Prompt: extraia o `.zip`, abra o programa, adicione a ISO em **Add files...**, escolha a pasta de saída e clique em **Run**.
+- **[xdvdfs](https://github.com/antangelo/xdvdfs/releases)**, outra opção de linha de comando: `xdvdfs unpack "D:\Imagens\WebOfShadows.iso" "D:\Jogos\WebOfShadows"`.
+
+Precisa de uns 8 GB livres na unidade de destino (um disco de Xbox 360 tem até uns 7 GB; só a pasta `sound` passa de 1,3 GB).
+
+**3. Como a pasta deve ficar**
+
+Abrindo a pasta do jogo, você vê os arquivos direto, sem outra pasta no meio:
+
+```
+D:\Jogos\WebOfShadows\
+├── default.xex
+├── game_shared.ini
+├── amalga.toc
+├── movies\
+├── packs\        (MEGACITY.XEPACK, globaltext_ENGLISH.XEPACK e outros)
+├── sound\
+└── (outros arquivos do disco: deixe todos)
+```
+
+Se a ISO tinha uma pasta `$SystemUpdate`, ela não é do jogo e pode ser apagada. Não renomeie nem mova nada lá dentro.
+
+**4. Conferir a versão antes de montar**
+
+No PowerShell (botão direito no menu Iniciar > Terminal):
+
+```
+Get-FileHash "D:\Jogos\WebOfShadows\default.xex" -Algorithm SHA256
+```
+
+O resultado tem de ser `3183F0BEAB0DF589137DA4430DE4AC6716D281FD732B7C6B71D153140ADD479C`. Em **Propriedades** do arquivo, o tamanho tem de ser 14.528.512 bytes. Se você tiver Python, `python scripts\inspect_xex.py "D:\Jogos\WebOfShadows\default.xex" --expect-media-id 638BF87A` (deste repositório) mostra o Title ID e o Media ID.
+
+**Erros comuns**
+- **Pasta dentro de pasta** (`WebOfShadows\WebOfShadows\default.xex`): escolha a pasta de dentro, a que tem o `default.xex`.
+- **Extração pela metade** (faltam `sound`, `packs` ou `movies`, ou o programa parou com erro): apague a pasta e extraia de novo, com espaço livre suficiente. O launcher só reconhece a pasta se achar `default.xex`, `sound` e `packs`.
+- **Caminho com acentos ou muito longo** (`C:\Users\João\Área de Trabalho\...`): use algo curto e simples, como `D:\Jogos\WebOfShadows`.
+- **`default.xex` de outra versão**: confira a tabela acima. O kit não aplica atualizações (TU) nem aceita um `default.xex` trocado.
+- **No Xbox**: copie a pasta inteira para o pendrive, na raiz ou até duas pastas abaixo (ex.: `E:\Jogos\WebOfShadows`). É até aí que o launcher procura.
 
 ### PC
 Precisa também de uma placa de vídeo com DirectX 12.
@@ -72,7 +146,7 @@ Precisa também do [SDK do Windows](https://developer.microsoft.com/windows/down
 Atualizar o app mantém os saves; desinstalar apaga.
 
 ### Se algo der errado
-- **"Este default.xex é de outra versão do jogo"**: a sua cópia não é a do Media ID `638BF87A`, a única aceita por enquanto.
+- **"Este default.xex é de outra versão do jogo"**: a sua cópia não é a do Media ID `638BF87A`, a única aceita por enquanto. Veja [Preparar a pasta do jogo](#preparar-a-pasta-do-jogo).
 - **A montagem parou**: o motivo está em `trabalho\montar.log`, na pasta do kit, ou na própria janela. Rodar `MONTAR.bat` de novo continua de onde parou.
 - **Travadinhas no começo**: na primeira vez que cada cena aparece os shaders são traduzidos na hora. Eles ficam guardados e carregam antes do jogo nas próximas vezes.
 
