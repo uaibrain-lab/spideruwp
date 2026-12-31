@@ -1479,17 +1479,17 @@ struct D3D12Renderer::Impl {
       ++color->writes;
     }
   }
-  // picture: the smoke goes over it; without one, `small` gets the depth at half size.
-  void soft_pass(Tex& depth, Tex* picture, Tex& small) {
+  // picture: the smoke goes over it; without one, `reduced` gets the depth at half size.
+  void soft_pass(Tex& depth, Tex* picture, Tex& reduced) {
     const auto kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     if (gpu_srv_count_ + 4 > (context_ + 1) * (kGpuSrvs / kContexts)) return;
     transition(depth, kRead);
     if (picture) {
       transition(soft_color_, kRead);
-      transition(small, kRead);
+      transition(reduced, kRead);
       transition(*picture, D3D12_RESOURCE_STATE_RENDER_TARGET);
     } else {
-      transition(small, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+      transition(reduced, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     }
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = gpu_srv_heap_->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = gpu_srv_heap_->GetGPUDescriptorHandleForHeapStart();
@@ -1497,19 +1497,19 @@ struct D3D12Renderer::Impl {
     gpu.ptr += UINT64(gpu_srv_count_) * srv_size_;
     gpu_srv_count_ += 3;
     const D3D12_CPU_DESCRIPTOR_HANDLE from[3] = {depth.srv, picture ? soft_color_.srv : depth.srv,
-                                                 picture ? small.srv : depth.srv};
+                                                 picture ? reduced.srv : depth.srv};
     for (int i = 0; i < 3; ++i, cpu.ptr += srv_size_)
       device_->CopyDescriptorsSimple(1, cpu, from[i], D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     ID3D12DescriptorHeap* heaps[] = {gpu_srv_heap_.Get()};
     list_->SetDescriptorHeaps(1, heaps);
     bind_heaps_ = true;  // the next draw sets everything again
     if (picture) list_->OMSetRenderTargets(1, &picture->rtv, FALSE, nullptr);
-    else list_->OMSetRenderTargets(0, nullptr, FALSE, &small.dsv);
+    else list_->OMSetRenderTargets(0, nullptr, FALSE, &reduced.dsv);
     list_->SetGraphicsRootSignature(soft_root_.Get());
     list_->SetPipelineState(picture ? soft_up_.Get() : soft_down_.Get());
     list_->SetGraphicsRootDescriptorTable(0, gpu);
     list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    const Tex& to = picture ? *picture : small;
+    const Tex& to = picture ? *picture : reduced;
     const D3D12_VIEWPORT v{0, 0, float(to.px(to.width)), float(to.px(to.height)), 0.0f, 1.0f};
     list_->RSSetViewports(1, &v);
     const D3D12_RECT sc{0, 0, LONG(to.px(to.width)), LONG(to.px(to.height))};
