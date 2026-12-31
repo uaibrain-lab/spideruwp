@@ -15,6 +15,8 @@ O repositório não guarda cópia dos projetos abaixo: os scripts e o CI baixam 
 | [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | compila os shaders traduzidos (`dxcompiler.dll`) | [University of Illinois/NCSA (LLVM Release License)](https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT) |
 | [SDK do Windows](https://developer.microsoft.com/windows/downloads/windows-sdk/) | `d3dcompiler_47.dll`, `makeappx` e `signtool` no pacote do Xbox | termos da Microsoft para o SDK |
 
+O XenonRecomp vai nos kits como código-fonte, com os submódulos dele, cada um com o próprio arquivo de licença em `xenonrecomp/thirdparty`: {fmt} (MIT), libmspack (LGPL 2.1), SIMDe (MIT), tiny-AES-c (Unlicense), toml++ (MIT) e xxHash (BSD 2-Clause). O programa montado na máquina da pessoa liga o XenonUtils do XenonRecomp (que usa parte desses submódulos) e o SIMDe.
+
 Sobre o FFmpeg: quem recebe o programa montado pode trocar o decodificador por outra versão do FFmpeg recompilando `libwos_xma.a` com `tools/audio/build_xma_codec.sh` e montando de novo.
 
 ## XenonRecomp

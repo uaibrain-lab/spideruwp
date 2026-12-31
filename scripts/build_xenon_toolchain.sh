@@ -26,7 +26,7 @@ mkdir -p "$work"
 work="$(cd "$work" && pwd -P)"
 
 # Pin: same upstream commit as the OldestBen/WOSRECOMP gitlink audited in
-# docs/OLDESTBEN_BUILD_AUDIT.md. Submodule commits are what that tree records.
+# docs/arquivo/OLDESTBEN_BUILD_AUDIT.md. Submodule commits are what that tree records.
 XENONRECOMP_URL="https://github.com/hedge-dev/XenonRecomp"
 XENONRECOMP_COMMIT="ddd128bcca99fe8bfbb99bea583c972351fa6ace"
 declare -A SUBMODULES=(

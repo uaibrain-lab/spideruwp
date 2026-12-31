@@ -158,7 +158,7 @@ Atualizar o app mantém os saves; desinstalar apaga.
 - `tools/render`: o vídeo do console em Direct3D 12 e a tradução dos shaders.
 - `tools/host`: os programas de PC e de Xbox, e o launcher.
 - `scripts`: a recompilação. `tools/kit`: os kits das releases.
-- `docs`: diário e notas técnicas. Comece por [RECOMP_PIPELINE](docs/RECOMP_PIPELINE.md); parte delas é antiga.
+- `docs`: o [estado](docs/STATE.md) da versão atual, as [mudanças](docs/CHANGELOG.md), a [recompilação](docs/RECOMP_PIPELINE.md) e o [desenho](docs/RENDER_PLAN.md). O diário antigo está em `docs/arquivo`.
 
 `python scripts/verify_repo.py` confere que nada do jogo entrou no Git.
 

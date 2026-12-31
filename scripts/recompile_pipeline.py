@@ -38,7 +38,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 from inspect_xex_metadata import inspect_xex  # noqa: E402
 
 TITLE_ID = "41560815"
-# Revision inspected privately on 2026-11-19..22 (see docs/STATE.md). Other
+# Revision inspected privately on 2026-11-19..22 (see docs/arquivo/STATE.md). Other
 # revisions may work but must be confirmed explicitly with --sha256 any.
 KNOWN_SHA256 = "3183f0beab0df589137da4430de4ac6716d281fd732b7c6b71d153140add479c"
 REQUIRED_OUTPUTS = ("ppc_config.h", "ppc_context.h", "ppc_recomp_shared.h", "ppc_func_mapping.cpp")
