@@ -329,7 +329,8 @@ class Screen {
 // ---- Choices ------------------------------------------------------------------------------
 struct Settings {
   std::string game;
-  int fps = 60;
+  int fps = 60;      // 30, 60, or 90 and 120 (experimental, untested)
+  bool fps_told = false;  // the notice on 90 and 120 was shown once
   int lines = 1080;  // of the picture: 720 (the game's own), 1080, 1440 or 2160
   bool textures = true;  // the better ones (texturas.wtp in the game's folder)
   bool dark = true;  // our darker look, with shade where things touch; false: the game's own
@@ -341,6 +342,7 @@ struct Settings {
 };
 constexpr char kDarkLook[] = "8 2 0.3 0 0 0 0.7 -0.15 0";  // WOS_RENDER_LIGHT
 constexpr int kLines[] = {720, 1080, 1440, 2160};
+constexpr int kFps[] = {30, 60, 90, 120};
 constexpr int kSmooth[] = {0, 2, 4};
 // The choice `step` after `now`, or `otherwise` when `now` is none of them.
 template <std::size_t N>
@@ -355,7 +357,8 @@ inline Settings load(const std::string& path) {
   for (std::string line; std::getline(in, line);) {
     while (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("game=", 0) == 0) s.game = line.substr(5);
-    if (line.rfind("fps=", 0) == 0) s.fps = std::atoi(line.c_str() + 4) == 60 ? 60 : 30;
+    if (line.rfind("fps=", 0) == 0) s.fps = turned(kFps, std::atoi(line.c_str() + 4), 0, 30);
+    if (line.rfind("fps_told=", 0) == 0) s.fps_told = line != "fps_told=0";
     if (line.rfind("lines=", 0) == 0) s.lines = turned(kLines, std::atoi(line.c_str() + 6), 0, 1080);
     if (line.rfind("dark=", 0) == 0) s.dark = line != "dark=0";
     if (line.rfind("aniso=", 0) == 0) s.aniso = line == "aniso=1" ? 1 : 16;
@@ -372,7 +375,7 @@ inline Settings load(const std::string& path) {
 }
 inline void save(const std::string& path, const Settings& s) {
   std::ofstream out(path);
-  out << "game=" << s.game << "\nfps=" << s.fps << "\nlines=" << s.lines << "\nsmooth=" << s.smooth
+  out << "game=" << s.game << "\nfps=" << s.fps << "\nfps_told=" << (s.fps_told ? 1 : 0) << "\nlines=" << s.lines << "\nsmooth=" << s.smooth
                       << "\ndark=" << (s.dark ? 1 : 0) << "\naniso=" << s.aniso << "\ntextures=" << (s.textures ? 1 : 0)
       << "\nfull=" << (s.full ? 1 : 0) << "\nmouse=" << s.mouse << "\n";
   for (std::size_t i = 0; i < wos_keys::kCount; ++i) out << "key_" << wos_keys::kActions[i].id << "=" << s.keys[i] << "\n";
@@ -566,8 +569,9 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
   // How much the choices ask of the graphics chip, from the times measured on ours.
   auto weight = [&] {
     const float picture = settings.lines == 2160 ? 37.0f : settings.lines == 1440 ? 19.0f : settings.lines == 1080 ? 12.0f : 7.0f;
-    return picture * (settings.smooth == 4 ? 1.5f : settings.smooth == 2 ? 1.25f : 1.0f) +
-           (settings.aniso > 1 ? picture * 0.12f : 0.0f) + (settings.dark ? 2 + picture * 0.12f : 0.0f);
+    return (picture * (settings.smooth == 4 ? 1.5f : settings.smooth == 2 ? 1.25f : 1.0f) +
+            (settings.aniso > 1 ? picture * 0.12f : 0.0f) + (settings.dark ? 2 + picture * 0.12f : 0.0f)) *
+           std::max(1.0f, float(settings.fps) / 60.0f);  // more pictures each second, less time for each
   };
   auto draw = [&] {
     const auto t0 = std::chrono::steady_clock::now();
@@ -664,8 +668,13 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
         : settings.lines == 1440 ? "1440p: mais nítida. Em uma tela de 1080p também deixa as bordas mais lisas."
                                  : "4K: a mais nítida e a mais pesada. Pede uma placa forte; no Xbox Series S pode não manter "
                                    "60 quadros.");
-    add(Do::fps, "Quadros por segundo", settings.fps == 60 ? "60" : "30",
-        "60 deixa tudo mais fluido, com o jogo na velocidade certa. 30 é o do Xbox 360.");
+    add(Do::fps, "Quadros por segundo", std::to_string(settings.fps) + (settings.fps > 60 ? " (experimental)" : ""),
+        settings.fps > 60
+            ? "Experimental: 90 e 120 não foram testados, por limitações do computador usado para desenvolver. "
+              "Entraram a pedido dos usuários. Só fazem diferença numa tela de 90 ou 120 Hz. Se algo correr rápido "
+              "demais, como a física, as animações ou o balanço na teia, volte para 60."
+            : "60 deixa tudo mais fluido, com o jogo na velocidade certa. 30 é o do Xbox 360. 90 e 120 são "
+              "experimentais.");
     add(Do::smooth, "Bordas lisas", settings.smooth ? std::to_string(settings.smooth) + "x" : "desligadas",
         "Tira o serrilhado das bordas dos objetos. Quanto maior a resolução, menos falta faz.");
     add(Do::aniso, "Filtro de texturas", settings.aniso > 1 ? "16x" : "do jogo",
@@ -765,7 +774,7 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
   };
   auto turn = [&](Do act, int step) {
     switch (act) {
-      case Do::fps: settings.fps = settings.fps == 60 ? 30 : 60; break;
+      case Do::fps: settings.fps = turned(kFps, settings.fps, step, 60); break;
       case Do::lines: settings.lines = turned(kLines, settings.lines, step, 1080); break;
       case Do::smooth: settings.smooth = turned(kSmooth, settings.smooth, step, 0); break;
       case Do::aniso: settings.aniso = settings.aniso > 1 ? 1 : 16; break;
@@ -785,6 +794,11 @@ inline Answer run(const wos_play::SwapTarget& target, const Host& host, Settings
       default: return;
     }
     message.clear();
+    // The first time 90 or 120 is picked, a word that they are untested.
+    if (act == Do::fps && settings.fps > 60 && !settings.fps_told) {
+      settings.fps_told = true;
+      say("Aviso: 90 e 120 não foram testados. Leia ao lado antes de jogar.", true);
+    }
     keep();
     home(act);
   };
@@ -948,7 +962,8 @@ inline void apply(const Settings& s) {
   auto set = [](const char* name, const std::string& value) {
     if (!std::getenv(name)) _putenv_s(name, value.c_str());
   };
-  if (s.fps == 60) set("WOS_VBLANK_HZ", "120");
+  // The game draws one picture every two vertical blanks.
+  if (s.fps > 30) set("WOS_VBLANK_HZ", std::to_string(s.fps * 2));
   if (s.lines > 720) set("WOS_RENDER_SCALE", s.lines == 2160 ? "3" : s.lines == 1440 ? "2" : "1.5");
   if (s.smooth) set("WOS_RENDER_AA", std::to_string(s.smooth));
   if (s.aniso > 1) set("WOS_RENDER_ANISO", std::to_string(s.aniso));

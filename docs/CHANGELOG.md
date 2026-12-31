@@ -932,3 +932,14 @@
 - `xenos_hlsl` compila com o g++ do MinGW (Strawberry): o patch do XenosRecomp dá nome às três structs
   anônimas em unions locais, que o GCC recusa. `wos_live.py --pending ... --dxil-only` traduz com o DXC do
   Windows SDK, que não tem SPIR-V. Testado no PC com os 172 shaders do `pending`: 172 traduzidos, nenhum erro.
+
+## 0.8.0 (31/12/2026)
+- Launcher (PC e Xbox): quadros por segundo agora em 30, 60, 90 e 120. Com 90 e 120 o sinal de tela do
+  console vai a 180 e 240 por segundo (o jogo desenha um quadro a cada dois). 90 e 120 são experimentais:
+  entraram a pedido dos usuários e **não foram testados**, por limitações do computador usado para
+  desenvolver. Na primeira vez que a pessoa escolhe um deles, o launcher mostra um aviso (guardado em
+  `fps_told`), e a descrição da opção explica o risco. O peso para a placa de vídeo leva em conta os quadros.
+- Risco conhecido: se alguma parte do jogo contar sinais de tela em vez de tempo real, ela corre mais rápido
+  a 90 e 120. O modo de vídeo continua dizendo ao jogo que a tela é de 60 Hz, como já acontecia com 60.
+- README: passo a passo para preparar a pasta do jogo e a versão testada; licença MIT e avisos de terceiros.
+- Pacote do Xbox: versão 0.8.0.0.

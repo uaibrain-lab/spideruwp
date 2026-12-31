@@ -4,9 +4,10 @@ Recompilação estática da versão de Xbox 360 (2008) para Windows (Direct3D 12
 
 **Este projeto não distribui o jogo.** Nem aqui nem nas releases há código, shaders, texturas, sons ou vídeos dele. Cada pessoa fornece os arquivos da própria cópia.
 
-## Estado (0.7, experimental)
-- Abre, carrega e é jogável no PC. No Xbox Series S já rodou em testes; a versão 0.7 ainda não foi testada no console.
+## Estado (0.8, experimental)
+- Abre, carrega e é jogável no PC. No Xbox Series S já rodou em testes; as versões 0.7 e 0.8 ainda não foram testadas no console.
 - 60 quadros por segundo sem mudar a velocidade do jogo. Meta: 1080p/60 estável no Series S.
+- 90 e 120 quadros por segundo, **experimentais**: entraram a pedido dos usuários e não foram testados, por limitações do computador usado para desenvolver. Só fazem diferença numa tela de 90 ou 120 Hz; se algo correr rápido demais, volte para 60.
 - Resolução interna de 720p a 4K, bordas lisas, filtro de texturas e um visual mais escuro opcional.
 - Launcher no PC e no Xbox: pasta do jogo, opções de imagem, preparo dos shaders antes de começar.
 - PC: tela cheia, teclado e mouse configuráveis, controle.
@@ -97,7 +98,7 @@ O resultado tem de ser `3183F0BEAB0DF589137DA4430DE4AC6716D281FD732B7C6B71D15314
 ### PC
 Precisa também de uma placa de vídeo com DirectX 12.
 
-1. Baixe `SpiderUWP-0.7.0-kit-pc.zip` e extraia em uma pasta de caminho curto e sem acentos (ex.: `D:\SpiderKit`).
+1. Baixe `SpiderUWP-0.8.0-kit-pc.zip` e extraia em uma pasta de caminho curto e sem acentos (ex.: `D:\SpiderKit`).
 2. Abra `MONTAR.bat` e escolha a pasta do jogo. Se ele perguntar se pode instalar o compilador, responda `s`.
 3. Espere a montagem: de 5 a 10 minutos em um PC rápido.
 4. Abra `SpiderUWP-PC\SpiderUWP.exe`, escolha a pasta do jogo, ajuste a imagem e comece.
@@ -133,7 +134,7 @@ Precisa também do [SDK do Windows](https://developer.microsoft.com/windows/down
 
 **Montar no PC**
 
-5. Baixe `SpiderUWP-0.7.0-kit-xbox.zip` e extraia em uma pasta de caminho curto e sem acentos.
+5. Baixe `SpiderUWP-0.8.0-kit-xbox.zip` e extraia em uma pasta de caminho curto e sem acentos.
 6. Abra `MONTAR.bat` e escolha a pasta do jogo. No fim sai o arquivo `SpiderUWP-Xbox.msix`.
 
 **Instalar e jogar**
